@@ -67,8 +67,11 @@
             if (csData.pillLight) csRoot.classList.add('cs-pill-light');
             if (csData.composerLight) csRoot.classList.add('cs-composer-light');
             if (csData.noComposerRim) csRoot.classList.add('cs-no-composer-rim');
+            if (csData.noCollapsedEffect) csRoot.classList.add('cs-no-collapsed-effect');
             if (csData.glassRim) csRoot.classList.add('cs-glass-rim');
             if (csData.noDockEffect) csRoot.classList.add('cs-no-dock-effect');
+            if (csData.bgGlass) csRoot.classList.add('cs-bg-glass');
+            if (csData.bgBevel) csRoot.classList.add('cs-bg-bevel');
             if (csData.collapsedBtnLight) csRoot.classList.add('cs-collapsed-btn-light');
             if (csData.collapsedModeLight) csRoot.classList.add('cs-collapsed-mode-light');
             if (csData.bubbleLight) csRoot.classList.add('cs-bubble-light');
@@ -2294,6 +2297,14 @@
                                     </button>
                                   </div>
 
+                                  <div class="audio-field-row" id="csCollapsedEffectRow">
+                                    <span class="audio-field-label">Collapsed pill effect</span>
+                                    <button class="audio-switch-btn" id="csCollapsedEffectToggle" type="button" role="switch" aria-checked="true" aria-label="Collapsed pill buttons effect" disabled>
+                                      <span class="audio-switch-val" id="csCollapsedEffectVal">On</span>
+                                      <span class="audio-toggle-btn is-on" aria-hidden="true"></span>
+                                    </button>
+                                  </div>
+
                                   <div class="audio-field-row" id="csChatGradientRow">
                                     <span class="audio-field-label">Main chat gradient</span>
                                     <button class="audio-switch-btn" id="csChatGradientToggle" type="button" role="switch" aria-checked="true" aria-label="Main chat gradient" disabled>
@@ -2549,6 +2560,170 @@
                                         <div class="audio-slider-card">
                                           <span class="slider-bound slider-bound-min">0%</span>
                                           <input type="range" class="mono-range" id="csGlassInnerGlowSlider" min="0" max="100" step="1" value="25" aria-label="Glass inner glow" disabled>
+                                          <span class="slider-bound slider-bound-max">100%</span>
+                                        </div>
+                                      </div>
+                                    </div>
+                                  </div>
+                                </div>
+
+                                <div class="audio-section" id="colorSchemeBgGlassSection">
+                                  <div class="section-label">Pill BG Glass Highlight</div>
+                                  <div class="audio-row-card" id="csBgGlassEffectCard">
+                                    <div class="audio-field-row" id="csBgGlassEffectRow">
+                                      <span class="audio-field-label">Pill BG glass highlight</span>
+                                      <button class="audio-switch-btn" id="csBgGlassEffectToggle" type="button" role="switch" aria-checked="false" aria-label="Pill background glass highlight" disabled>
+                                        <span class="audio-switch-val" id="csBgGlassEffectVal">Off</span>
+                                        <span class="audio-toggle-btn" aria-hidden="true"></span>
+                                      </button>
+                                    </div>
+                                  </div>
+                                  <div class="tagpack-controls-wrap is-disabled" id="csBgGlassControlsWrap">
+                                    <div class="audio-sliders-stack">
+                                      <div class="audio-slider-block" id="csBgGlassWidthBlock">
+                                        <div class="section-label" title="Double-tap to reset">
+                                          <span>Width:</span>
+                                          <strong class="section-label-val" id="csBgGlassWidthVal">1.0px</strong>
+                                        </div>
+                                        <div class="audio-slider-card">
+                                          <span class="slider-bound slider-bound-min">0px</span>
+                                          <input type="range" class="mono-range" id="csBgGlassWidthSlider" min="0" max="3" step="0.1" value="1.0" aria-label="Pill background glass width" disabled>
+                                          <span class="slider-bound slider-bound-max">3px</span>
+                                        </div>
+                                      </div>
+
+                                      <div class="audio-slider-block" id="csBgGlassHighlightBlock">
+                                        <div class="section-label" title="Double-tap to reset">
+                                          <span>Highlight:</span>
+                                          <strong class="section-label-val" id="csBgGlassHighlightVal">0</strong>
+                                        </div>
+                                        <div class="audio-slider-card">
+                                          <span class="slider-bound slider-bound-min">Dim</span>
+                                          <input type="range" class="mono-range" id="csBgGlassHighlightSlider" min="-100" max="100" step="1" value="0" aria-label="Pill background glass highlight intensity" disabled>
+                                          <span class="slider-bound slider-bound-max">Bright</span>
+                                        </div>
+                                      </div>
+
+                                      <div class="audio-slider-block" id="csBgGlassBaseEdgeBlock">
+                                        <div class="section-label" title="Double-tap to reset">
+                                          <span>Base edge:</span>
+                                          <strong class="section-label-val" id="csBgGlassBaseEdgeVal">0</strong>
+                                        </div>
+                                        <div class="audio-slider-card">
+                                          <span class="slider-bound slider-bound-min">Off</span>
+                                          <input type="range" class="mono-range" id="csBgGlassBaseEdgeSlider" min="-100" max="100" step="1" value="0" aria-label="Pill background glass base edge" disabled>
+                                          <span class="slider-bound slider-bound-max">Strong</span>
+                                        </div>
+                                      </div>
+
+                                      <div class="audio-slider-block" id="csBgGlassSpreadBlock">
+                                        <div class="section-label" title="Double-tap to reset">
+                                          <span>Spread:</span>
+                                          <strong class="section-label-val" id="csBgGlassSpreadVal">0</strong>
+                                        </div>
+                                        <div class="audio-slider-card">
+                                          <span class="slider-bound slider-bound-min">Tight</span>
+                                          <input type="range" class="mono-range" id="csBgGlassSpreadSlider" min="-100" max="100" step="1" value="0" aria-label="Pill background glass highlight spread" disabled>
+                                          <span class="slider-bound slider-bound-max">Wide</span>
+                                        </div>
+                                      </div>
+
+                                      <div class="audio-slider-block" id="csBgGlassInnerGlowBlock">
+                                        <div class="section-label" title="Double-tap to reset">
+                                          <span>Inner glow:</span>
+                                          <strong class="section-label-val" id="csBgGlassInnerGlowVal">25%</strong>
+                                        </div>
+                                        <div class="audio-slider-card">
+                                          <span class="slider-bound slider-bound-min">0%</span>
+                                          <input type="range" class="mono-range" id="csBgGlassInnerGlowSlider" min="0" max="100" step="1" value="25" aria-label="Pill background glass inner glow" disabled>
+                                          <span class="slider-bound slider-bound-max">100%</span>
+                                        </div>
+                                      </div>
+
+                                      <div class="audio-slider-block" id="csBgGlassOpacityBlock">
+                                        <div class="section-label" title="Double-tap to reset">
+                                          <span>Effect opacity:</span>
+                                          <strong class="section-label-val" id="csBgGlassOpacityVal">100%</strong>
+                                        </div>
+                                        <div class="audio-slider-card">
+                                          <span class="slider-bound slider-bound-min">0%</span>
+                                          <input type="range" class="mono-range" id="csBgGlassOpacitySlider" min="0" max="100" step="1" value="100" aria-label="Pill background glass effect opacity" disabled>
+                                          <span class="slider-bound slider-bound-max">100%</span>
+                                        </div>
+                                      </div>
+                                    </div>
+                                  </div>
+                                </div>
+
+                                <div class="audio-section" id="colorSchemeBgBevelSection">
+                                  <div class="section-label">Pill BG Bevel &amp; Edge</div>
+                                  <div class="audio-row-card" id="csBgBevelEffectCard">
+                                    <div class="audio-field-row" id="csBgBevelEffectRow">
+                                      <span class="audio-field-label">Pill BG bevel &amp; edge</span>
+                                      <button class="audio-switch-btn" id="csBgBevelEffectToggle" type="button" role="switch" aria-checked="false" aria-label="Pill background bevel and contour smoothing" disabled>
+                                        <span class="audio-switch-val" id="csBgBevelEffectVal">Off</span>
+                                        <span class="audio-toggle-btn" aria-hidden="true"></span>
+                                      </button>
+                                    </div>
+                                  </div>
+                                  <div class="tagpack-controls-wrap is-disabled" id="csBgBevelControlsWrap">
+                                    <div class="audio-sliders-stack">
+                                      <div class="audio-slider-block" id="csBgBevelWidthBlock">
+                                        <div class="section-label" title="Double-tap to reset">
+                                          <span>Depth:</span>
+                                          <strong class="section-label-val" id="csBgBevelWidthVal">2.4px</strong>
+                                        </div>
+                                        <div class="audio-slider-card">
+                                          <span class="slider-bound slider-bound-min">0.5px</span>
+                                          <input type="range" class="mono-range" id="csBgBevelWidthSlider" min="0.5" max="6" step="0.1" value="2.4" aria-label="Pill background bevel depth" disabled>
+                                          <span class="slider-bound slider-bound-max">6px</span>
+                                        </div>
+                                      </div>
+
+                                      <div class="audio-slider-block" id="csBgBevelLightBlock">
+                                        <div class="section-label" title="Double-tap to reset">
+                                          <span>Light:</span>
+                                          <strong class="section-label-val" id="csBgBevelLightVal">32%</strong>
+                                        </div>
+                                        <div class="audio-slider-card">
+                                          <span class="slider-bound slider-bound-min">0%</span>
+                                          <input type="range" class="mono-range" id="csBgBevelLightSlider" min="0" max="100" step="1" value="32" aria-label="Pill background bevel light" disabled>
+                                          <span class="slider-bound slider-bound-max">100%</span>
+                                        </div>
+                                      </div>
+
+                                      <div class="audio-slider-block" id="csBgBevelShadowBlock">
+                                        <div class="section-label" title="Double-tap to reset">
+                                          <span>Shadow:</span>
+                                          <strong class="section-label-val" id="csBgBevelShadowVal">48%</strong>
+                                        </div>
+                                        <div class="audio-slider-card">
+                                          <span class="slider-bound slider-bound-min">0%</span>
+                                          <input type="range" class="mono-range" id="csBgBevelShadowSlider" min="0" max="100" step="1" value="48" aria-label="Pill background bevel shadow" disabled>
+                                          <span class="slider-bound slider-bound-max">100%</span>
+                                        </div>
+                                      </div>
+
+                                      <div class="audio-slider-block" id="csBgBevelSmoothBlock">
+                                        <div class="section-label" title="Double-tap to reset">
+                                          <span>Edge smooth:</span>
+                                          <strong class="section-label-val" id="csBgBevelSmoothVal">55%</strong>
+                                        </div>
+                                        <div class="audio-slider-card">
+                                          <span class="slider-bound slider-bound-min">0%</span>
+                                          <input type="range" class="mono-range" id="csBgBevelSmoothSlider" min="0" max="100" step="1" value="55" aria-label="Pill background contour smoothing" disabled>
+                                          <span class="slider-bound slider-bound-max">100%</span>
+                                        </div>
+                                      </div>
+
+                                      <div class="audio-slider-block" id="csBgBevelOpacityBlock">
+                                        <div class="section-label" title="Double-tap to reset">
+                                          <span>Effect opacity:</span>
+                                          <strong class="section-label-val" id="csBgBevelOpacityVal">100%</strong>
+                                        </div>
+                                        <div class="audio-slider-card">
+                                          <span class="slider-bound slider-bound-min">0%</span>
+                                          <input type="range" class="mono-range" id="csBgBevelOpacitySlider" min="0" max="100" step="1" value="100" aria-label="Pill background bevel effect opacity" disabled>
                                           <span class="slider-bound slider-bound-max">100%</span>
                                         </div>
                                       </div>

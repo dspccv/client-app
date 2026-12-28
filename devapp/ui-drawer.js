@@ -13,7 +13,7 @@
   const {
     idbGet, idbPut, persistSettings, clampAutoBackupIntervalMin, clampAutoBackupMaxFiles,
     normalizePinMode, getPinDigitLength, normalizePinHash, hashPinCode, isPinLockActive, syncPinLockCacheFlag,
-    clampColorSchemeAxis, clampColorSchemeRimWidth, clampColorSchemePercent, normalizeColorScheme, applyColorScheme, normalizeHexColor,
+    clampColorSchemeAxis, clampColorSchemeRimWidth, clampColorSchemeBevelWidth, clampColorSchemePercent, normalizeColorScheme, applyColorScheme, normalizeHexColor,
     normalizeColorSchemePreset, normalizeColorSchemePresets, buildColorSchemePresetExportPayload, parseColorSchemePresetFile,
     sanitizeApiKey, normalizeEndpointUrl, normalizeSelfHostUrl, detectCustomApiProvider, getProviderDisplayLabel,
     normalizeCustomProviderEntries, normalizeGlobalSelfHost, normalizeCustomStt,
@@ -161,6 +161,9 @@
   const csComposerRimRow = document.getElementById('csComposerRimRow');
   const csComposerRimToggle = document.getElementById('csComposerRimToggle');
   const csComposerRimVal = document.getElementById('csComposerRimVal');
+  const csCollapsedEffectRow = document.getElementById('csCollapsedEffectRow');
+  const csCollapsedEffectToggle = document.getElementById('csCollapsedEffectToggle');
+  const csCollapsedEffectVal = document.getElementById('csCollapsedEffectVal');
   const csChatGradientToggle = document.getElementById('csChatGradientToggle');
   const csChatGradientVal = document.getElementById('csChatGradientVal');
   const csChatGradientColorRow = document.getElementById('csChatGradientColorRow');
@@ -197,6 +200,45 @@
   const csGlassInnerGlowBlock = document.getElementById('csGlassInnerGlowBlock');
   const csGlassInnerGlowSlider = document.getElementById('csGlassInnerGlowSlider');
   const csGlassInnerGlowVal = document.getElementById('csGlassInnerGlowVal');
+  const csBgGlassEffectToggle = document.getElementById('csBgGlassEffectToggle');
+  const csBgGlassEffectVal = document.getElementById('csBgGlassEffectVal');
+  const csBgGlassControlsWrap = document.getElementById('csBgGlassControlsWrap');
+  const csBgGlassWidthBlock = document.getElementById('csBgGlassWidthBlock');
+  const csBgGlassWidthSlider = document.getElementById('csBgGlassWidthSlider');
+  const csBgGlassWidthVal = document.getElementById('csBgGlassWidthVal');
+  const csBgGlassHighlightBlock = document.getElementById('csBgGlassHighlightBlock');
+  const csBgGlassHighlightSlider = document.getElementById('csBgGlassHighlightSlider');
+  const csBgGlassHighlightVal = document.getElementById('csBgGlassHighlightVal');
+  const csBgGlassBaseEdgeBlock = document.getElementById('csBgGlassBaseEdgeBlock');
+  const csBgGlassBaseEdgeSlider = document.getElementById('csBgGlassBaseEdgeSlider');
+  const csBgGlassBaseEdgeVal = document.getElementById('csBgGlassBaseEdgeVal');
+  const csBgGlassSpreadBlock = document.getElementById('csBgGlassSpreadBlock');
+  const csBgGlassSpreadSlider = document.getElementById('csBgGlassSpreadSlider');
+  const csBgGlassSpreadVal = document.getElementById('csBgGlassSpreadVal');
+  const csBgGlassInnerGlowBlock = document.getElementById('csBgGlassInnerGlowBlock');
+  const csBgGlassInnerGlowSlider = document.getElementById('csBgGlassInnerGlowSlider');
+  const csBgGlassInnerGlowVal = document.getElementById('csBgGlassInnerGlowVal');
+  const csBgGlassOpacityBlock = document.getElementById('csBgGlassOpacityBlock');
+  const csBgGlassOpacitySlider = document.getElementById('csBgGlassOpacitySlider');
+  const csBgGlassOpacityVal = document.getElementById('csBgGlassOpacityVal');
+  const csBgBevelEffectToggle = document.getElementById('csBgBevelEffectToggle');
+  const csBgBevelEffectVal = document.getElementById('csBgBevelEffectVal');
+  const csBgBevelControlsWrap = document.getElementById('csBgBevelControlsWrap');
+  const csBgBevelWidthBlock = document.getElementById('csBgBevelWidthBlock');
+  const csBgBevelWidthSlider = document.getElementById('csBgBevelWidthSlider');
+  const csBgBevelWidthVal = document.getElementById('csBgBevelWidthVal');
+  const csBgBevelLightBlock = document.getElementById('csBgBevelLightBlock');
+  const csBgBevelLightSlider = document.getElementById('csBgBevelLightSlider');
+  const csBgBevelLightVal = document.getElementById('csBgBevelLightVal');
+  const csBgBevelShadowBlock = document.getElementById('csBgBevelShadowBlock');
+  const csBgBevelShadowSlider = document.getElementById('csBgBevelShadowSlider');
+  const csBgBevelShadowVal = document.getElementById('csBgBevelShadowVal');
+  const csBgBevelSmoothBlock = document.getElementById('csBgBevelSmoothBlock');
+  const csBgBevelSmoothSlider = document.getElementById('csBgBevelSmoothSlider');
+  const csBgBevelSmoothVal = document.getElementById('csBgBevelSmoothVal');
+  const csBgBevelOpacityBlock = document.getElementById('csBgBevelOpacityBlock');
+  const csBgBevelOpacitySlider = document.getElementById('csBgBevelOpacitySlider');
+  const csBgBevelOpacityVal = document.getElementById('csBgBevelOpacityVal');
   const csChatTextBrightBlock = document.getElementById('csChatTextBrightBlock');
   const csChatTextBrightSlider = document.getElementById('csChatTextBrightSlider');
   const csChatTextBrightVal = document.getElementById('csChatTextBrightVal');
@@ -2790,6 +2832,22 @@
       csComposerRimVal.textContent = scheme.composerRim !== false ? 'On' : 'Off';
     }
 
+    if (csCollapsedEffectRow) {
+      csCollapsedEffectRow.classList.toggle('is-disabled', !composerEffectInteractive);
+    }
+    if (csCollapsedEffectToggle) {
+      const colOn = scheme.collapsedBtnEffect !== false;
+      csCollapsedEffectToggle.setAttribute('aria-checked', String(colOn));
+      const colPill = csCollapsedEffectToggle.querySelector('.audio-toggle-btn');
+      if (colPill) colPill.classList.toggle('is-on', colOn);
+      csCollapsedEffectToggle.disabled = !composerEffectInteractive;
+      if (!composerEffectInteractive) csCollapsedEffectToggle.setAttribute('aria-disabled', 'true');
+      else csCollapsedEffectToggle.removeAttribute('aria-disabled');
+    }
+    if (csCollapsedEffectVal) {
+      csCollapsedEffectVal.textContent = scheme.collapsedBtnEffect !== false ? 'On' : 'Off';
+    }
+
     if (csChatGradientToggle) {
       csChatGradientToggle.setAttribute('aria-checked', String(gradOn));
       const gradPill = csChatGradientToggle.querySelector('.audio-toggle-btn');
@@ -2927,6 +2985,148 @@
     if (csGlassInnerGlowVal) {
       csGlassInnerGlowVal.textContent = `${scheme.glassInnerGlow}%`;
     }
+
+    const isBgGlassActive = Boolean(scheme.bgGlassEnabled);
+    const bgGlassSlidersInteractive = interactive && isBgGlassActive;
+    if (csBgGlassEffectToggle) {
+      csBgGlassEffectToggle.setAttribute('aria-checked', String(isBgGlassActive));
+      const p = csBgGlassEffectToggle.querySelector('.audio-toggle-btn');
+      if (p) p.classList.toggle('is-on', isBgGlassActive);
+      csBgGlassEffectToggle.disabled = !interactive;
+      if (!interactive) csBgGlassEffectToggle.setAttribute('aria-disabled', 'true');
+      else csBgGlassEffectToggle.removeAttribute('aria-disabled');
+    }
+    if (csBgGlassEffectVal) {
+      csBgGlassEffectVal.textContent = isBgGlassActive ? 'On' : 'Off';
+    }
+    if (csBgGlassControlsWrap) {
+      csBgGlassControlsWrap.classList.toggle('is-disabled', !bgGlassSlidersInteractive);
+    }
+    if (csBgGlassWidthSlider) {
+      if (Math.abs(Number(csBgGlassWidthSlider.value) - scheme.bgGlassWidth) > 0.01) {
+        csBgGlassWidthSlider.value = scheme.bgGlassWidth.toFixed(1);
+      }
+      csBgGlassWidthSlider.disabled = !bgGlassSlidersInteractive;
+      if (!bgGlassSlidersInteractive) csBgGlassWidthSlider.setAttribute('aria-disabled', 'true');
+      else csBgGlassWidthSlider.removeAttribute('aria-disabled');
+    }
+    if (csBgGlassWidthVal) csBgGlassWidthVal.textContent = `${scheme.bgGlassWidth.toFixed(1)}px`;
+
+    if (csBgGlassHighlightSlider) {
+      if (Number(csBgGlassHighlightSlider.value) !== scheme.bgGlassHighlight) {
+        csBgGlassHighlightSlider.value = String(scheme.bgGlassHighlight);
+      }
+      csBgGlassHighlightSlider.disabled = !bgGlassSlidersInteractive;
+      if (!bgGlassSlidersInteractive) csBgGlassHighlightSlider.setAttribute('aria-disabled', 'true');
+      else csBgGlassHighlightSlider.removeAttribute('aria-disabled');
+    }
+    if (csBgGlassHighlightVal) csBgGlassHighlightVal.textContent = formatColorSchemeSignedAxis(scheme.bgGlassHighlight);
+
+    if (csBgGlassBaseEdgeSlider) {
+      if (Number(csBgGlassBaseEdgeSlider.value) !== scheme.bgGlassBaseEdge) {
+        csBgGlassBaseEdgeSlider.value = String(scheme.bgGlassBaseEdge);
+      }
+      csBgGlassBaseEdgeSlider.disabled = !bgGlassSlidersInteractive;
+      if (!bgGlassSlidersInteractive) csBgGlassBaseEdgeSlider.setAttribute('aria-disabled', 'true');
+      else csBgGlassBaseEdgeSlider.removeAttribute('aria-disabled');
+    }
+    if (csBgGlassBaseEdgeVal) csBgGlassBaseEdgeVal.textContent = formatColorSchemeSignedAxis(scheme.bgGlassBaseEdge);
+
+    if (csBgGlassSpreadSlider) {
+      if (Number(csBgGlassSpreadSlider.value) !== scheme.bgGlassSpread) {
+        csBgGlassSpreadSlider.value = String(scheme.bgGlassSpread);
+      }
+      csBgGlassSpreadSlider.disabled = !bgGlassSlidersInteractive;
+      if (!bgGlassSlidersInteractive) csBgGlassSpreadSlider.setAttribute('aria-disabled', 'true');
+      else csBgGlassSpreadSlider.removeAttribute('aria-disabled');
+    }
+    if (csBgGlassSpreadVal) csBgGlassSpreadVal.textContent = formatColorSchemeSignedAxis(scheme.bgGlassSpread);
+
+    if (csBgGlassInnerGlowSlider) {
+      if (Number(csBgGlassInnerGlowSlider.value) !== scheme.bgGlassInnerGlow) {
+        csBgGlassInnerGlowSlider.value = String(scheme.bgGlassInnerGlow);
+      }
+      csBgGlassInnerGlowSlider.disabled = !bgGlassSlidersInteractive;
+      if (!bgGlassSlidersInteractive) csBgGlassInnerGlowSlider.setAttribute('aria-disabled', 'true');
+      else csBgGlassInnerGlowSlider.removeAttribute('aria-disabled');
+    }
+    if (csBgGlassInnerGlowVal) csBgGlassInnerGlowVal.textContent = `${scheme.bgGlassInnerGlow}%`;
+
+    if (csBgGlassOpacitySlider) {
+      if (Number(csBgGlassOpacitySlider.value) !== scheme.bgGlassOpacity) {
+        csBgGlassOpacitySlider.value = String(scheme.bgGlassOpacity);
+      }
+      csBgGlassOpacitySlider.disabled = !bgGlassSlidersInteractive;
+      if (!bgGlassSlidersInteractive) csBgGlassOpacitySlider.setAttribute('aria-disabled', 'true');
+      else csBgGlassOpacitySlider.removeAttribute('aria-disabled');
+    }
+    if (csBgGlassOpacityVal) csBgGlassOpacityVal.textContent = `${scheme.bgGlassOpacity}%`;
+
+    const isBgBevelActive = Boolean(scheme.bgBevelEnabled);
+    const bgBevelSlidersInteractive = interactive && isBgBevelActive;
+    if (csBgBevelEffectToggle) {
+      csBgBevelEffectToggle.setAttribute('aria-checked', String(isBgBevelActive));
+      const p = csBgBevelEffectToggle.querySelector('.audio-toggle-btn');
+      if (p) p.classList.toggle('is-on', isBgBevelActive);
+      csBgBevelEffectToggle.disabled = !interactive;
+      if (!interactive) csBgBevelEffectToggle.setAttribute('aria-disabled', 'true');
+      else csBgBevelEffectToggle.removeAttribute('aria-disabled');
+    }
+    if (csBgBevelEffectVal) {
+      csBgBevelEffectVal.textContent = isBgBevelActive ? 'On' : 'Off';
+    }
+    if (csBgBevelControlsWrap) {
+      csBgBevelControlsWrap.classList.toggle('is-disabled', !bgBevelSlidersInteractive);
+    }
+    if (csBgBevelWidthSlider) {
+      if (Math.abs(Number(csBgBevelWidthSlider.value) - scheme.bgBevelWidth) > 0.01) {
+        csBgBevelWidthSlider.value = scheme.bgBevelWidth.toFixed(1);
+      }
+      csBgBevelWidthSlider.disabled = !bgBevelSlidersInteractive;
+      if (!bgBevelSlidersInteractive) csBgBevelWidthSlider.setAttribute('aria-disabled', 'true');
+      else csBgBevelWidthSlider.removeAttribute('aria-disabled');
+    }
+    if (csBgBevelWidthVal) csBgBevelWidthVal.textContent = `${scheme.bgBevelWidth.toFixed(1)}px`;
+
+    if (csBgBevelLightSlider) {
+      if (Number(csBgBevelLightSlider.value) !== scheme.bgBevelLight) {
+        csBgBevelLightSlider.value = String(scheme.bgBevelLight);
+      }
+      csBgBevelLightSlider.disabled = !bgBevelSlidersInteractive;
+      if (!bgBevelSlidersInteractive) csBgBevelLightSlider.setAttribute('aria-disabled', 'true');
+      else csBgBevelLightSlider.removeAttribute('aria-disabled');
+    }
+    if (csBgBevelLightVal) csBgBevelLightVal.textContent = `${scheme.bgBevelLight}%`;
+
+    if (csBgBevelShadowSlider) {
+      if (Number(csBgBevelShadowSlider.value) !== scheme.bgBevelShadow) {
+        csBgBevelShadowSlider.value = String(scheme.bgBevelShadow);
+      }
+      csBgBevelShadowSlider.disabled = !bgBevelSlidersInteractive;
+      if (!bgBevelSlidersInteractive) csBgBevelShadowSlider.setAttribute('aria-disabled', 'true');
+      else csBgBevelShadowSlider.removeAttribute('aria-disabled');
+    }
+    if (csBgBevelShadowVal) csBgBevelShadowVal.textContent = `${scheme.bgBevelShadow}%`;
+
+    if (csBgBevelSmoothSlider) {
+      if (Number(csBgBevelSmoothSlider.value) !== scheme.bgBevelSmooth) {
+        csBgBevelSmoothSlider.value = String(scheme.bgBevelSmooth);
+      }
+      csBgBevelSmoothSlider.disabled = !bgBevelSlidersInteractive;
+      if (!bgBevelSlidersInteractive) csBgBevelSmoothSlider.setAttribute('aria-disabled', 'true');
+      else csBgBevelSmoothSlider.removeAttribute('aria-disabled');
+    }
+    if (csBgBevelSmoothVal) csBgBevelSmoothVal.textContent = `${scheme.bgBevelSmooth}%`;
+
+    if (csBgBevelOpacitySlider) {
+      if (Number(csBgBevelOpacitySlider.value) !== scheme.bgBevelOpacity) {
+        csBgBevelOpacitySlider.value = String(scheme.bgBevelOpacity);
+      }
+      csBgBevelOpacitySlider.disabled = !bgBevelSlidersInteractive;
+      if (!bgBevelSlidersInteractive) csBgBevelOpacitySlider.setAttribute('aria-disabled', 'true');
+      else csBgBevelOpacitySlider.removeAttribute('aria-disabled');
+    }
+    if (csBgBevelOpacityVal) csBgBevelOpacityVal.textContent = `${scheme.bgBevelOpacity}%`;
 
     if (csChatTextBrightSlider) {
       if (Number(csChatTextBrightSlider.value) !== scheme.chatTextBright) {
@@ -4209,6 +4409,17 @@
   bindColorSchemeAxisSlider(csGlassBaseEdgeSlider, csGlassBaseEdgeBlock, 'glassBaseEdge');
   bindColorSchemeAxisSlider(csGlassSpreadSlider, csGlassSpreadBlock, 'glassSpread');
   bindColorSchemeAxisSlider(csGlassInnerGlowSlider, csGlassInnerGlowBlock, 'glassInnerGlow', clampColorSchemePercent);
+  bindColorSchemeAxisSlider(csBgGlassWidthSlider, csBgGlassWidthBlock, 'bgGlassWidth', clampColorSchemeRimWidth);
+  bindColorSchemeAxisSlider(csBgGlassHighlightSlider, csBgGlassHighlightBlock, 'bgGlassHighlight');
+  bindColorSchemeAxisSlider(csBgGlassBaseEdgeSlider, csBgGlassBaseEdgeBlock, 'bgGlassBaseEdge');
+  bindColorSchemeAxisSlider(csBgGlassSpreadSlider, csBgGlassSpreadBlock, 'bgGlassSpread');
+  bindColorSchemeAxisSlider(csBgGlassInnerGlowSlider, csBgGlassInnerGlowBlock, 'bgGlassInnerGlow', clampColorSchemePercent);
+  bindColorSchemeAxisSlider(csBgGlassOpacitySlider, csBgGlassOpacityBlock, 'bgGlassOpacity', clampColorSchemePercent);
+  bindColorSchemeAxisSlider(csBgBevelWidthSlider, csBgBevelWidthBlock, 'bgBevelWidth', clampColorSchemeBevelWidth);
+  bindColorSchemeAxisSlider(csBgBevelLightSlider, csBgBevelLightBlock, 'bgBevelLight', clampColorSchemePercent);
+  bindColorSchemeAxisSlider(csBgBevelShadowSlider, csBgBevelShadowBlock, 'bgBevelShadow', clampColorSchemePercent);
+  bindColorSchemeAxisSlider(csBgBevelSmoothSlider, csBgBevelSmoothBlock, 'bgBevelSmooth', clampColorSchemePercent);
+  bindColorSchemeAxisSlider(csBgBevelOpacitySlider, csBgBevelOpacityBlock, 'bgBevelOpacity', clampColorSchemePercent);
   bindColorSchemeAxisSlider(csChatTextBrightSlider, csChatTextBrightBlock, 'chatTextBright');
   bindColorSchemeAxisSlider(csHistoryTitleBrightSlider, csHistoryTitleBrightBlock, 'historyTitleBright');
   bindColorSchemeAxisSlider(csHeaderIconBrightSlider, csHeaderIconBrightBlock, 'headerIconBright');
@@ -4419,6 +4630,18 @@
     });
   }
 
+  if (csCollapsedEffectToggle) {
+    csCollapsedEffectToggle.addEventListener('click', () => {
+      if (state.micState !== 'idle' || csCollapsedEffectToggle.disabled) return;
+      const next = normalizeColorScheme(state.colorScheme);
+      if (!next.override) return;
+      next.collapsedBtnEffect = !next.collapsedBtnEffect;
+      applyColorScheme(next);
+      syncColorSchemeUI();
+      persistSettings(true);
+    });
+  }
+
   if (csChatGradientToggle) {
     csChatGradientToggle.addEventListener('click', () => {
       if (state.micState !== 'idle' || csChatGradientToggle.disabled) return;
@@ -4449,6 +4672,30 @@
       const next = normalizeColorScheme(state.colorScheme);
       if (!next.override) return;
       next.rimStyle = next.rimStyle === 'glass' ? 'none' : 'glass';
+      applyColorScheme(next);
+      syncColorSchemeUI();
+      persistSettings(true);
+    });
+  }
+
+  if (csBgGlassEffectToggle) {
+    csBgGlassEffectToggle.addEventListener('click', () => {
+      if (state.micState !== 'idle' || csBgGlassEffectToggle.disabled) return;
+      const next = normalizeColorScheme(state.colorScheme);
+      if (!next.override) return;
+      next.bgGlassEnabled = !next.bgGlassEnabled;
+      applyColorScheme(next);
+      syncColorSchemeUI();
+      persistSettings(true);
+    });
+  }
+
+  if (csBgBevelEffectToggle) {
+    csBgBevelEffectToggle.addEventListener('click', () => {
+      if (state.micState !== 'idle' || csBgBevelEffectToggle.disabled) return;
+      const next = normalizeColorScheme(state.colorScheme);
+      if (!next.override) return;
+      next.bgBevelEnabled = !next.bgBevelEnabled;
       applyColorScheme(next);
       syncColorSchemeUI();
       persistSettings(true);

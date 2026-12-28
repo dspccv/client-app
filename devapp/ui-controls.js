@@ -1243,13 +1243,43 @@
     ].join(' ');
   }
 
+  let t2PillRimGroupEl = null;
   let t2PillGlassGrad1El = null;
   let t2PillGlassGrad2El = null;
   let t2PillGlassStroke1El = null;
   let t2PillGlassStroke2El = null;
+  let t2PillBevelGroupEl = null;
+  let t2PillBevelLightGradEl = null;
+  let t2PillBevelShadowGradEl = null;
+  let t2PillBevelLightStrokeEl = null;
+  let t2PillBevelShadowStrokeEl = null;
+  let t2PillBevelSmoothOuterEl = null;
+  let t2PillBevelSmoothInnerEl = null;
+
+  function ensureT2PillRimGroup() {
+    if (!t2PillRimSvgEl || !t2PillRimStrokeEl) return null;
+    if (t2PillRimGroupEl && t2PillRimGroupEl.parentNode === t2PillRimSvgEl) return t2PillRimGroupEl;
+    const svgNs = 'http://www.w3.org/2000/svg';
+    let grp = document.getElementById('t2PillRimGroup');
+    if (!grp) {
+      grp = document.createElementNS(svgNs, 'g');
+      grp.setAttribute('id', 't2PillRimGroup');
+      grp.setAttribute('clip-path', 'url(#t2PillRimClip)');
+      grp.setAttribute('opacity', '1');
+      t2PillRimSvgEl.appendChild(grp);
+    }
+    if (t2PillRimStrokeEl.parentNode !== grp) {
+      t2PillRimStrokeEl.removeAttribute('clip-path');
+      grp.appendChild(t2PillRimStrokeEl);
+    }
+    t2PillRimGroupEl = grp;
+    return grp;
+  }
 
   function ensureT2PillGlassSvgNodes() {
     if (!t2PillRimSvgEl || !t2PillRimGradEl) return false;
+    const rimGrp = ensureT2PillRimGroup();
+    if (!rimGrp) return false;
     if (t2PillGlassStroke1El && t2PillGlassStroke2El) return true;
     const svgNs = 'http://www.w3.org/2000/svg';
     const defs = t2PillRimSvgEl.querySelector('defs');
@@ -1277,10 +1307,10 @@
         el.setAttribute('fill', 'none');
         el.setAttribute('stroke', `url(#${gradId})`);
         el.setAttribute('stroke-width', '0');
-        el.setAttribute('clip-path', 'url(#t2PillRimClip)');
         el.setAttribute('d', (t2PillRimStrokeEl && t2PillRimStrokeEl.getAttribute('d')) || '');
-        t2PillRimSvgEl.appendChild(el);
       }
+      el.removeAttribute('clip-path');
+      if (el.parentNode !== rimGrp) rimGrp.appendChild(el);
       return el;
     };
 
@@ -1291,12 +1321,68 @@
     return true;
   }
 
-  function setSvgGradStops(gradEl, stopsData) {
+  function ensureT2PillBevelSvgNodes() {
+    if (!t2PillRimSvgEl || !t2PillRimStrokeEl) return false;
+    const rimGrp = ensureT2PillRimGroup();
+    if (t2PillBevelGroupEl && t2PillBevelLightStrokeEl && t2PillBevelShadowStrokeEl) return true;
+    const svgNs = 'http://www.w3.org/2000/svg';
+    const defs = t2PillRimSvgEl.querySelector('defs');
+    if (!defs) return false;
+
+    const makeLinGrad = (id) => {
+      let el = document.getElementById(id);
+      if (!el) {
+        el = document.createElementNS(svgNs, 'linearGradient');
+        el.setAttribute('id', id);
+        el.setAttribute('gradientUnits', 'userSpaceOnUse');
+        defs.appendChild(el);
+      }
+      return el;
+    };
+
+    t2PillBevelLightGradEl = makeLinGrad('t2PillBevelLightGrad');
+    t2PillBevelShadowGradEl = makeLinGrad('t2PillBevelShadowGrad');
+
+    let grp = document.getElementById('t2PillBevelGroup');
+    if (!grp) {
+      grp = document.createElementNS(svgNs, 'g');
+      grp.setAttribute('id', 't2PillBevelGroup');
+      grp.setAttribute('clip-path', 'url(#t2PillRimClip)');
+      grp.setAttribute('opacity', '0');
+      const anchor = (rimGrp && rimGrp.parentNode === t2PillRimSvgEl) ? rimGrp : t2PillRimStrokeEl;
+      t2PillRimSvgEl.insertBefore(grp, anchor);
+    }
+    t2PillBevelGroupEl = grp;
+
+    const curD = t2PillRimStrokeEl.getAttribute('d') || '';
+    const makePath = (id) => {
+      let el = document.getElementById(id);
+      if (!el) {
+        el = document.createElementNS(svgNs, 'path');
+        el.setAttribute('id', id);
+        el.setAttribute('fill', 'none');
+        el.setAttribute('stroke', 'none');
+        el.setAttribute('stroke-width', '0');
+        el.setAttribute('d', curD);
+        grp.appendChild(el);
+      }
+      return el;
+    };
+
+    t2PillBevelSmoothOuterEl = makePath('t2PillBevelSmoothOuter');
+    t2PillBevelLightStrokeEl = makePath('t2PillBevelLightStroke');
+    t2PillBevelShadowStrokeEl = makePath('t2PillBevelShadowStroke');
+    t2PillBevelSmoothInnerEl = makePath('t2PillBevelSmoothInner');
+    return true;
+  }
+
+  function setSvgGradStops(gradEl, stopsData, stopColor = '#ffffff') {
     if (!gradEl) return;
     const stopEls = gradEl.querySelectorAll('stop');
     if (stopEls.length === stopsData.length) {
       for (let i = 0; i < stopsData.length; i++) {
         stopEls[i].setAttribute('offset', `${stopsData[i][0]}%`);
+        stopEls[i].setAttribute('stop-color', stopColor);
         stopEls[i].setAttribute('stop-opacity', stopsData[i][1].toFixed(3));
       }
       return;
@@ -1306,7 +1392,7 @@
     for (let i = 0; i < stopsData.length; i++) {
       const s = document.createElementNS(svgNs, 'stop');
       s.setAttribute('offset', `${stopsData[i][0]}%`);
-      s.setAttribute('stop-color', '#ffffff');
+      s.setAttribute('stop-color', stopColor);
       s.setAttribute('stop-opacity', stopsData[i][1].toFixed(3));
       gradEl.appendChild(s);
     }
@@ -1316,25 +1402,114 @@
     if (!t2PillRimGradEl || !t2PillRimStrokeEl) return;
     if (tier2Collapsed) return;
     const root = document.documentElement;
-    const isGlass = root.classList.contains('cs-glass-rim');
-    const isNone = root.classList.contains('cs-no-dock-effect');
     const hasCustomBg = Boolean(tier2Row && tier2Row.classList.contains('has-custom-bg'));
-    const hideRim = isNone || (hasCustomBg && !isGlass);
+    const isGlassPlain = root.classList.contains('cs-glass-rim');
+    const isNonePlain = root.classList.contains('cs-no-dock-effect');
+    const isBgGlass = hasCustomBg && root.classList.contains('cs-bg-glass');
+    const isBgBevel = hasCustomBg && root.classList.contains('cs-bg-bevel');
 
     const W = wOverride || t2PillG2LastW || 358;
     const H = hOverride || t2PillG2LastH || 88;
     const rootCs = window.getComputedStyle(root);
-    const rawW = parseFloat(rootCs.getPropertyValue('--dock-rim-width'));
-    const rimW = Number.isFinite(rawW) ? Math.max(0, rawW) : 1;
-    const rawGrad = (
-      rootCs.getPropertyValue('--dock-rim-gradient-pill') ||
-      rootCs.getPropertyValue('--dock-rim-gradient') ||
-      ''
-    ).trim();
 
-    const sig = `${W.toFixed(2)}|${H.toFixed(2)}|${rimW.toFixed(3)}|${isGlass ? 'g' : 'r'}|${hideRim ? '0' : '1'}|${rawGrad}`;
+    const rawW = parseFloat(rootCs.getPropertyValue(hasCustomBg ? '--cs-bg-glass-width' : '--dock-rim-width'));
+    const rimW = Number.isFinite(rawW) ? Math.max(0, rawW) : (hasCustomBg ? 0 : 1);
+    const rawGrad = (
+      hasCustomBg
+        ? (rootCs.getPropertyValue('--cs-bg-glass-gradient') || '')
+        : (rootCs.getPropertyValue('--dock-rim-gradient-pill') || rootCs.getPropertyValue('--dock-rim-gradient') || '')
+    ).trim();
+    const rawBgGlassOp = parseFloat(rootCs.getPropertyValue('--cs-bg-glass-opacity'));
+    const rimOpacity = hasCustomBg
+      ? (Number.isFinite(rawBgGlassOp) ? Math.max(0, Math.min(1, rawBgGlassOp)) : 1)
+      : 1;
+
+    const rawBevelW = parseFloat(rootCs.getPropertyValue('--cs-bg-bevel-width'));
+    const bevelW = Number.isFinite(rawBevelW) ? Math.max(0.5, Math.min(6, rawBevelW)) : 2.4;
+    const rawBevelL = parseFloat(rootCs.getPropertyValue('--cs-bg-bevel-light'));
+    const bevelLight = Number.isFinite(rawBevelL) ? Math.max(0, Math.min(1, rawBevelL)) : 0.32;
+    const rawBevelS = parseFloat(rootCs.getPropertyValue('--cs-bg-bevel-shadow'));
+    const bevelShadow = Number.isFinite(rawBevelS) ? Math.max(0, Math.min(1, rawBevelS)) : 0.48;
+    const rawBevelSm = parseFloat(rootCs.getPropertyValue('--cs-bg-bevel-smooth'));
+    const bevelSmooth = Number.isFinite(rawBevelSm) ? Math.max(0, Math.min(1, rawBevelSm)) : 0.55;
+    const rawBevelOp = parseFloat(rootCs.getPropertyValue('--cs-bg-bevel-opacity'));
+    const bevelOp = Number.isFinite(rawBevelOp) ? Math.max(0, Math.min(1, rawBevelOp)) : 1;
+    const chatBgColor = (rootCs.getPropertyValue('--cs-chat-bg') || rootCs.getPropertyValue('--bg') || '#000000').trim() || '#000000';
+
+    const useGlassMode = hasCustomBg ? isBgGlass : isGlassPlain;
+    const hideRim = hasCustomBg ? (!isBgGlass || rimOpacity <= 0.001) : isNonePlain;
+
+    const sig = `${W.toFixed(2)}|${H.toFixed(2)}|${hasCustomBg ? 'bg' : 'pl'}|${rimW.toFixed(3)}|${rimOpacity.toFixed(3)}|${useGlassMode ? 'g' : 'r'}|${hideRim ? '0' : '1'}|${rawGrad}|${isBgBevel ? `bv:${bevelW.toFixed(1)},${bevelLight.toFixed(3)},${bevelShadow.toFixed(3)},${bevelSmooth.toFixed(3)},${bevelOp.toFixed(3)},${chatBgColor}` : 'bv0'}`;
     if (sig === t2RimLastSig) return;
     t2RimLastSig = sig;
+
+    const curD = t2PillRimStrokeEl.getAttribute('d') || '';
+
+    // 1. Render GPU-cheap static vector Bevel & Contour Anti-Aliasing for open image pill
+    if (isBgBevel && bevelOp > 0.001) {
+      if (ensureT2PillBevelSvgNodes()) {
+        t2PillBevelGroupEl.setAttribute('opacity', bevelOp.toFixed(3));
+        if (curD) {
+          if (t2PillBevelLightStrokeEl.getAttribute('d') !== curD) t2PillBevelLightStrokeEl.setAttribute('d', curD);
+          if (t2PillBevelShadowStrokeEl.getAttribute('d') !== curD) t2PillBevelShadowStrokeEl.setAttribute('d', curD);
+          if (t2PillBevelSmoothOuterEl.getAttribute('d') !== curD) t2PillBevelSmoothOuterEl.setAttribute('d', curD);
+          if (t2PillBevelSmoothInnerEl.getAttribute('d') !== curD) t2PillBevelSmoothInnerEl.setAttribute('d', curD);
+        }
+        // Soft top-left light bevel & bottom-right shadow emboss (angle ~165deg, strictly clipped inside G2 contour)
+        t2PillBevelLightGradEl.setAttribute('x1', (W * 0.42).toFixed(2));
+        t2PillBevelLightGradEl.setAttribute('y1', '0');
+        t2PillBevelLightGradEl.setAttribute('x2', (W * 0.58).toFixed(2));
+        t2PillBevelLightGradEl.setAttribute('y2', H.toFixed(2));
+        t2PillBevelShadowGradEl.setAttribute('x1', (W * 0.42).toFixed(2));
+        t2PillBevelShadowGradEl.setAttribute('y1', '0');
+        t2PillBevelShadowGradEl.setAttribute('x2', (W * 0.58).toFixed(2));
+        t2PillBevelShadowGradEl.setAttribute('y2', H.toFixed(2));
+
+        const bevelStrokeW = (bevelW * 2).toFixed(2);
+        if (bevelLight > 0.001) {
+          setSvgGradStops(t2PillBevelLightGradEl, [
+            [0, 0.72 * bevelLight],
+            [18, 0.24 * bevelLight],
+            [46, 0]
+          ], '#ffffff');
+          t2PillBevelLightStrokeEl.setAttribute('stroke', 'url(#t2PillBevelLightGrad)');
+          t2PillBevelLightStrokeEl.setAttribute('stroke-width', bevelStrokeW);
+        } else {
+          t2PillBevelLightStrokeEl.setAttribute('stroke', 'none');
+          t2PillBevelLightStrokeEl.setAttribute('stroke-width', '0');
+        }
+
+        if (bevelShadow > 0.001) {
+          setSvgGradStops(t2PillBevelShadowGradEl, [
+            [52, 0],
+            [82, 0.30 * bevelShadow],
+            [100, 0.78 * bevelShadow]
+          ], '#000000');
+          t2PillBevelShadowStrokeEl.setAttribute('stroke', 'url(#t2PillBevelShadowGrad)');
+          t2PillBevelShadowStrokeEl.setAttribute('stroke-width', bevelStrokeW);
+        } else {
+          t2PillBevelShadowStrokeEl.setAttribute('stroke', 'none');
+          t2PillBevelShadowStrokeEl.setAttribute('stroke-width', '0');
+        }
+
+        // Two-pass feather in chat-bg color right along G2 contour to smooth jagged/aliased artwork edges
+        if (bevelSmooth > 0.001) {
+          t2PillBevelSmoothOuterEl.setAttribute('stroke', chatBgColor);
+          t2PillBevelSmoothOuterEl.setAttribute('stroke-width', ((1.4 + bevelSmooth * 2.2) * 2).toFixed(2));
+          t2PillBevelSmoothOuterEl.setAttribute('stroke-opacity', (0.18 * bevelSmooth).toFixed(3));
+          t2PillBevelSmoothInnerEl.setAttribute('stroke', chatBgColor);
+          t2PillBevelSmoothInnerEl.setAttribute('stroke-width', ((0.85 + bevelSmooth * 0.95) * 2).toFixed(2));
+          t2PillBevelSmoothInnerEl.setAttribute('stroke-opacity', (0.62 * bevelSmooth).toFixed(3));
+        } else {
+          t2PillBevelSmoothOuterEl.setAttribute('stroke', 'none');
+          t2PillBevelSmoothOuterEl.setAttribute('stroke-width', '0');
+          t2PillBevelSmoothInnerEl.setAttribute('stroke', 'none');
+          t2PillBevelSmoothInnerEl.setAttribute('stroke-width', '0');
+        }
+      }
+    } else if (t2PillBevelGroupEl) {
+      t2PillBevelGroupEl.setAttribute('opacity', '0');
+    }
 
     const clearGlassStrokes = () => {
       if (t2PillGlassStroke1El) {
@@ -1352,7 +1527,9 @@
     t2PillRimGradEl.setAttribute('x2', ((3 * W + H) / 4).toFixed(2));
     t2PillRimGradEl.setAttribute('y2', ((3 * H + W) / 4).toFixed(2));
 
+    const rimGrp = ensureT2PillRimGroup();
     if (hideRim || rimW <= 0.001 || rawGrad === 'none') {
+      if (rimGrp) rimGrp.setAttribute('opacity', '0');
       t2PillRimStrokeEl.setAttribute('stroke', 'none');
       t2PillRimStrokeEl.setAttribute('stroke-width', '0');
       clearGlassStrokes();
@@ -1373,13 +1550,15 @@
       return out;
     };
 
-    if (isGlass) {
+    if (useGlassMode) {
+      if (rimGrp) rimGrp.setAttribute('opacity', rimOpacity.toFixed(3));
       const linMatch = rawGrad.match(/linear-gradient\([^()]*(?:\([^()]*\)[^()]*)*\)/i);
       const baseStops = linMatch ? parseStops(linMatch[0]) : [];
       const finalBaseStops = baseStops.length >= 2
         ? baseStops
         : [[0, 0.19], [24, 0.09], [50, 0.045], [76, 0.085], [100, 0.15]];
       const hasBase = finalBaseStops.some((st) => st[1] > 0.001);
+      t2PillRimStrokeEl.removeAttribute('stroke-opacity');
       if (hasBase) {
         setSvgGradStops(t2PillRimGradEl, finalBaseStops);
         t2PillRimStrokeEl.setAttribute('stroke', 'url(#t2PillRimGrad)');
@@ -1390,7 +1569,6 @@
       }
 
       if (ensureT2PillGlassSvgNodes()) {
-        const curD = t2PillRimStrokeEl.getAttribute('d');
         if (curD) {
           if (t2PillGlassStroke1El.getAttribute('d') !== curD) t2PillGlassStroke1El.setAttribute('d', curD);
           if (t2PillGlassStroke2El.getAttribute('d') !== curD) t2PillGlassStroke2El.setAttribute('d', curD);
@@ -1408,6 +1586,7 @@
           });
         }
         const applyLobe = (lobe, gradEl, strokeEl, gradId) => {
+          strokeEl.removeAttribute('stroke-opacity');
           if (!lobe || lobe.stops.length < 2 || !lobe.stops.some((st) => st[1] > 0.001)) {
             strokeEl.setAttribute('stroke', 'none');
             strokeEl.setAttribute('stroke-width', '0');
@@ -1428,46 +1607,62 @@
       return;
     }
 
+    if (rimGrp) rimGrp.setAttribute('opacity', '1');
     clearGlassStrokes();
     const parsedStops = parseStops(rawGrad);
     const stopsData = parsedStops.length >= 2
       ? parsedStops
       : [[1.4, 0.28], [22.8, 0.11], [48.1, 0.035], [73.3, 0.10], [98.6, 0.25]];
     setSvgGradStops(t2PillRimGradEl, stopsData);
+    t2PillRimStrokeEl.removeAttribute('stroke-opacity');
     t2PillRimStrokeEl.setAttribute('stroke', 'url(#t2PillRimGrad)');
     t2PillRimStrokeEl.setAttribute('stroke-width', strokeW);
   }
 
+  const t2SupportsCssRound = typeof CSS !== 'undefined' && typeof CSS.supports === 'function' && CSS.supports('height', 'round(nearest, 10px, 2px)');
+
   function getExpandedT2PillHeight(rowW) {
-    if (t2PillBgEl) {
-      const bgH = t2PillBgEl.getBoundingClientRect().height;
-      if (Number.isFinite(bgH) && bgH >= 60) {
-        return Math.round(bgH * 100) / 100;
+    const isMorphing = Boolean(tier2Row && tier2Row.classList.contains('is-t2-morphing'));
+    // Measure exact settled shell height (never during morph transition, never t2PillBgEl which is +2px on custom-bg)
+    if (!tier2Collapsed && !isMorphing && t2PillShellEl) {
+      const shellH = t2PillShellEl.getBoundingClientRect().height;
+      if (Number.isFinite(shellH) && shellH >= 80 && shellH <= 108) {
+        return Math.round(shellH * 100) / 100;
       }
     }
+    if (window.innerWidth >= 520) return 88;
     if (rowW > 0) {
-      return Math.round(Math.max(84, Math.min(104, (rowW * 88) / 358)) * 100) / 100;
+      const rawH = (rowW * 88) / 358;
+      const snappedH = t2SupportsCssRound ? (Math.round(rawH / 2) * 2) : rawH;
+      return Math.round(Math.max(84, Math.min(104, snappedH)) * 100) / 100;
     }
     return 88;
   }
 
   function syncT2PillG2Contour(force = false) {
     if (!tier2Row || !t2PillShellEl) return;
+    if (!tier2Collapsed && !t2MorphTimer && tier2Row.classList.contains('is-t2-morphing')) {
+      tier2Row.classList.remove('is-t2-morphing');
+    }
+    if (!force && tier2Row.classList.contains('is-t2-morphing')) return;
     const rowW = Math.round((tier2Row.getBoundingClientRect().width || tier2Row.clientWidth || 0) * 100) / 100;
     if (rowW < 140) return;
     const H = getExpandedT2PillHeight(rowW);
     if (force || Math.abs(rowW - t2PillG2LastW) >= 0.25 || Math.abs(H - t2PillG2LastH) >= 0.25) {
       t2PillG2LastW = rowW;
       t2PillG2LastH = H;
+      if (force) t2RimLastSig = '';
       const d = buildT2PillG2Path(rowW, H);
       t2PillShellEl.style.setProperty('--t2-g2-clip', `path("${d}")`);
       if (t2PillRimSvgEl) t2PillRimSvgEl.setAttribute('viewBox', `0 0 ${rowW.toFixed(2)} ${H.toFixed(2)}`);
       if (t2PillRimClipPathEl) t2PillRimClipPathEl.setAttribute('d', d);
-      if (t2PillRimStrokeEl) {
-        t2PillRimStrokeEl.setAttribute('d', d);
-      }
+      if (t2PillRimStrokeEl) t2PillRimStrokeEl.setAttribute('d', d);
       if (t2PillGlassStroke1El) t2PillGlassStroke1El.setAttribute('d', d);
       if (t2PillGlassStroke2El) t2PillGlassStroke2El.setAttribute('d', d);
+      if (t2PillBevelLightStrokeEl) t2PillBevelLightStrokeEl.setAttribute('d', d);
+      if (t2PillBevelShadowStrokeEl) t2PillBevelShadowStrokeEl.setAttribute('d', d);
+      if (t2PillBevelSmoothOuterEl) t2PillBevelSmoothOuterEl.setAttribute('d', d);
+      if (t2PillBevelSmoothInnerEl) t2PillBevelSmoothInnerEl.setAttribute('d', d);
       t2PillShellEl.classList.add('has-g2-contour');
       syncT2PillRimStyle(rowW, H);
     }
@@ -1509,7 +1704,7 @@
         t2MorphTimer = null;
         if (tier2Row) tier2Row.classList.remove('is-t2-morphing');
         syncT2PillG2Contour(true);
-      }, 330);
+      }, 380);
     }
 
     applyTier2CollapsedState(next);
@@ -1535,13 +1730,45 @@
   applyTier2CollapsedState(tier2Collapsed);
   syncT2PillG2Contour(true);
   requestAnimationFrame(() => syncT2PillG2Contour(true));
+  if (t2PillShellEl) {
+    t2PillShellEl.addEventListener('transitionend', (e) => {
+      if (e.target !== t2PillShellEl || e.propertyName !== 'height' || tier2Collapsed) return;
+      if (t2MorphTimer) {
+        clearTimeout(t2MorphTimer);
+        t2MorphTimer = null;
+      }
+      if (tier2Row) tier2Row.classList.remove('is-t2-morphing');
+      syncT2PillG2Contour(true);
+    });
+  }
   if (tier2Row && typeof ResizeObserver === 'function') {
     try {
-      const t2PillRo = new ResizeObserver(() => syncT2PillG2Contour(false));
+      const t2PillRo = new ResizeObserver(() => {
+        if (tier2Row.classList.contains('is-t2-morphing')) return;
+        syncT2PillG2Contour(false);
+      });
       t2PillRo.observe(tier2Row);
     } catch (_) {}
   }
   window.addEventListener('resize', () => syncT2PillG2Contour(false), { passive: true });
+  const recoverT2PillG2AfterWake = () => {
+    if (tier2Collapsed) return;
+    if (t2MorphTimer) {
+      clearTimeout(t2MorphTimer);
+      t2MorphTimer = null;
+    }
+    if (tier2Row) tier2Row.classList.remove('is-t2-morphing');
+    t2PillG2LastW = 0;
+    t2PillG2LastH = 0;
+    t2RimLastSig = '';
+    syncT2PillG2Contour(true);
+    requestAnimationFrame(() => syncT2PillG2Contour(true));
+  };
+  window.addEventListener('pageshow', recoverT2PillG2AfterWake, { passive: true });
+  window.addEventListener('orientationchange', () => {
+    setTimeout(recoverT2PillG2AfterWake, 140);
+  }, { passive: true });
+
   if (typeof MutationObserver === 'function' && document.documentElement) {
     try {
       let t2RimRaf = 0;
@@ -1549,10 +1776,14 @@
         if (t2RimRaf || tier2Collapsed) return;
         t2RimRaf = requestAnimationFrame(() => {
           t2RimRaf = 0;
+          syncT2PillG2Contour(false);
           syncT2PillRimStyle();
         });
       });
       t2RimMo.observe(document.documentElement, { attributes: true, attributeFilter: ['style', 'class'] });
+      if (tier2Row) {
+        t2RimMo.observe(tier2Row, { attributes: true, attributeFilter: ['class'] });
+      }
     } catch (_) {}
   }
 
@@ -2681,8 +2912,11 @@
       scheduleComposerDraftSave(true);
       if (ui.trimPillBgCachesForBackground) ui.trimPillBgCachesForBackground();
       stopAudioDockEqLoop(true);
-    } else if (!state.handsFree && state.ttsPlayingMsgId && !state.ttsPaused) {
-      startAudioDockEqLoop();
+    } else {
+      recoverT2PillG2AfterWake();
+      if (!state.handsFree && state.ttsPlayingMsgId && !state.ttsPaused) {
+        startAudioDockEqLoop();
+      }
     }
   });
 

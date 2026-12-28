@@ -1360,6 +1360,7 @@
     noteInputBg: '#252525',
     noteBtnBg: '#212121',
     composerRim: true,
+    collapsedBtnEffect: true,
     rimStyle: 'rim',
     rimWidth: 1.0,
     rimGamma: 0,
@@ -1369,6 +1370,19 @@
     glassBaseEdge: 0,
     glassSpread: 0,
     glassInnerGlow: 25,
+    bgGlassEnabled: false,
+    bgGlassWidth: 1.0,
+    bgGlassHighlight: 0,
+    bgGlassBaseEdge: 0,
+    bgGlassSpread: 0,
+    bgGlassInnerGlow: 25,
+    bgGlassOpacity: 100,
+    bgBevelEnabled: false,
+    bgBevelWidth: 2.4,
+    bgBevelLight: 32,
+    bgBevelShadow: 48,
+    bgBevelSmooth: 55,
+    bgBevelOpacity: 100,
     chatGradient: true,
     chatGradientColor: '#1E1E1E',
     chatTextBright: 0,
@@ -1391,6 +1405,13 @@
     const n = Number(raw);
     if (!Number.isFinite(n)) return fallback;
     return Math.round(Math.max(0, Math.min(3.0, n)) * 10) / 10;
+  }
+
+  function clampColorSchemeBevelWidth(raw, fallback = 2.4) {
+    if (raw === undefined || raw === null || raw === '') return fallback;
+    const n = Number(raw);
+    if (!Number.isFinite(n)) return fallback;
+    return Math.round(Math.max(0.5, Math.min(6.0, n)) * 10) / 10;
   }
 
   function clampColorSchemePercent(raw, fallback = 25) {
@@ -1528,6 +1549,7 @@
       noteInputBg: normalizeHexColor(src.noteInputBg) || COLOR_SCHEME_DEFAULTS.noteInputBg,
       noteBtnBg: normalizeHexColor(src.noteBtnBg) || COLOR_SCHEME_DEFAULTS.noteBtnBg,
       composerRim: src.composerRim !== undefined ? Boolean(src.composerRim) : COLOR_SCHEME_DEFAULTS.composerRim,
+      collapsedBtnEffect: src.collapsedBtnEffect !== undefined ? Boolean(src.collapsedBtnEffect) : COLOR_SCHEME_DEFAULTS.collapsedBtnEffect,
       rimStyle: normalizeColorSchemeRimStyle(src.rimStyle, COLOR_SCHEME_DEFAULTS.rimStyle),
       rimWidth: clampColorSchemeRimWidth(src.rimWidth, COLOR_SCHEME_DEFAULTS.rimWidth),
       rimGamma: clampColorSchemeAxis(src.rimGamma, COLOR_SCHEME_DEFAULTS.rimGamma),
@@ -1537,6 +1559,19 @@
       glassBaseEdge: clampColorSchemeAxis(src.glassBaseEdge, COLOR_SCHEME_DEFAULTS.glassBaseEdge),
       glassSpread: clampColorSchemeAxis(src.glassSpread, COLOR_SCHEME_DEFAULTS.glassSpread),
       glassInnerGlow: clampColorSchemePercent(src.glassInnerGlow, COLOR_SCHEME_DEFAULTS.glassInnerGlow),
+      bgGlassEnabled: src.bgGlassEnabled !== undefined ? Boolean(src.bgGlassEnabled) : COLOR_SCHEME_DEFAULTS.bgGlassEnabled,
+      bgGlassWidth: clampColorSchemeRimWidth(src.bgGlassWidth, COLOR_SCHEME_DEFAULTS.bgGlassWidth),
+      bgGlassHighlight: clampColorSchemeAxis(src.bgGlassHighlight, COLOR_SCHEME_DEFAULTS.bgGlassHighlight),
+      bgGlassBaseEdge: clampColorSchemeAxis(src.bgGlassBaseEdge, COLOR_SCHEME_DEFAULTS.bgGlassBaseEdge),
+      bgGlassSpread: clampColorSchemeAxis(src.bgGlassSpread, COLOR_SCHEME_DEFAULTS.bgGlassSpread),
+      bgGlassInnerGlow: clampColorSchemePercent(src.bgGlassInnerGlow, COLOR_SCHEME_DEFAULTS.bgGlassInnerGlow),
+      bgGlassOpacity: clampColorSchemePercent(src.bgGlassOpacity, COLOR_SCHEME_DEFAULTS.bgGlassOpacity),
+      bgBevelEnabled: src.bgBevelEnabled !== undefined ? Boolean(src.bgBevelEnabled) : COLOR_SCHEME_DEFAULTS.bgBevelEnabled,
+      bgBevelWidth: clampColorSchemeBevelWidth(src.bgBevelWidth, COLOR_SCHEME_DEFAULTS.bgBevelWidth),
+      bgBevelLight: clampColorSchemePercent(src.bgBevelLight, COLOR_SCHEME_DEFAULTS.bgBevelLight),
+      bgBevelShadow: clampColorSchemePercent(src.bgBevelShadow, COLOR_SCHEME_DEFAULTS.bgBevelShadow),
+      bgBevelSmooth: clampColorSchemePercent(src.bgBevelSmooth, COLOR_SCHEME_DEFAULTS.bgBevelSmooth),
+      bgBevelOpacity: clampColorSchemePercent(src.bgBevelOpacity, COLOR_SCHEME_DEFAULTS.bgBevelOpacity),
       chatGradient: src.chatGradient !== undefined ? Boolean(src.chatGradient) : COLOR_SCHEME_DEFAULTS.chatGradient,
       chatGradientColor: normalizeHexColor(src.chatGradientColor) || COLOR_SCHEME_DEFAULTS.chatGradientColor,
       chatTextBright: clampColorSchemeAxis(src.chatTextBright, COLOR_SCHEME_DEFAULTS.chatTextBright),
@@ -1713,6 +1748,8 @@
     '--cs-persona-picker-bg', '--cs-voice-picker-bg',
     '--cs-note-bg', '--cs-note-bubble-bg', '--cs-note-bubble-border', '--cs-note-input-bg', '--cs-note-btn-bg',
     '--cs-rim-width', '--cs-rim-gradient', '--cs-rim-gradient-pill', '--cs-rim-gradient-circle', '--cs-glass-inner-glow',
+    '--cs-bg-glass-width', '--cs-bg-glass-gradient', '--cs-bg-glass-inner-glow', '--cs-bg-glass-opacity',
+    '--cs-bg-bevel-width', '--cs-bg-bevel-light', '--cs-bg-bevel-shadow', '--cs-bg-bevel-smooth', '--cs-bg-bevel-opacity',
     '--cs-chat-text', '--cs-chat-strong', '--cs-note-text', '--cs-note-card-text', '--cs-note-strong', '--cs-note-code',
     '--cs-history-title', '--cs-history-title-sel', '--cs-header-icon', '--cs-folder-icon-filter',
     '--cs-brand-logo', '--cs-accordion-bright',
@@ -1794,6 +1831,17 @@
           ? (s.glassWidth > 0.001 ? buildDockGlassGradient(s.glassHighlight, s.glassBaseEdge, s.glassSpread, 'circle') : 'none')
           : (s.rimWidth > 0.001 ? buildDockRimGradient(s.rimGamma, s.rimBrightness, 0.7721) : 'none')),
       '--cs-glass-inner-glow': s.rimStyle === 'glass' ? buildDockGlassInnerGlow(s.glassInnerGlow) : 'none',
+      '--cs-bg-glass-width': s.bgGlassEnabled ? `${s.bgGlassWidth.toFixed(1)}px` : '0.0px',
+      '--cs-bg-glass-gradient': s.bgGlassEnabled && s.bgGlassWidth > 0.001
+        ? buildDockGlassGradient(s.bgGlassHighlight, s.bgGlassBaseEdge, s.bgGlassSpread, 'pill')
+        : 'none',
+      '--cs-bg-glass-inner-glow': s.bgGlassEnabled ? buildDockGlassInnerGlow(s.bgGlassInnerGlow) : 'none',
+      '--cs-bg-glass-opacity': (s.bgGlassOpacity / 100).toFixed(3),
+      '--cs-bg-bevel-width': s.bgBevelWidth.toFixed(1),
+      '--cs-bg-bevel-light': (s.bgBevelLight / 100).toFixed(3),
+      '--cs-bg-bevel-shadow': (s.bgBevelShadow / 100).toFixed(3),
+      '--cs-bg-bevel-smooth': (s.bgBevelSmooth / 100).toFixed(3),
+      '--cs-bg-bevel-opacity': (s.bgBevelOpacity / 100).toFixed(3),
       '--cs-chat-text': adjustColorBrightnessHex([211, 213, 217], s.chatTextBright, 0.42),
       '--cs-chat-strong': adjustColorBrightnessHex([227, 227, 227], s.chatTextBright, 0.44),
       '--cs-note-text': adjustColorBrightnessHex([194, 195, 199], s.chatTextBright, 0.42),
@@ -1857,8 +1905,11 @@
           'cs-pill-light',
           'cs-composer-light',
           'cs-no-composer-rim',
+          'cs-no-collapsed-effect',
           'cs-glass-rim',
           'cs-no-dock-effect',
+          'cs-bg-glass',
+          'cs-bg-bevel',
           'cs-collapsed-btn-light',
           'cs-collapsed-mode-light',
           'cs-bubble-light',
@@ -1889,14 +1940,17 @@
     const pillLight = isHexColorLight(scheme.pillBg);
     const composerLight = isHexColorLight(scheme.composerBg);
     const noComposerRim = !scheme.composerRim;
+    const noCollapsedEffect = !scheme.collapsedBtnEffect;
     const glassRim = scheme.rimStyle === 'glass';
     const noDockEffect = scheme.rimStyle === 'none';
-    const plaqueRgb = parseHexToRgbTuple(vars['--cs-plaque'], [45, 45, 45]);
+    const bgGlass = Boolean(scheme.bgGlassEnabled);
+    const bgBevel = Boolean(scheme.bgBevelEnabled);
+    const collapsedBtnRgb = parseHexToRgbTuple(scheme.collapsedBtnBg, [24, 24, 24]);
     const collapsedBtnLight = isHexColorLight(scheme.collapsedBtnBg);
     const collapsedModeLight = isHexColorLight(rgbTupleToHex(
-      plaqueRgb[0] * 0.90 + 255 * 0.10,
-      plaqueRgb[1] * 0.90 + 255 * 0.10,
-      plaqueRgb[2] * 0.90 + 255 * 0.10
+      collapsedBtnLight ? (collapsedBtnRgb[0] * 0.84) : (collapsedBtnRgb[0] * 0.87 + 255 * 0.13),
+      collapsedBtnLight ? (collapsedBtnRgb[1] * 0.84) : (collapsedBtnRgb[1] * 0.87 + 255 * 0.13),
+      collapsedBtnLight ? (collapsedBtnRgb[2] * 0.84) : (collapsedBtnRgb[2] * 0.87 + 255 * 0.13)
     ));
     const bubbleLight = isHexColorLight(scheme.chatBubbleBg);
     const chatLight = isHexColorLight(scheme.chatBg);
@@ -1915,8 +1969,11 @@
       root.classList.toggle('cs-pill-light', pillLight);
       root.classList.toggle('cs-composer-light', composerLight);
       root.classList.toggle('cs-no-composer-rim', noComposerRim);
+      root.classList.toggle('cs-no-collapsed-effect', noCollapsedEffect);
       root.classList.toggle('cs-glass-rim', glassRim);
       root.classList.toggle('cs-no-dock-effect', noDockEffect);
+      root.classList.toggle('cs-bg-glass', bgGlass);
+      root.classList.toggle('cs-bg-bevel', bgBevel);
       root.classList.toggle('cs-collapsed-btn-light', collapsedBtnLight);
       root.classList.toggle('cs-collapsed-mode-light', collapsedModeLight);
       root.classList.toggle('cs-bubble-light', bubbleLight);
@@ -1940,8 +1997,11 @@
             pillLight,
             composerLight,
             noComposerRim,
+            noCollapsedEffect,
             glassRim,
             noDockEffect,
+            bgGlass,
+            bgBevel,
             collapsedBtnLight,
             collapsedModeLight,
             bubbleLight,
@@ -2014,8 +2074,10 @@
       'warmth', 'tint', 'chatBg', 'menuBg', 'panelBg', 'pillBg', 'collapsedBtnBg', 'composerBg', 'chatBubbleBg',
       'chatBubbleBorder', 'personaPickerBg', 'voicePickerBg',
       'noteBg', 'noteBubbleBg', 'noteBubbleBorder', 'noteInputBg', 'noteBtnBg',
-      'composerRim', 'rimStyle', 'rimWidth', 'rimGamma', 'rimBrightness',
+      'composerRim', 'collapsedBtnEffect', 'rimStyle', 'rimWidth', 'rimGamma', 'rimBrightness',
       'glassWidth', 'glassHighlight', 'glassBaseEdge', 'glassSpread', 'glassInnerGlow',
+      'bgGlassEnabled', 'bgGlassWidth', 'bgGlassHighlight', 'bgGlassBaseEdge', 'bgGlassSpread', 'bgGlassInnerGlow', 'bgGlassOpacity',
+      'bgBevelEnabled', 'bgBevelWidth', 'bgBevelLight', 'bgBevelShadow', 'bgBevelSmooth', 'bgBevelOpacity',
       'chatGradient', 'chatGradientColor', 'chatTextBright', 'historyTitleBright', 'headerIconBright', 'folderIconBright',
       'brandLogoBright', 'accordionBright'
     ];
@@ -4496,6 +4558,7 @@
       noteInputBg: '#252525',
       noteBtnBg: '#212121',
       composerRim: true,
+      collapsedBtnEffect: true,
       rimStyle: 'rim',
       rimWidth: 1.0,
       rimGamma: 0,
@@ -4505,6 +4568,19 @@
       glassBaseEdge: 0,
       glassSpread: 0,
       glassInnerGlow: 25,
+      bgGlassEnabled: false,
+      bgGlassWidth: 1.0,
+      bgGlassHighlight: 0,
+      bgGlassBaseEdge: 0,
+      bgGlassSpread: 0,
+      bgGlassInnerGlow: 25,
+      bgGlassOpacity: 100,
+      bgBevelEnabled: false,
+      bgBevelWidth: 2.4,
+      bgBevelLight: 32,
+      bgBevelShadow: 48,
+      bgBevelSmooth: 55,
+      bgBevelOpacity: 100,
       chatGradient: true,
       chatGradientColor: '#1E1E1E',
       chatTextBright: 0,
@@ -9679,7 +9755,7 @@
     clampTtsServerSpeed, clampTtsTemperature, clampTtsTopP, clampTtsTopK,
     normalizeTtsSeed, normalizeAiHistoryAccess, normalizeAiPersonaAccess, clampAutoBackupIntervalMin, clampAutoBackupMaxFiles,
     normalizePinMode, getPinDigitLength, normalizePinHash, hashPinCode, sha256BytesHex, isPinLockActive, syncPinLockCacheFlag,
-    clampColorSchemeAxis, clampColorSchemeRimWidth, clampColorSchemePercent, normalizeColorSchemeRimStyle, normalizeColorScheme, buildColorSchemeCssVars, applyColorScheme,
+    clampColorSchemeAxis, clampColorSchemeRimWidth, clampColorSchemeBevelWidth, clampColorSchemePercent, normalizeColorSchemeRimStyle, normalizeColorScheme, buildColorSchemeCssVars, applyColorScheme,
     normalizeColorSchemePreset, normalizeColorSchemePresets, buildColorSchemePresetExportPayload, parseColorSchemePresetFile,
     clampHandsFreePauseSec, clampMicSensitivity, getMicSensitivityLabel, normalizeHandsFreeButton, normalizeHandsFreeSecondaryButton, getHandsFreeButtonLabel,
     generatePersonaId, normalizePersonaMode, normalizeTtsSpeechMode, getActiveSpeechMode, clampLoreTokenBudget, clampLoreStickyTurns,
