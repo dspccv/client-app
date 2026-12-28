@@ -2890,13 +2890,7 @@ html.cs-glass-rim .t2-mode-pill {
 }
 
 html.cs-glass-rim:not(.t2-collapsed) .tier2-row:not(.is-collapsed):not(.has-custom-bg) .t2-persona:not(.has-avatar)::after,
-html.cs-glass-rim:not(.t2-collapsed) .tier2-row:not(.is-collapsed):not(.has-custom-bg) .t2-handsfree::after,
-html.cs-glass-rim.t2-collapsed .t2-persona::after,
-html.cs-glass-rim.t2-collapsed .t2-audio::after,
-html.cs-glass-rim.t2-collapsed .t2-mode-pill::after,
-html.cs-glass-rim .tier2-row.is-collapsed .t2-persona::after,
-html.cs-glass-rim .tier2-row.is-collapsed .t2-audio::after,
-html.cs-glass-rim .tier2-row.is-collapsed .t2-mode-pill::after {
+html.cs-glass-rim:not(.t2-collapsed) .tier2-row:not(.is-collapsed):not(.has-custom-bg) .t2-handsfree::after {
   content: "";
   position: absolute;
   inset: 0;
@@ -2974,8 +2968,9 @@ html.t2-collapsed .t2-persona.is-active,
 
 html.t2-collapsed .t2-persona svg,
 .tier2-row.is-collapsed .t2-persona svg {
-  width: 20.8px;
-  height: 20.8px;
+  width: 23px;
+  height: 23px;
+  stroke-width: 1.85;
   transition:
     width 0.28s cubic-bezier(0.32, 0.72, 0, 1),
     height 0.28s cubic-bezier(0.32, 0.72, 0, 1),
@@ -3034,17 +3029,44 @@ html:not(.t2-collapsed) .tier2-row:not(.is-collapsed) .t2-persona.has-avatar.is-
   display: none;
 }
 
-/* Open pill with custom background image and NO avatar: strip outer 76px ring/backing (uses uniform Apple frosted glass lens below) */
+/* Open pill with custom background image and NO avatar: bare icon only (no ring/outline) */
 html:not(.t2-collapsed) .tier2-row.has-custom-bg:not(.is-collapsed) .t2-persona:not(.has-avatar),
-html:not(.t2-collapsed) .tier2-row.has-custom-bg:not(.is-collapsed) .t2-persona:not(.has-avatar):active,
 html:not(.t2-collapsed) .tier2-row.has-custom-bg:not(.is-collapsed) .t2-persona:not(.has-avatar).is-active {
   background-color: transparent;
+  color: #ffffff;
   box-shadow: none;
 }
 
 html:not(.t2-collapsed) .tier2-row.has-custom-bg:not(.is-collapsed) .t2-persona:not(.has-avatar)::before,
 html:not(.t2-collapsed) .tier2-row.has-custom-bg:not(.is-collapsed) .t2-persona:not(.has-avatar).is-active::before {
   display: none;
+}
+
+html:not(.t2-collapsed) .tier2-row.has-custom-bg:not(.is-light-bg):not(.is-collapsed) .t2-persona:not(.has-avatar):active {
+  background-color: rgba(255, 255, 255, 0.12);
+  color: #ffffff;
+}
+
+html:not(.t2-collapsed) .tier2-row.has-custom-bg:not(.is-light-bg):not(.is-collapsed) .t2-persona:not(.has-avatar).is-active {
+  background-color: rgba(255, 255, 255, 0.16);
+  color: #ffffff;
+}
+
+html:not(.t2-collapsed) .tier2-row.has-custom-bg.is-light-bg:not(.is-collapsed) .t2-persona:not(.has-avatar),
+html:not(.t2-collapsed) .tier2-row.has-custom-bg.is-light-bg:not(.is-collapsed) .t2-persona:not(.has-avatar).is-active {
+  background-color: transparent;
+  color: #14161b;
+  box-shadow: none;
+}
+
+html:not(.t2-collapsed) .tier2-row.has-custom-bg.is-light-bg:not(.is-collapsed) .t2-persona:not(.has-avatar):active {
+  background-color: rgba(0, 0, 0, 0.08);
+  color: #0b0c10;
+}
+
+html:not(.t2-collapsed) .tier2-row.has-custom-bg.is-light-bg:not(.is-collapsed) .t2-persona:not(.has-avatar).is-active {
+  background-color: rgba(0, 0, 0, 0.12);
+  color: #0b0c10;
 }
 
 html.t2-collapsed .t2-persona.has-avatar .t2-persona-avatar-img,
@@ -3221,19 +3243,19 @@ html.t2-collapsed .t2-audio svg,
 .tier2-row.is-collapsed .t2-audio svg,
 html.t2-collapsed .t2-audio-speaker,
 .tier2-row.is-collapsed .t2-audio-speaker {
-  width: 22.88px;
-  height: 22.88px;
+  width: 23px;
+  height: 23px;
 }
 
 html.t2-collapsed .t2-audio-eq,
 .tier2-row.is-collapsed .t2-audio-eq {
-  gap: 2.6px;
+  gap: 2.78px;
 }
 
 html.t2-collapsed .t2-audio-bar,
 .tier2-row.is-collapsed .t2-audio-bar {
-  width: 2.18px;
-  height: 17.68px;
+  width: 2.25px;
+  height: 18.4px;
 }
 
 /* Transparent TTS Scrub Bar: 44px drag hitbox preserved; visual pill hugs icons via .t2-scrub-track */
@@ -3390,6 +3412,7 @@ html.t2-collapsed .t2-scrub-bar,
   --scrub-pill-h: 22px;
   height: var(--menu-item-h);
   min-height: var(--menu-item-h);
+  overflow: visible;
 }
 
 html.t2-collapsed .t2-scrub-btn,
@@ -3398,21 +3421,30 @@ html.t2-collapsed .t2-scrub-btn,
   height: 38px;
 }
 
+html.t2-collapsed .t2-scrub-btn::before,
+.tier2-row.is-collapsed .t2-scrub-btn::before {
+  display: none;
+}
+
 html.t2-collapsed .t2-scrub-btn svg,
 .tier2-row.is-collapsed .t2-scrub-btn svg {
-  width: 17.16px;
-  height: 17.16px;
+  width: 18.4px;
+  height: 18.4px;
 }
 
 html.t2-collapsed .t2-scrub-play,
 .tier2-row.is-collapsed .t2-scrub-play {
-  width: 36px;
+  width: var(--menu-item-h);
+  min-width: var(--menu-item-h);
+  height: var(--menu-item-h);
+  min-height: var(--menu-item-h);
+  border-radius: 50%;
 }
 
 html.t2-collapsed .t2-scrub-play svg,
 .tier2-row.is-collapsed .t2-scrub-play svg {
-  width: 18.2px;
-  height: 18.2px;
+  width: 18.4px;
+  height: 18.4px;
 }
 
 .t2-scrub-play.is-playing svg {
@@ -3510,12 +3542,17 @@ html.cs-pill-light:not(.t2-collapsed) .tier2-row:not(.has-custom-bg):not(.is-col
     0 1px 2px rgba(0, 0, 0, 0.08);
 }
 
-/* Open pill WITH custom background image: strip outer 76px Hands Free ring/backing (uses uniform Apple frosted glass lens below) */
-html:not(.t2-collapsed) .tier2-row.has-custom-bg:not(.is-collapsed) .t2-handsfree,
-html:not(.t2-collapsed) .tier2-row.has-custom-bg:not(.is-collapsed) .t2-handsfree:active,
-html:not(.t2-collapsed) .tier2-row.has-custom-bg:not(.is-collapsed) .t2-handsfree.is-active,
-html:not(.t2-collapsed) .tier2-row.has-custom-bg:not(.is-collapsed) .t2-handsfree.is-active:active {
+/* Open pill WITH custom background image: bare icons on idle + translucent plaques on pressed AutoPlay & Hands Free */
+html:not(.t2-collapsed) .tier2-row.has-custom-bg:not(.is-light-bg):not(.is-collapsed) .tier2-btn:not(.t2-persona),
+html:not(.t2-collapsed) .tier2-row.has-custom-bg:not(.is-light-bg):not(.is-collapsed) .t2-audio,
+html:not(.t2-collapsed) .tier2-row.has-custom-bg:not(.is-light-bg):not(.is-collapsed) .t2-scrub-btn,
+html:not(.t2-collapsed) .tier2-row.has-custom-bg:not(.is-light-bg):not(.is-collapsed) .t2-scrub-play {
+  color: #ffffff;
+}
+
+html:not(.t2-collapsed) .tier2-row.has-custom-bg:not(.is-collapsed) .t2-handsfree {
   background-color: transparent;
+  color: #ffffff;
   box-shadow: none;
 }
 
@@ -3524,12 +3561,49 @@ html:not(.t2-collapsed) .tier2-row.has-custom-bg:not(.is-collapsed) .t2-handsfre
   display: none;
 }
 
+html:not(.t2-collapsed) .tier2-row.has-custom-bg:not(.is-light-bg):not(.is-collapsed) .t2-handsfree:active {
+  background-color: rgba(255, 255, 255, 0.08);
+  color: #ffffff;
+}
+
+html:not(.t2-collapsed) .tier2-row.has-custom-bg.is-light-bg:not(.is-collapsed) .t2-handsfree {
+  background-color: transparent;
+  color: #14161b;
+  box-shadow: none;
+}
+
+html:not(.t2-collapsed) .tier2-row.has-custom-bg.is-light-bg:not(.is-collapsed) .t2-handsfree:active {
+  background-color: rgba(0, 0, 0, 0.08);
+  color: #0b0c10;
+}
+
+/* Open pill with dark custom background image: translucent plaques on active AutoPlay & Hands Free */
+html:not(.t2-collapsed) .tier2-row.has-custom-bg:not(.is-light-bg):not(.is-collapsed) .tier2-btn.t2-mode-pill.is-active {
+  background-color: rgba(255, 255, 255, 0.22);
+  color: #ffffff;
+  box-shadow: none;
+}
+
+html:not(.t2-collapsed) .tier2-row.has-custom-bg:not(.is-light-bg):not(.is-collapsed) .tier2-btn.t2-mode-pill.is-active:active {
+  background-color: rgba(255, 255, 255, 0.30);
+  color: #ffffff;
+}
+
+/* Slight optical lightening on the larger Hands-Free circle over dark artwork so it visually matches AutoPlay */
+html:not(.t2-collapsed) .tier2-row.has-custom-bg:not(.is-light-bg):not(.is-collapsed) .tier2-btn.t2-handsfree.is-active {
+  background-color: rgba(255, 255, 255, 0.17);
+}
+
+html:not(.t2-collapsed) .tier2-row.has-custom-bg:not(.is-light-bg):not(.is-collapsed) .tier2-btn.t2-handsfree.is-active:active {
+  background-color: rgba(255, 255, 255, 0.25);
+}
+
 html:not(.t2-collapsed) .tier2-row.has-custom-bg:not(.is-light-bg):not(.is-collapsed) .t2-scrub-buffered {
-  background-color: rgba(255, 255, 255, 0.14);
+  background-color: rgba(255, 255, 255, 0.13);
 }
 
 html:not(.t2-collapsed) .tier2-row.has-custom-bg:not(.is-light-bg):not(.is-collapsed) .t2-scrub-fill {
-  background-color: rgba(255, 255, 255, 0.22);
+  background-color: rgba(255, 255, 255, 0.11);
 }
 
 /* Collapsed pill mode buttons: 44px Liquid Glass circles matching Persona & Voice, active fill matches collapsed plaque */
@@ -3616,7 +3690,7 @@ html:not(.t2-collapsed) .tier2-row:not(.is-collapsed) .t2-autotts svg {
   stroke-width: 1.93;
 }
 
-html:not(.t2-collapsed) .tier2-row:not(.is-collapsed) .t2-autotts svg polygon {
+.t2-autotts svg polygon {
   fill: none;
   stroke: currentColor;
   stroke-width: 1.8;
@@ -3624,41 +3698,47 @@ html:not(.t2-collapsed) .tier2-row:not(.is-collapsed) .t2-autotts svg polygon {
   stroke-linejoin: round;
 }
 
-/* Apple iOS / macOS Dark Frosted Glass circular icon lenses — strictly on expanded pills with a custom background image
-   (zero backdrop when pill has no background image, zero SVG filter rasterization blur) */
-html:not(.t2-collapsed) .tier2-row.has-custom-bg:not(.is-collapsed) .t2-scrub-bar {
-  overflow: visible;
+/* Crisp downward shadow backdrop strictly on expanded pills with a custom background image (zero backdrop without image) */
+/* White icons on dark artwork: tight, sharp dark backdrop gathered underneath without heavy feathering */
+html:not(.t2-collapsed) .tier2-row.has-custom-bg:not(.is-light-bg):not(.is-collapsed) .t2-persona:not(.has-avatar) svg,
+html:not(.t2-collapsed) .tier2-row.has-custom-bg:not(.is-light-bg):not(.is-collapsed) .t2-audio-speaker,
+html:not(.t2-collapsed) .tier2-row.has-custom-bg:not(.is-light-bg):not(.is-collapsed) .t2-audio-eq,
+html:not(.t2-collapsed) .tier2-row.has-custom-bg:not(.is-light-bg):not(.is-collapsed) .t2-scrub-btn svg,
+html:not(.t2-collapsed) .tier2-row.has-custom-bg:not(.is-light-bg):not(.is-collapsed) .t2-mode-pill svg {
+  filter:
+    drop-shadow(0 0.85px 0.75px rgba(0, 0, 0, 0.86))
+    drop-shadow(0 1.8px 1.8px rgba(0, 0, 0, 0.54));
 }
 
-html:not(.t2-collapsed) .tier2-row.has-custom-bg:not(.is-collapsed) .t2-scrub-btn::before {
+/* Black icons on light artwork: subtle translucent near-black shadow (slightly lighter than pure black) */
+html:not(.t2-collapsed) .tier2-row.has-custom-bg.is-light-bg:not(.is-collapsed) .t2-persona:not(.has-avatar) svg,
+html:not(.t2-collapsed) .tier2-row.has-custom-bg.is-light-bg:not(.is-collapsed) .t2-audio-speaker,
+html:not(.t2-collapsed) .tier2-row.has-custom-bg.is-light-bg:not(.is-collapsed) .t2-audio-eq,
+html:not(.t2-collapsed) .tier2-row.has-custom-bg.is-light-bg:not(.is-collapsed) .t2-scrub-btn svg,
+html:not(.t2-collapsed) .tier2-row.has-custom-bg.is-light-bg:not(.is-collapsed) .t2-mode-pill svg {
+  filter:
+    drop-shadow(0 0.85px 0.85px rgba(34, 37, 44, 0.34))
+    drop-shadow(0 1.8px 2px rgba(28, 31, 38, 0.22));
+}
+
+/* Collapsed pill buttons: Apple iOS / macOS Dark Frosted Glass circular buttons across all 5 controls */
+html.t2-collapsed .t2-persona::before,
+.tier2-row.is-collapsed .t2-persona::before,
+html.t2-collapsed .t2-audio::before,
+.tier2-row.is-collapsed .t2-audio::before,
+html.t2-collapsed .t2-mode-pill::before,
+.tier2-row.is-collapsed .t2-mode-pill::before {
   display: none;
 }
 
-html:not(.t2-collapsed) .tier2-row.has-custom-bg:not(.is-collapsed) .t2-persona:not(.has-avatar),
-html:not(.t2-collapsed) .tier2-row.has-custom-bg:not(.is-collapsed) .t2-audio,
-html:not(.t2-collapsed) .tier2-row.has-custom-bg:not(.is-collapsed) .t2-scrub-play,
-html:not(.t2-collapsed) .tier2-row.has-custom-bg:not(.is-collapsed) .t2-mode-pill {
-  isolation: auto;
-  overflow: visible;
-  background-color: transparent;
-  color: #f2f3f7;
-  box-shadow: none;
-}
-
-html:not(.t2-collapsed) .tier2-row.has-custom-bg:not(.is-collapsed) .t2-persona:not(.has-avatar)::after,
-html:not(.t2-collapsed) .tier2-row.has-custom-bg:not(.is-collapsed) .t2-audio::after,
-html:not(.t2-collapsed) .tier2-row.has-custom-bg:not(.is-collapsed) .t2-scrub-play::after,
-html:not(.t2-collapsed) .tier2-row.has-custom-bg:not(.is-collapsed) .t2-mode-pill::after {
-  content: "";
-  position: absolute;
-  top: 50%;
-  left: 50%;
-  width: calc(38px + var(--t2-pill-extra) * 0.28);
-  height: calc(38px + var(--t2-pill-extra) * 0.28);
-  transform: translate(-50%, -50%);
-  border-radius: 50%;
-  z-index: 0;
-  pointer-events: none;
+html.t2-collapsed .t2-persona,
+.tier2-row.is-collapsed .t2-persona,
+html.t2-collapsed .t2-audio,
+.tier2-row.is-collapsed .t2-audio,
+html.t2-collapsed .t2-scrub-play,
+.tier2-row.is-collapsed .t2-scrub-play,
+html.t2-collapsed .t2-mode-pill,
+.tier2-row.is-collapsed .t2-mode-pill {
   background: linear-gradient(
     180deg,
     rgba(30, 32, 40, 0.56) 0%,
@@ -3666,49 +3746,42 @@ html:not(.t2-collapsed) .tier2-row.has-custom-bg:not(.is-collapsed) .t2-mode-pil
   );
   backdrop-filter: blur(14px) saturate(180%) brightness(0.84);
   -webkit-backdrop-filter: blur(14px) saturate(180%) brightness(0.84);
+  color: #f2f3f7;
   box-shadow:
     inset 0 0.75px 0 rgba(255, 255, 255, 0.28),
     inset 0 0 0 0.5px rgba(255, 255, 255, 0.12),
     inset 0 -0.75px 1px rgba(0, 0, 0, 0.26),
     0 2px 8px rgba(0, 0, 0, 0.28),
     0 0.5px 1.5px rgba(0, 0, 0, 0.22);
-  transition: background 0.16s ease, box-shadow 0.16s ease;
 }
 
-html:not(.t2-collapsed) .tier2-row.has-custom-bg:not(.is-collapsed) .t2-persona:not(.has-avatar):active,
-html:not(.t2-collapsed) .tier2-row.has-custom-bg:not(.is-collapsed) .t2-audio:active,
-html:not(.t2-collapsed) .tier2-row.has-custom-bg:not(.is-collapsed) .t2-scrub-play:active,
-html:not(.t2-collapsed) .tier2-row.has-custom-bg:not(.is-collapsed) .t2-mode-pill:active {
-  background-color: transparent;
-  color: #ffffff;
-}
-
-html:not(.t2-collapsed) .tier2-row.has-custom-bg:not(.is-collapsed) .t2-persona:not(.has-avatar):active::after,
-html:not(.t2-collapsed) .tier2-row.has-custom-bg:not(.is-collapsed) .t2-audio:active::after,
-html:not(.t2-collapsed) .tier2-row.has-custom-bg:not(.is-collapsed) .t2-scrub-play:active::after,
-html:not(.t2-collapsed) .tier2-row.has-custom-bg:not(.is-collapsed) .t2-mode-pill:active::after {
+html.t2-collapsed .t2-persona:active,
+.tier2-row.is-collapsed .t2-persona:active,
+html.t2-collapsed .t2-audio:active,
+.tier2-row.is-collapsed .t2-audio:active,
+html.t2-collapsed .t2-scrub-play:active,
+.tier2-row.is-collapsed .t2-scrub-play:active,
+html.t2-collapsed .t2-mode-pill:active,
+.tier2-row.is-collapsed .t2-mode-pill:active {
   background: linear-gradient(
     180deg,
     rgba(56, 59, 72, 0.68) 0%,
     rgba(28, 30, 38, 0.76) 100%
   );
+  color: #ffffff;
   box-shadow:
     inset 0 0.75px 0 rgba(255, 255, 255, 0.36),
     inset 0 0 0 0.5px rgba(255, 255, 255, 0.18),
     0 1px 4px rgba(0, 0, 0, 0.24);
+  transform: scale(0.94);
 }
 
-html:not(.t2-collapsed) .tier2-row.has-custom-bg:not(.is-collapsed) .t2-persona:not(.has-avatar).is-active,
-html:not(.t2-collapsed) .tier2-row.has-custom-bg:not(.is-collapsed) .t2-audio.is-active,
-html:not(.t2-collapsed) .tier2-row.has-custom-bg:not(.is-collapsed) .t2-mode-pill.is-active {
-  background-color: transparent;
-  color: #12141a;
-  box-shadow: none;
-}
-
-html:not(.t2-collapsed) .tier2-row.has-custom-bg:not(.is-collapsed) .t2-persona:not(.has-avatar).is-active::after,
-html:not(.t2-collapsed) .tier2-row.has-custom-bg:not(.is-collapsed) .t2-audio.is-active::after,
-html:not(.t2-collapsed) .tier2-row.has-custom-bg:not(.is-collapsed) .t2-mode-pill.is-active::after {
+html.t2-collapsed .t2-persona.is-active,
+.tier2-row.is-collapsed .t2-persona.is-active,
+html.t2-collapsed .t2-audio.is-active,
+.tier2-row.is-collapsed .t2-audio.is-active,
+html.t2-collapsed .t2-mode-pill.is-active,
+.tier2-row.is-collapsed .t2-mode-pill.is-active {
   background: linear-gradient(
     180deg,
     rgba(252, 253, 255, 0.92) 0%,
@@ -3716,6 +3789,7 @@ html:not(.t2-collapsed) .tier2-row.has-custom-bg:not(.is-collapsed) .t2-mode-pil
   );
   backdrop-filter: blur(14px) saturate(180%);
   -webkit-backdrop-filter: blur(14px) saturate(180%);
+  color: #12141a;
   box-shadow:
     inset 0 0.75px 0 rgba(255, 255, 255, 0.85),
     inset 0 0 0 0.5px rgba(255, 255, 255, 0.45),
@@ -3723,33 +3797,47 @@ html:not(.t2-collapsed) .tier2-row.has-custom-bg:not(.is-collapsed) .t2-mode-pil
     0 0.5px 1.5px rgba(0, 0, 0, 0.22);
 }
 
-html:not(.t2-collapsed) .tier2-row.has-custom-bg:not(.is-collapsed) .t2-persona:not(.has-avatar).is-active:active,
-html:not(.t2-collapsed) .tier2-row.has-custom-bg:not(.is-collapsed) .t2-audio.is-active:active,
-html:not(.t2-collapsed) .tier2-row.has-custom-bg:not(.is-collapsed) .t2-mode-pill.is-active:active {
-  color: #0b0c10;
-}
-
-html:not(.t2-collapsed) .tier2-row.has-custom-bg:not(.is-collapsed) .t2-persona:not(.has-avatar).is-active:active::after,
-html:not(.t2-collapsed) .tier2-row.has-custom-bg:not(.is-collapsed) .t2-audio.is-active:active::after,
-html:not(.t2-collapsed) .tier2-row.has-custom-bg:not(.is-collapsed) .t2-mode-pill.is-active:active::after {
+html.t2-collapsed .t2-persona.is-active:active,
+.tier2-row.is-collapsed .t2-persona.is-active:active,
+html.t2-collapsed .t2-audio.is-active:active,
+.tier2-row.is-collapsed .t2-audio.is-active:active,
+html.t2-collapsed .t2-mode-pill.is-active:active,
+.tier2-row.is-collapsed .t2-mode-pill.is-active:active {
   background: linear-gradient(
     180deg,
     rgba(236, 239, 246, 0.86) 0%,
     rgba(216, 220, 230, 0.80) 100%
   );
+  color: #0b0c10;
+  transform: scale(0.94);
 }
 
-html.t2-collapsed .t2-mode-pill svg,
-.tier2-row.is-collapsed .t2-mode-pill svg {
-  width: 21.84px;
-  height: 21.84px;
+html.t2-collapsed .t2-handsfree svg,
+.tier2-row.is-collapsed .t2-handsfree svg {
+  width: 23px;
+  height: 23px;
   stroke-width: 1.85;
   transition:
     width 0.28s cubic-bezier(0.32, 0.72, 0, 1),
     height 0.28s cubic-bezier(0.32, 0.72, 0, 1);
 }
 
-/* Adaptive dark controls when expanded plain solid pill (no custom bg image) has a light color */
+html.t2-collapsed .t2-autotts svg,
+.tier2-row.is-collapsed .t2-autotts svg {
+  width: 22.1px;
+  height: 22.1px;
+  stroke-width: 1.93;
+  transition:
+    width 0.28s cubic-bezier(0.32, 0.72, 0, 1),
+    height 0.28s cubic-bezier(0.32, 0.72, 0, 1);
+}
+
+/* Adaptive dark controls when expanded pill has a light custom background image (#14161b) OR light solid pill color */
+html:not(.t2-collapsed) .tier2-row.has-custom-bg.is-light-bg:not(.is-collapsed) .tier2-btn:not(.t2-persona),
+html:not(.t2-collapsed) .tier2-row.has-custom-bg.is-light-bg:not(.is-collapsed) .t2-audio {
+  color: #14161b;
+}
+
 html.cs-pill-light:not(.t2-collapsed) .tier2-row:not(.has-custom-bg):not(.is-collapsed) .tier2-btn:not(.t2-persona),
 html.cs-pill-light:not(.t2-collapsed) .tier2-row:not(.has-custom-bg):not(.is-collapsed) .t2-audio,
 html.cs-pill-light:not(.t2-collapsed) .tier2-row:not(.has-custom-bg):not(.is-collapsed) .t2-persona:not(.is-active):not(.has-avatar),
@@ -3762,43 +3850,9 @@ html.cs-pill-light:not(.t2-collapsed) .tier2-row:not(.has-custom-bg):not(.is-col
   color: #f2f2f4;
 }
 
-/* Collapsed Persona, Voice, AutoPlay & Hands-Free inactive icon contrast based on darkened panel button brightness */
-html.cs-collapsed-btn-light.t2-collapsed .t2-persona:not(.is-active),
-html.cs-collapsed-btn-light .tier2-row.is-collapsed .t2-persona:not(.is-active),
-html.cs-collapsed-btn-light.t2-collapsed .t2-audio:not(.is-active),
-html.cs-collapsed-btn-light .tier2-row.is-collapsed .t2-audio:not(.is-active),
-html.cs-collapsed-btn-light.t2-collapsed .t2-mode-pill:not(.is-active),
-html.cs-collapsed-btn-light .tier2-row.is-collapsed .t2-mode-pill:not(.is-active) {
-  color: #181a20;
-}
-
-html.cs-collapsed-btn-light.t2-collapsed .t2-persona.is-active,
-html.cs-collapsed-btn-light .tier2-row.is-collapsed .t2-persona.is-active,
-html.cs-collapsed-btn-light.t2-collapsed .t2-audio.is-active,
-html.cs-collapsed-btn-light .tier2-row.is-collapsed .t2-audio.is-active {
-  background-color: var(--dock-collapsed-btn-dark-tint);
-  color: #f2f2f4;
-}
-
-/* Collapsed AutoPlay & Hands-Free pressed plaque & icon contrast (soft translucent tint on both dark & light buttons) */
-html.cs-collapsed-btn-light.t2-collapsed .t2-mode-pill.is-active,
-html.cs-collapsed-btn-light .tier2-row.is-collapsed .t2-mode-pill.is-active {
-  background-color: color-mix(in srgb, var(--dock-collapsed-btn-bg) 84%, #000000);
-}
-
-html.cs-collapsed-btn-light.t2-collapsed .t2-mode-pill.is-active:active,
-html.cs-collapsed-btn-light .tier2-row.is-collapsed .t2-mode-pill.is-active:active {
-  background-color: color-mix(in srgb, var(--dock-collapsed-btn-bg) 76%, #000000);
-}
-
-html.cs-collapsed-mode-light.t2-collapsed .t2-mode-pill.is-active,
-html.cs-collapsed-mode-light .tier2-row.is-collapsed .t2-mode-pill.is-active {
-  color: #1e2026;
-}
-
-html.cs-collapsed-mode-light.t2-collapsed .t2-mode-pill.is-active:active,
-html.cs-collapsed-mode-light .tier2-row.is-collapsed .t2-mode-pill.is-active:active {
-  color: #14161b;
+html:not(.t2-collapsed) .tier2-row.has-custom-bg.is-light-bg:not(.is-collapsed) .tier2-btn:not(.t2-persona):active {
+  background-color: rgba(0, 0, 0, 0.08);
+  color: #0b0c10;
 }
 
 html.cs-pill-light:not(.t2-collapsed) .tier2-row:not(.has-custom-bg):not(.is-collapsed) .tier2-btn:not(.t2-persona):not(.t2-handsfree):active {
@@ -3806,9 +3860,24 @@ html.cs-pill-light:not(.t2-collapsed) .tier2-row:not(.has-custom-bg):not(.is-col
   color: #14161b;
 }
 
+html:not(.t2-collapsed) .tier2-row.has-custom-bg.is-light-bg:not(.is-collapsed) .tier2-btn:not(.t2-persona).is-active {
+  background-color: rgba(0, 0, 0, 0.11);
+  color: #0b0c10;
+}
+
 html.cs-pill-light:not(.t2-collapsed) .tier2-row:not(.has-custom-bg):not(.is-collapsed) .tier2-btn:not(.t2-persona).is-active {
   background-color: rgba(0, 0, 0, 0.11);
   color: #14161b;
+}
+
+html:not(.t2-collapsed) .tier2-row.has-custom-bg.is-light-bg:not(.is-collapsed) .tier2-btn.t2-mode-pill.is-active {
+  background-color: rgba(14, 16, 22, 0.30);
+  color: #0b0c10;
+  box-shadow: none;
+}
+
+html:not(.t2-collapsed) .tier2-row.has-custom-bg.is-light-bg:not(.is-collapsed) .tier2-btn.t2-handsfree.is-active {
+  background-color: rgba(14, 16, 22, 0.23);
 }
 
 html.cs-pill-light:not(.t2-collapsed) .tier2-row:not(.has-custom-bg):not(.is-collapsed) .tier2-btn.t2-mode-pill.is-active {
@@ -3824,8 +3893,22 @@ html.cs-pill-light:not(.t2-collapsed) .tier2-row:not(.has-custom-bg):not(.is-col
     0 1px 2px rgba(0, 0, 0, 0.08);
 }
 
+html:not(.t2-collapsed) .tier2-row.has-custom-bg.is-light-bg:not(.is-collapsed) .tier2-btn.t2-mode-pill.is-active:active {
+  background-color: rgba(14, 16, 22, 0.38);
+  color: #0b0c10;
+}
+
+html:not(.t2-collapsed) .tier2-row.has-custom-bg.is-light-bg:not(.is-collapsed) .tier2-btn.t2-handsfree.is-active:active {
+  background-color: rgba(14, 16, 22, 0.31);
+}
+
 html.cs-pill-light:not(.t2-collapsed) .tier2-row:not(.has-custom-bg):not(.is-collapsed) .tier2-btn.t2-mode-pill.is-active:active {
   background-color: color-mix(in srgb, var(--dock-pill-dark-tint) 42%, transparent);
+  color: #14161b;
+}
+
+html:not(.t2-collapsed) .tier2-row.has-custom-bg.is-light-bg:not(.is-collapsed) .t2-scrub-btn,
+html:not(.t2-collapsed) .tier2-row.has-custom-bg.is-light-bg:not(.is-collapsed) .t2-scrub-play {
   color: #14161b;
 }
 
@@ -3834,16 +3917,21 @@ html.cs-pill-light:not(.t2-collapsed) .tier2-row:not(.has-custom-bg):not(.is-col
   color: #1e2026;
 }
 
+html:not(.t2-collapsed) .tier2-row.has-custom-bg.is-light-bg:not(.is-collapsed) .t2-scrub-btn:active {
+  color: #0b0c10;
+}
+
 html.cs-pill-light:not(.t2-collapsed) .tier2-row:not(.has-custom-bg):not(.is-collapsed) .t2-scrub-btn:active {
   color: #14161b;
 }
 
+html:not(.t2-collapsed) .tier2-row.has-custom-bg.is-light-bg:not(.is-collapsed) .t2-scrub-btn:active::before,
 html.cs-pill-light:not(.t2-collapsed) .tier2-row:not(.has-custom-bg):not(.is-collapsed) .t2-scrub-btn:active::before {
   background-color: rgba(0, 0, 0, 0.08);
 }
 
 html:not(.t2-collapsed) .tier2-row.has-custom-bg.is-light-bg:not(.is-collapsed) .t2-scrub-buffered {
-  background-color: rgba(14, 16, 22, 0.14);
+  background-color: rgba(14, 16, 22, 0.10);
 }
 
 html:not(.t2-collapsed) .tier2-row.has-custom-bg.is-light-bg:not(.is-collapsed) .t2-scrub-fill {
@@ -3916,7 +4004,10 @@ html.cs-pill-light:not(.t2-collapsed) .tier2-row:not(.has-custom-bg):not(.is-col
   }
   html.t2-collapsed .t2-scrub-play,
   .tier2-row.is-collapsed .t2-scrub-play {
-    width: 34px;
+    width: var(--menu-item-h);
+    min-width: var(--menu-item-h);
+    height: var(--menu-item-h);
+    min-height: var(--menu-item-h);
   }
 }
 
