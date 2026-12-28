@@ -2974,8 +2974,8 @@ html.t2-collapsed .t2-persona.is-active,
 
 html.t2-collapsed .t2-persona svg,
 .tier2-row.is-collapsed .t2-persona svg {
-  width: 20px;
-  height: 20px;
+  width: 20.8px;
+  height: 20.8px;
   transition:
     width 0.28s cubic-bezier(0.32, 0.72, 0, 1),
     height 0.28s cubic-bezier(0.32, 0.72, 0, 1),
@@ -3172,7 +3172,7 @@ html.t2-collapsed .t2-audio.is-active::before,
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  contain: layout style paint;
+  contain: layout style;
   pointer-events: none;
 }
 
@@ -3248,19 +3248,19 @@ html.t2-collapsed .t2-audio svg,
 .tier2-row.is-collapsed .t2-audio svg,
 html.t2-collapsed .t2-audio-speaker,
 .tier2-row.is-collapsed .t2-audio-speaker {
-  width: 22px;
-  height: 22px;
+  width: 22.88px;
+  height: 22.88px;
 }
 
 html.t2-collapsed .t2-audio-eq,
 .tier2-row.is-collapsed .t2-audio-eq {
-  gap: 2.5px;
+  gap: 2.6px;
 }
 
 html.t2-collapsed .t2-audio-bar,
 .tier2-row.is-collapsed .t2-audio-bar {
-  width: 2.1px;
-  height: 17px;
+  width: 2.18px;
+  height: 17.68px;
 }
 
 /* Transparent TTS Scrub Bar: 44px drag hitbox preserved; visual pill hugs icons via .t2-scrub-track */
@@ -3427,8 +3427,8 @@ html.t2-collapsed .t2-scrub-btn,
 
 html.t2-collapsed .t2-scrub-btn svg,
 .tier2-row.is-collapsed .t2-scrub-btn svg {
-  width: 16.5px;
-  height: 16.5px;
+  width: 17.16px;
+  height: 17.16px;
 }
 
 html.t2-collapsed .t2-scrub-play,
@@ -3438,8 +3438,8 @@ html.t2-collapsed .t2-scrub-play,
 
 html.t2-collapsed .t2-scrub-play svg,
 .tier2-row.is-collapsed .t2-scrub-play svg {
-  width: 17.5px;
-  height: 17.5px;
+  width: 18.2px;
+  height: 18.2px;
 }
 
 .t2-scrub-play.is-playing svg {
@@ -3456,6 +3456,7 @@ html.t2-collapsed .t2-scrub-play svg,
   min-height: 43px;
   padding: 0;
   border-radius: 50%;
+  color: var(--dock-pill-icon-bright);
   transition:
     width 0.30s cubic-bezier(0.22, 1, 0.36, 1),
     height 0.30s cubic-bezier(0.22, 1, 0.36, 1),
@@ -3503,7 +3504,7 @@ html.t2-collapsed .t2-scrub-play svg,
 /* Open pill active state on dark pill without custom bg: matched to filled scrub bar tone & translucency */
 .t2-mode-pill.is-active {
   background-color: color-mix(in srgb, var(--dock-pill-on-bg) 15%, transparent);
-  color: #eef0f4;
+  color: #ffffff;
   box-shadow: none;
 }
 
@@ -3515,7 +3516,7 @@ html.t2-collapsed .t2-scrub-play svg,
 
 .t2-handsfree.is-active {
   background-color: color-mix(in srgb, var(--dock-pill-on-bg) 15%, transparent);
-  color: #eef0f4;
+  color: #ffffff;
   box-shadow:
     0 0 0 0.5px rgba(0, 0, 0, 0.24),
     0 0 5px rgba(0, 0, 0, 0.24),
@@ -3680,40 +3681,39 @@ html:not(.t2-collapsed) .tier2-row:not(.is-collapsed) .t2-autotts svg {
 html:not(.t2-collapsed) .tier2-row:not(.is-collapsed) .t2-autotts svg polygon {
   fill: none;
   stroke: currentColor;
-  stroke-width: 1.65;
+  stroke-width: 1.8;
   stroke-linecap: round;
   stroke-linejoin: round;
 }
 
-html:not(.t2-collapsed) .tier2-row:not(.is-collapsed):not(.has-custom-bg) .t2-autotts:not(.is-active):not(:active) {
-  color: var(--dock-pill-icon-bright);
+/* Always-dark multi-pass icon backdrop strictly on expanded pills with a custom background image (zero backdrop without image) */
+html:not(.t2-collapsed) .tier2-row.has-custom-bg:not(.is-collapsed) .t2-persona:not(.has-avatar) svg,
+html:not(.t2-collapsed) .tier2-row.has-custom-bg:not(.is-collapsed) .t2-audio-speaker,
+html:not(.t2-collapsed) .tier2-row.has-custom-bg:not(.is-collapsed) .t2-audio-eq,
+html:not(.t2-collapsed) .tier2-row.has-custom-bg:not(.is-collapsed) .t2-scrub-btn svg,
+html:not(.t2-collapsed) .tier2-row.has-custom-bg:not(.is-collapsed) .t2-mode-pill svg {
+  filter:
+    drop-shadow(0 0.5px 1.2px rgba(0, 0, 0, 0.56))
+    drop-shadow(0 1.5px 4px rgba(0, 0, 0, 0.42))
+    drop-shadow(0 0 9px rgba(0, 0, 0, 0.26));
 }
 
-/* Subtle two-layer micro-halo separating bare icon contours from busy custom pill backgrounds */
-html:not(.t2-collapsed) .tier2-row.has-custom-bg:not(.is-light-bg):not(.is-collapsed) .t2-persona:not(.has-avatar) svg,
-html:not(.t2-collapsed) .tier2-row.has-custom-bg:not(.is-light-bg):not(.is-collapsed) .t2-audio-speaker,
-html:not(.t2-collapsed) .tier2-row.has-custom-bg:not(.is-light-bg):not(.is-collapsed) .t2-audio-eq,
-html:not(.t2-collapsed) .tier2-row.has-custom-bg:not(.is-light-bg):not(.is-collapsed) .t2-scrub-btn svg,
-html:not(.t2-collapsed) .tier2-row.has-custom-bg:not(.is-light-bg):not(.is-collapsed) .t2-mode-pill svg {
-  filter:
-    drop-shadow(0 0 1.2px rgba(0, 0, 0, 0.55))
-    drop-shadow(0 1px 3px rgba(0, 0, 0, 0.38));
+/* Stabilize GPU layer compositing on iOS Safari so SVG drop-shadow never flickers or disappears */
+html:not(.t2-collapsed) .tier2-row.has-custom-bg:not(.is-collapsed) .t2-persona:not(.has-avatar) svg,
+html:not(.t2-collapsed) .tier2-row.has-custom-bg:not(.is-collapsed) .t2-scrub-btn:not(.t2-scrub-play) svg,
+html:not(.t2-collapsed) .tier2-row.has-custom-bg:not(.is-collapsed) .t2-scrub-play.is-playing svg,
+html:not(.t2-collapsed) .tier2-row.has-custom-bg:not(.is-collapsed) .t2-mode-pill svg {
+  transform: translateZ(0);
 }
 
-html:not(.t2-collapsed) .tier2-row.has-custom-bg.is-light-bg:not(.is-collapsed) .t2-persona:not(.has-avatar) svg,
-html:not(.t2-collapsed) .tier2-row.has-custom-bg.is-light-bg:not(.is-collapsed) .t2-audio-speaker,
-html:not(.t2-collapsed) .tier2-row.has-custom-bg.is-light-bg:not(.is-collapsed) .t2-audio-eq,
-html:not(.t2-collapsed) .tier2-row.has-custom-bg.is-light-bg:not(.is-collapsed) .t2-scrub-btn svg,
-html:not(.t2-collapsed) .tier2-row.has-custom-bg.is-light-bg:not(.is-collapsed) .t2-mode-pill svg {
-  filter:
-    drop-shadow(0 0 1.2px rgba(255, 255, 255, 0.50))
-    drop-shadow(0 1px 2.5px rgba(255, 255, 255, 0.32));
+html:not(.t2-collapsed) .tier2-row.has-custom-bg:not(.is-collapsed) .t2-scrub-play:not(.is-playing) svg {
+  transform: translate3d(1px, 0, 0);
 }
 
 html.t2-collapsed .t2-mode-pill svg,
 .tier2-row.is-collapsed .t2-mode-pill svg {
-  width: 21px;
-  height: 21px;
+  width: 21.84px;
+  height: 21.84px;
   stroke-width: 1.85;
   transition:
     width 0.28s cubic-bezier(0.32, 0.72, 0, 1),
