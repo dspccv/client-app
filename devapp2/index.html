@@ -29,17 +29,17 @@
     html.pin-locked .pin-lock-overlay { opacity: 1; visibility: visible; pointer-events: auto; transition: none; }
     html.pin-locked .pin-lock-cancel-btn { visibility: hidden; pointer-events: none; }
   </style>
-  <link id="cssCore" rel="stylesheet" href="./styles-core.css?v=1.10.16">
-  <link id="cssPanels" rel="stylesheet" href="./styles-panels.css?v=1.10.16">
+  <link id="cssCore" rel="stylesheet" href="./styles-core.css?v=1.10.17">
+  <link id="cssPanels" rel="stylesheet" href="./styles-panels.css?v=1.10.17">
   <script data-cfasync="false">
     (function () {
       /* Single source of truth for release version: read ?v= from #cssCore so CSS, JS & UI badges never drift */
       try {
         var cssCoreEl = document.getElementById('cssCore');
         var vMatch = cssCoreEl && (cssCoreEl.getAttribute('href') || '').match(/[?&]v=([^&]+)/);
-        window.APP_VERSION = vMatch ? decodeURIComponent(vMatch[1]) : '1.10.16';
+        window.APP_VERSION = vMatch ? decodeURIComponent(vMatch[1]) : '1.10.17';
       } catch (_) {
-        window.APP_VERSION = '1.10.16';
+        window.APP_VERSION = '1.10.17';
       }
       /* Synchronous pre-body iOS Standalone PWA lock: runs before first paint, zero dependency on safe-area or visualViewport */
       /* Unified liquid glass dock replaces legacy collapsed tier-2 state */
@@ -1334,8 +1334,16 @@
                       <div class="audio-accordion-collapse" id="personaVisualsCollapse">
                         <div class="audio-accordion-inner">
                           <div class="audio-accordion-stack" id="personaVisualsBody">
-                            <!-- Grouped Gray Card: Avatar + Background Image -->
+                            <!-- Grouped Gray Card: Persona Poster + Avatar + Background Image + Hands-Free Ring -->
                             <div class="audio-card is-grouped" id="personaVisualsCard">
+                              <div class="audio-field-row" id="personaBannerBarRow">
+                                <span class="audio-field-label">Persona Poster</span>
+                                <button class="audio-switch-btn" id="personaBannerBarToggle" type="button" role="switch" aria-checked="false" aria-label="Show Persona Poster">
+                                  <span class="audio-switch-val" id="personaBannerBarVal">Off</span>
+                                  <span class="audio-toggle-btn" aria-hidden="true"></span>
+                                </button>
+                              </div>
+
                               <div class="audio-field-row" id="personaAvatarRow">
                                 <span class="audio-field-label">Avatar</span>
                                 <button class="audio-select-btn" id="personaAvatarBtn" type="button" data-popover="personaAvatar" aria-haspopup="listbox" aria-label="Avatar">
@@ -3538,7 +3546,7 @@
 
   <script data-cfasync="false">
     (function () {
-      var v = window.APP_VERSION || '1.10.16';
+      var v = window.APP_VERSION || '1.10.17';
       var versionEls = document.querySelectorAll('[data-app-version]');
       for (var i = 0; i < versionEls.length; i++) {
         versionEls[i].textContent = 'v ' + v;

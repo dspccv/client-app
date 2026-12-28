@@ -7432,7 +7432,8 @@ body.mic-transcribing:not(.hands-free-active) .dock-bottom-fade {
   left: 8px;
   right: 8px;
   bottom: calc(var(--poster-bottom) + var(--poster-kb-lift));
-  height: max(30dvh, calc(var(--dock-glass-h-live, var(--dock-glass-h)) + 132px));
+  height: 30%;
+  min-height: calc(var(--dock-glass-h-live, 114px) + 124px);
   z-index: 48;
   border-radius: var(--dock-glass-r);
   overflow: hidden;
@@ -7805,6 +7806,10 @@ html.t2-collapsed .dock-glass-plaque .t2-handsfree {
 
 .dock-glass-plaque .t2-persona {
   touch-action: none;
+}
+
+.dock-glass-plaque .t2-persona svg {
+  pointer-events: none;
 }
 
 .dock-glass-plaque .t2-persona::before,

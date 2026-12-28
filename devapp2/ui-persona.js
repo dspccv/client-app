@@ -312,7 +312,6 @@
     if (state.micState !== 'idle' || !APP.spinner || typeof APP.spinner.open !== 'function') return;
     if (ui.isVoicePresetContextMenuOpen()) ui.closeVoicePresetContextMenu();
     if (state.openPopover) closePopover();
-    if (ui.setPersonaPosterOpen) ui.setPersonaPosterOpen(false, { silent: true });
     if (state.activeBottomPanel) setBottomPanel(null);
     if (APP.drawer && APP.drawer.isOpen && APP.drawer.isOpen()) APP.drawer.close();
     if (APP.history && APP.history.isOpen && APP.history.isOpen()) APP.history.close();
@@ -374,6 +373,14 @@
     personaDockBtn.addEventListener('pointermove', (e) => {
       if (activePtrId === null || e.pointerId !== activePtrId || !holdTimer) return;
       if (Math.hypot(e.clientX - startX, e.clientY - startY) > 8) {
+        clearHold();
+      }
+    }, { passive: true });
+
+    personaDockBtn.addEventListener('touchmove', (e) => {
+      if (!holdTimer || !e.touches || !e.touches[0]) return;
+      const t = e.touches[0];
+      if (Math.hypot(t.clientX - startX, t.clientY - startY) > 8) {
         clearHold();
       }
     }, { passive: true });
@@ -2804,11 +2811,17 @@
       }
     );
 
-    // Show Avatar & Banner switch (2-way synced with bottom pill expanded/collapsed state)
+    // Persona Poster switch (2-way synced with slide-up poster in unified glass dock, or legacy pill state)
     const bannerBarToggle = document.getElementById('personaBannerBarToggle');
     if (bannerBarToggle) {
       bannerBarToggle.addEventListener('click', () => {
         if (state.micState !== 'idle' || state.micStarting) return;
+        if (document.getElementById('dockGlassPlaque') && APP.ui && typeof APP.ui.setPersonaPosterOpen === 'function') {
+          const isOpen = typeof APP.ui.isPersonaPosterOpen === 'function' ? APP.ui.isPersonaPosterOpen() : false;
+          APP.ui.setPersonaPosterOpen(!isOpen, { keepPanel: true });
+          syncPersonaBannerBarSwitch();
+          return;
+        }
         const isCollapsed = (APP.ui && typeof APP.ui.isTier2Collapsed === 'function')
           ? APP.ui.isTier2Collapsed()
           : document.documentElement.classList.contains('t2-collapsed');
@@ -2820,6 +2833,7 @@
     }
     if (bus && typeof bus.on === 'function') {
       bus.on('tier2:collapsed', () => syncPersonaBannerBarSwitch());
+      bus.on('poster:changed', () => syncPersonaBannerBarSwitch());
     }
 
     // Modal preview fields (Scenario, First Message, Dialogue Examples, Post-History, User Bio)
@@ -3495,10 +3509,15 @@
   }
 
   function syncPersonaBannerBarSwitch() {
-    const isCollapsed = (APP.ui && typeof APP.ui.isTier2Collapsed === 'function')
-      ? APP.ui.isTier2Collapsed()
-      : document.documentElement.classList.contains('t2-collapsed');
-    const isOn = !isCollapsed;
+    let isOn = false;
+    if (document.getElementById('dockGlassPlaque') && APP.ui && typeof APP.ui.isPersonaPosterOpen === 'function') {
+      isOn = Boolean(APP.ui.isPersonaPosterOpen());
+    } else {
+      const isCollapsed = (APP.ui && typeof APP.ui.isTier2Collapsed === 'function')
+        ? APP.ui.isTier2Collapsed()
+        : document.documentElement.classList.contains('t2-collapsed');
+      isOn = !isCollapsed;
+    }
     const btn = document.getElementById('personaBannerBarToggle');
     const valEl = document.getElementById('personaBannerBarVal');
     if (btn) {

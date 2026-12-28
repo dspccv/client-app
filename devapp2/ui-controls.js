@@ -1066,9 +1066,6 @@
     if (ui.isVoicePresetContextMenuOpen && ui.isVoicePresetContextMenuOpen()) {
       ui.closeVoicePresetContextMenu();
     }
-    if (nextPanel !== null && personaPosterOpen) {
-      setPersonaPosterOpen(false, { silent: true });
-    }
     if (nextPanel !== null && isAnyPickerOpen()) {
       closePersonaPicker();
       closeVoicePicker();
@@ -2023,8 +2020,8 @@
       const pr = personaDockBtn.getBoundingClientRect();
       if (
         pr.width > 0 && pr.height > 0 &&
-        clientX >= pr.left - 4 && clientX <= pr.right + 4 &&
-        clientY >= pr.top - 4 && clientY <= pr.bottom + 4
+        clientX >= pr.left - 12 && clientX <= pr.right + 4 &&
+        clientY >= pr.top - 12 && clientY <= pr.bottom + 12
       ) {
         return false;
       }
@@ -2041,26 +2038,39 @@
 
   /* =========================================================================
      1B-2. SLIDE-UP PERSONA POSTER SHEET
-     - Swipe UP on #personaDockBtn opens #personaPosterSheet above the glass plaque
-     - Swipe DOWN directly on #personaPosterSheet drags and dismisses it
+     - Swipe UP on #personaDockBtn (native touch + mouse) opens #personaPosterSheet
+     - Swipe DOWN directly on #personaPosterSheet (or #personaDockBtn) drags & dismisses it
+     - Synced 2-way with #personaBannerBarToggle in Persona Settings -> Visuals
      ========================================================================= */
-  const POSTER_OPEN_SWIPE_PX = 18;
-  const POSTER_CLOSE_SWIPE_PX = 40;
+  const PERSONA_POSTER_STORAGE_KEY = 'OpenRouterPWA_PersonaPosterOpen_v1';
+  const POSTER_OPEN_SWIPE_PX = 16;
+  const POSTER_CLOSE_SWIPE_PX = 36;
 
   function setPersonaPosterOpen(nextOpen, opts = {}) {
     const next = Boolean(nextOpen) && Boolean(personaPosterSheetEl);
-    if (next && (state.handsFree || state.micState !== 'idle' || state.micStarting)) return;
+    if (next && !opts.keepPanel && (state.handsFree || state.micState !== 'idle' || state.micStarting)) return;
     const changed = personaPosterOpen !== next;
     personaPosterOpen = next;
 
+    if (opts.persist !== false) {
+      try {
+        if (window.localStorage) {
+          window.localStorage.setItem(PERSONA_POSTER_STORAGE_KEY, next ? '1' : '0');
+        }
+      } catch (_) {}
+    }
+
     if (next) {
-      if (state.openPopover && ui.closePopover) ui.closePopover();
-      if (isAnyPickerOpen()) {
-        closePersonaPicker();
-        closeVoicePicker();
+      if (!opts.keepPanel) {
+        if (state.openPopover && ui.closePopover) ui.closePopover();
+        if (isAnyPickerOpen()) {
+          closePersonaPicker();
+          closeVoicePicker();
+        }
+        if (state.activeBottomPanel) setBottomPanel(null);
       }
-      if (state.activeBottomPanel) setBottomPanel(null);
       syncPosterDockHeight();
+      requestAnimationFrame(syncPosterDockHeight);
     }
 
     if (personaPosterSheetEl) {
@@ -2086,54 +2096,152 @@
     return personaPosterOpen;
   }
 
-  // Swipe UP on #personaDockBtn opens the Persona Poster sheet
+  // Restore saved Persona Poster visibility on boot
+  if (isUnifiedGlassDock && personaPosterSheetEl) {
+    try {
+      if (window.localStorage && window.localStorage.getItem(PERSONA_POSTER_STORAGE_KEY) === '1') {
+        setPersonaPosterOpen(true, { silent: true, persist: false, keepPanel: true });
+      }
+    } catch (_) {}
+  }
+
+  // Swipe UP on #personaDockBtn opens the Persona Poster sheet (native touch + mouse fallback)
   if (isUnifiedGlassDock && personaDockBtn && personaPosterSheetEl) {
-    let pSwipePtrId = null;
+    let pSwipeTouchId = null;
+    let pSwipeMouseActive = false;
     let pSwipeStartX = 0;
     let pSwipeStartY = 0;
+    let pSwipeLockedV = false;
     let pSwipeTriggered = false;
     let pSwipeSuppressClickUntil = 0;
 
+    const isPointOnPersonaBtn = (clientX, clientY, target) => {
+      if (target && target.closest && target.closest('#personaDockBtn')) return true;
+      const pr = personaDockBtn.getBoundingClientRect();
+      if (!pr.width || !pr.height) return false;
+      return (
+        clientX >= pr.left - 12 && clientX <= pr.right + 4 &&
+        clientY >= pr.top - 12 && clientY <= pr.bottom + 12
+      );
+    };
+
     const resetPersonaSwipe = (suppressClick) => {
-      if (suppressClick) pSwipeSuppressClickUntil = Date.now() + 480;
-      pSwipePtrId = null;
+      if (suppressClick) pSwipeSuppressClickUntil = Date.now() + 550;
+      pSwipeTouchId = null;
+      pSwipeMouseActive = false;
+      pSwipeLockedV = false;
       pSwipeTriggered = false;
     };
 
-    personaDockBtn.addEventListener('pointerdown', (e) => {
+    const handlePersonaSwipeMove = (clientX, clientY, ev) => {
+      if (pSwipeTriggered) {
+        if (ev && ev.cancelable) ev.preventDefault();
+        return;
+      }
+      const dx = clientX - pSwipeStartX;
+      const dy = clientY - pSwipeStartY;
+      const absX = Math.abs(dx);
+      const absY = Math.abs(dy);
+
+      if (!pSwipeLockedV) {
+        if (absX > 12 && absX >= absY) {
+          resetPersonaSwipe(false);
+          return;
+        }
+        if (absY < 8 || absY <= absX * 1.1) return;
+        pSwipeLockedV = true;
+      }
+
+      if (ev && ev.cancelable) {
+        ev.preventDefault();
+      }
+
+      if (dy <= -POSTER_OPEN_SWIPE_PX) {
+        pSwipeTriggered = true;
+        pSwipeSuppressClickUntil = Date.now() + 550;
+        setPersonaPosterOpen(true);
+      } else if (personaPosterOpen && dy >= POSTER_OPEN_SWIPE_PX + 4) {
+        pSwipeTriggered = true;
+        pSwipeSuppressClickUntil = Date.now() + 550;
+        setPersonaPosterOpen(false);
+      }
+    };
+
+    const swipeBindHost = dockGlassPlaqueEl || personaDockBtn;
+
+    swipeBindHost.addEventListener('touchstart', (e) => {
       if (state.handsFree || state.micState !== 'idle' || state.micStarting) return;
-      if (e.pointerType === 'mouse' && e.button !== 0) return;
-      pSwipePtrId = e.pointerId;
+      if (e.touches.length !== 1) {
+        if (pSwipeTouchId !== null) resetPersonaSwipe(false);
+        return;
+      }
+      const t = e.touches[0];
+      if (!isPointOnPersonaBtn(t.clientX, t.clientY, e.target)) return;
+      pSwipeTouchId = t.identifier;
+      pSwipeMouseActive = false;
+      pSwipeStartX = t.clientX;
+      pSwipeStartY = t.clientY;
+      pSwipeLockedV = false;
+      pSwipeTriggered = false;
+    }, { passive: true });
+
+    window.addEventListener('touchmove', (e) => {
+      if (pSwipeTouchId === null) return;
+      let match = null;
+      for (let i = 0; i < e.touches.length; i++) {
+        if (e.touches[i].identifier === pSwipeTouchId) {
+          match = e.touches[i];
+          break;
+        }
+      }
+      if (!match) return;
+      handlePersonaSwipeMove(match.clientX, match.clientY, e);
+    }, { passive: false });
+
+    window.addEventListener('touchend', (e) => {
+      if (pSwipeTouchId === null) return;
+      let ended = false;
+      for (let i = 0; i < e.changedTouches.length; i++) {
+        if (e.changedTouches[i].identifier === pSwipeTouchId) {
+          ended = true;
+          break;
+        }
+      }
+      if (!ended) return;
+      resetPersonaSwipe(pSwipeLockedV || pSwipeTriggered);
+    }, { passive: true });
+
+    window.addEventListener('touchcancel', () => {
+      if (pSwipeTouchId === null) return;
+      resetPersonaSwipe(pSwipeLockedV || pSwipeTriggered);
+    }, { passive: true });
+
+    // Desktop mouse fallback
+    swipeBindHost.addEventListener('pointerdown', (e) => {
+      if (e.pointerType !== 'mouse' || e.button !== 0) return;
+      if (state.handsFree || state.micState !== 'idle' || state.micStarting) return;
+      if (!isPointOnPersonaBtn(e.clientX, e.clientY, e.target)) return;
+      pSwipeMouseActive = true;
+      pSwipeTouchId = null;
       pSwipeStartX = e.clientX;
       pSwipeStartY = e.clientY;
+      pSwipeLockedV = false;
       pSwipeTriggered = false;
     }, { passive: true });
 
     window.addEventListener('pointermove', (e) => {
-      if (pSwipePtrId === null || e.pointerId !== pSwipePtrId || pSwipeTriggered) return;
-      const dx = e.clientX - pSwipeStartX;
-      const dy = e.clientY - pSwipeStartY;
-      const absX = Math.abs(dx);
-      const absY = Math.abs(dy);
-      if (absX > 14 && absX >= absY) {
-        resetPersonaSwipe(false);
-        return;
-      }
-      if (dy <= -POSTER_OPEN_SWIPE_PX && absY > absX * 1.15) {
-        pSwipeTriggered = true;
-        pSwipeSuppressClickUntil = Date.now() + 520;
-        setPersonaPosterOpen(true);
-      }
-    }, { passive: true });
+      if (!pSwipeMouseActive || e.pointerType !== 'mouse') return;
+      handlePersonaSwipeMove(e.clientX, e.clientY, e);
+    }, { passive: false });
 
     window.addEventListener('pointerup', (e) => {
-      if (pSwipePtrId === null || e.pointerId !== pSwipePtrId) return;
-      resetPersonaSwipe(pSwipeTriggered);
+      if (!pSwipeMouseActive || e.pointerType !== 'mouse') return;
+      resetPersonaSwipe(pSwipeLockedV || pSwipeTriggered);
     }, { passive: true });
 
     window.addEventListener('pointercancel', (e) => {
-      if (pSwipePtrId === null || e.pointerId !== pSwipePtrId) return;
-      resetPersonaSwipe(pSwipeTriggered);
+      if (!pSwipeMouseActive || e.pointerType !== 'mouse') return;
+      resetPersonaSwipe(pSwipeLockedV || pSwipeTriggered);
     }, { passive: true });
 
     personaDockBtn.addEventListener('click', (e) => {
@@ -2145,9 +2253,10 @@
     }, true);
   }
 
-  // Swipe DOWN directly on #personaPosterSheet drags & closes the poster
+  // Swipe DOWN directly on #personaPosterSheet drags & closes the poster (native touch + mouse fallback)
   if (isUnifiedGlassDock && personaPosterSheetEl) {
-    let sheetPtrId = null;
+    let sheetTouchId = null;
+    let sheetMouseActive = false;
     let sheetStartX = 0;
     let sheetStartY = 0;
     let sheetStartTs = 0;
@@ -2158,32 +2267,25 @@
       const wasDragging = sheetDragging;
       const dy = sheetLastDy;
       const dt = Math.max(1, Date.now() - sheetStartTs);
-      sheetPtrId = null;
+      sheetTouchId = null;
+      sheetMouseActive = false;
       sheetDragging = false;
       sheetLastDy = 0;
       personaPosterSheetEl.classList.remove('is-dragging');
-      if (commit && wasDragging && (dy >= POSTER_CLOSE_SWIPE_PX || (dy >= 22 && (dy / dt) > 0.35))) {
+      if (commit && wasDragging && (dy >= POSTER_CLOSE_SWIPE_PX || (dy >= 18 && (dy / dt) > 0.32))) {
         setPersonaPosterOpen(false);
       } else {
         personaPosterSheetEl.style.setProperty('--poster-drag-y', '0px');
       }
     };
 
-    personaPosterSheetEl.addEventListener('pointerdown', (e) => {
-      if (!personaPosterOpen) return;
-      if (e.pointerType === 'mouse' && e.button !== 0) return;
-      sheetPtrId = e.pointerId;
-      sheetStartX = e.clientX;
-      sheetStartY = e.clientY;
-      sheetStartTs = Date.now();
-      sheetDragging = false;
-      sheetLastDy = 0;
-    }, { passive: true });
-
-    window.addEventListener('pointermove', (e) => {
-      if (sheetPtrId === null || e.pointerId !== sheetPtrId || !personaPosterOpen) return;
-      const dx = e.clientX - sheetStartX;
-      const dy = e.clientY - sheetStartY;
+    const handleSheetMove = (clientX, clientY, ev) => {
+      if (!personaPosterOpen) {
+        finishSheetDrag(false);
+        return;
+      }
+      const dx = clientX - sheetStartX;
+      const dy = clientY - sheetStartY;
       const absX = Math.abs(dx);
       const absY = Math.abs(dy);
 
@@ -2192,23 +2294,91 @@
           finishSheetDrag(false);
           return;
         }
-        if (absY < 6 || absY <= absX * 1.1) return;
+        if (absY < 6 || absY <= absX * 1.05) return;
         sheetDragging = true;
         personaPosterSheetEl.classList.add('is-dragging');
+      }
+
+      if (ev && ev.cancelable) {
+        ev.preventDefault();
       }
 
       sheetLastDy = dy;
       const visualDy = dy >= 0 ? dy : (dy * 0.14);
       personaPosterSheetEl.style.setProperty('--poster-drag-y', `${visualDy.toFixed(1)}px`);
+    };
+
+    personaPosterSheetEl.addEventListener('touchstart', (e) => {
+      if (!personaPosterOpen) return;
+      if (e.touches.length !== 1) {
+        if (sheetTouchId !== null) finishSheetDrag(false);
+        return;
+      }
+      const t = e.touches[0];
+      sheetTouchId = t.identifier;
+      sheetMouseActive = false;
+      sheetStartX = t.clientX;
+      sheetStartY = t.clientY;
+      sheetStartTs = Date.now();
+      sheetDragging = false;
+      sheetLastDy = 0;
     }, { passive: true });
 
+    window.addEventListener('touchmove', (e) => {
+      if (sheetTouchId === null) return;
+      let match = null;
+      for (let i = 0; i < e.touches.length; i++) {
+        if (e.touches[i].identifier === sheetTouchId) {
+          match = e.touches[i];
+          break;
+        }
+      }
+      if (!match) return;
+      handleSheetMove(match.clientX, match.clientY, e);
+    }, { passive: false });
+
+    window.addEventListener('touchend', (e) => {
+      if (sheetTouchId === null) return;
+      let ended = false;
+      for (let i = 0; i < e.changedTouches.length; i++) {
+        if (e.changedTouches[i].identifier === sheetTouchId) {
+          ended = true;
+          break;
+        }
+      }
+      if (!ended) return;
+      finishSheetDrag(true);
+    }, { passive: true });
+
+    window.addEventListener('touchcancel', () => {
+      if (sheetTouchId === null) return;
+      finishSheetDrag(false);
+    }, { passive: true });
+
+    // Desktop mouse fallback
+    personaPosterSheetEl.addEventListener('pointerdown', (e) => {
+      if (e.pointerType !== 'mouse' || e.button !== 0 || !personaPosterOpen) return;
+      sheetMouseActive = true;
+      sheetTouchId = null;
+      sheetStartX = e.clientX;
+      sheetStartY = e.clientY;
+      sheetStartTs = Date.now();
+      sheetDragging = false;
+      sheetLastDy = 0;
+    }, { passive: true });
+
+    window.addEventListener('pointermove', (e) => {
+      if (!sheetMouseActive || e.pointerType !== 'mouse') return;
+      handleSheetMove(e.clientX, e.clientY, e);
+    }, { passive: false });
+
     window.addEventListener('pointerup', (e) => {
-      if (sheetPtrId === null || e.pointerId !== sheetPtrId) return;
+      if (!sheetMouseActive || e.pointerType !== 'mouse') return;
       finishSheetDrag(true);
     }, { passive: true });
 
     window.addEventListener('pointercancel', (e) => {
-      if (sheetPtrId === null || e.pointerId !== sheetPtrId) return;
+      if (!sheetMouseActive || e.pointerType !== 'mouse') return;
       finishSheetDrag(false);
     }, { passive: true });
   }
@@ -3104,7 +3274,6 @@
     if (ui.renderPersonaLoreList) ui.renderPersonaLoreList();
   });
   bus.on('mic:starting', () => {
-    if (personaPosterOpen) setPersonaPosterOpen(false, { silent: true });
     if (typeof cancelActiveMicSwipe === 'function') cancelActiveMicSwipe(false);
     stopAudioDockEqLoop(false);
     if (ui.closeCardExportModal) ui.closeCardExportModal();
@@ -3281,7 +3450,6 @@
     });
     bus.on('handsfree:changed', (ev) => {
       if (ev && ev.active) {
-        if (personaPosterOpen) setPersonaPosterOpen(false, { silent: true });
         stopAudioDockEqLoop(true);
       } else if (state.ttsPlayingMsgId && !state.ttsPaused) {
         startAudioDockEqLoop();
