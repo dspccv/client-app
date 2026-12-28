@@ -1264,21 +1264,37 @@ html.ios-standalone:not(.kb-open) .app-shell {
    3. CHAT FEED & USER CARD (FIX #3: #1e1f24 USER CARD)
    ========================================================================== */
 .chat-feed {
+  --feed-composer-extra: 0px;
   flex: 1;
   min-height: 0;
-  margin-bottom: var(--feed-bottom, calc(max(49px, calc(var(--safe-bottom) + 23px)) + 151px + var(--t2-pill-extra)));
+  margin-bottom: calc(max(49px, calc(var(--safe-bottom) + 23px)) + 160px + var(--t2-pill-extra) + var(--feed-composer-extra));
   overflow-y: auto;
   overflow-anchor: none;
   touch-action: pan-y;
   background-color: var(--bg);
-  padding: 8px 16px calc(202px + var(--feed-top-snap-pad, 0px));
+  padding: 8px 16px calc(max(32px, 116px - var(--t2-pill-extra) - var(--feed-composer-extra)) + var(--feed-top-snap-pad, 0px));
   display: flex;
   flex-direction: column;
   gap: 20px;
+  transition: margin-bottom 0.30s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 html.t2-collapsed .chat-feed {
-  margin-bottom: var(--feed-bottom, calc(max(49px, calc(var(--safe-bottom) + 23px)) + 119px));
+  margin-bottom: calc(max(49px, calc(var(--safe-bottom) + 23px)) + 122px + var(--feed-composer-extra));
+  padding-bottom: calc(max(32px, 154px - var(--feed-composer-extra)) + var(--feed-top-snap-pad, 0px));
+  transition: margin-bottom 0.26s cubic-bezier(0.32, 0.72, 0, 1);
+}
+
+html.is-t2-feed-anim .chat-feed {
+  transition:
+    margin-bottom 0.30s cubic-bezier(0.22, 1, 0.36, 1),
+    padding-bottom 0.30s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+html.t2-collapsed.is-t2-feed-anim .chat-feed {
+  transition:
+    margin-bottom 0.26s cubic-bezier(0.32, 0.72, 0, 1),
+    padding-bottom 0.26s cubic-bezier(0.32, 0.72, 0, 1);
 }
 
 .chat-empty {

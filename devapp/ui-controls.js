@@ -86,7 +86,6 @@
     btnEl.classList.remove('is-launching');
   }
 
-  const FEED_DEFAULT_PAD_BOTTOM = 202;
   let baseViewportHeight = Math.max(
     window.innerHeight || 0,
     window.visualViewport ? Math.round(window.visualViewport.height) : 0
@@ -98,10 +97,49 @@
   let lastKbHeightPx = 0;
   let userScrolledFeedDuringKb = false;
   let editScrollAnim = null;
-  let lastFeedBottomPx = null;
+  let lastFeedComposerExtraPx = 0;
+  let t2FeedAnimTimer = null;
   let lastPanelsBottomPx = null;
   let lastPanelsMaxHPx = null;
   let previewNormalBottomPx = null;
+
+  function getFeedDefaultPadBottomPx() {
+    if (document.documentElement.classList.contains('t2-collapsed')) {
+      return Math.max(32, 154 - lastFeedComposerExtraPx);
+    }
+    const vw = window.innerWidth || 390;
+    let pillH = 88;
+    if (vw < 520) {
+      const rawH = ((vw - 32) * 88) / 358;
+      const supportsRound = typeof CSS !== 'undefined' && typeof CSS.supports === 'function' && CSS.supports('height', 'round(nearest, 10px, 2px)');
+      const snappedH = supportsRound ? (Math.round(rawH / 2) * 2) : rawH;
+      pillH = Math.max(84, Math.min(104, snappedH));
+    }
+    const pillExtra = pillH - 88;
+    return Math.max(32, Math.round(116 - pillExtra - lastFeedComposerExtraPx));
+  }
+
+  function pulseFeedDockTransition(durationMs = 360) {
+    document.documentElement.classList.add('is-t2-feed-anim');
+    if (t2FeedAnimTimer) clearTimeout(t2FeedAnimTimer);
+    t2FeedAnimTimer = setTimeout(() => {
+      t2FeedAnimTimer = null;
+      document.documentElement.classList.remove('is-t2-feed-anim');
+    }, durationMs);
+  }
+
+  function syncFeedComposerExtra(animate = false) {
+    if (!chatFeed || !composerCapsule) return;
+    if (kbOverlayActive || state.micState !== 'idle' || state.micStarting) return;
+    const attachTray = document.getElementById('attachTray');
+    const attachH = attachTray ? Math.round(attachTray.offsetHeight || 0) : 0;
+    const capH = Math.round(composerCapsule.offsetHeight || 60);
+    const extra = Math.max(0, (capH - 60) + attachH);
+    if (extra === lastFeedComposerExtraPx) return;
+    lastFeedComposerExtraPx = extra;
+    if (animate) pulseFeedDockTransition(340);
+    chatFeed.style.setProperty('--feed-composer-extra', `${extra}px`);
+  }
 
   function sampleUiCubicBezier(t, x1, y1, x2, y2) {
     if (t <= 0) return 0;
@@ -148,8 +186,9 @@
     const startScroll = chatFeed.scrollTop;
     const maxScroll = Math.max(0, chatFeed.scrollHeight - chatFeed.clientHeight);
     const clampedTarget = Math.max(0, Math.min(Math.round(targetScrollTop), maxScroll));
+    const defaultPad = getFeedDefaultPadBottomPx();
     const shrinkPad = Boolean(opts && opts.shrinkPad);
-    const startPad = shrinkPad ? (parseFloat(chatFeed.style.paddingBottom) || FEED_DEFAULT_PAD_BOTTOM) : null;
+    const startPad = shrinkPad ? (parseFloat(chatFeed.style.paddingBottom) || defaultPad) : null;
     const naturalMax = shrinkPad && Number.isFinite(opts.naturalMaxScroll) ? opts.naturalMaxScroll : clampedTarget;
     const dist = Math.abs(clampedTarget - startScroll);
 
@@ -219,9 +258,9 @@
 
       const curScroll = startScroll + (clampedTarget - startScroll) * eased;
       if (shrinkPad && startPad !== null) {
-        const minNeededPad = FEED_DEFAULT_PAD_BOTTOM + Math.max(0, curScroll - naturalMax);
-        const easedPad = startPad + (FEED_DEFAULT_PAD_BOTTOM - startPad) * eased;
-        chatFeed.style.paddingBottom = `${Math.max(FEED_DEFAULT_PAD_BOTTOM, Math.ceil(Math.max(minNeededPad, easedPad)))}px`;
+        const minNeededPad = defaultPad + Math.max(0, curScroll - naturalMax);
+        const easedPad = startPad + (defaultPad - startPad) * eased;
+        chatFeed.style.paddingBottom = `${Math.max(defaultPad, Math.ceil(Math.max(minNeededPad, easedPad)))}px`;
       }
       chatFeed.scrollTop = curScroll;
 
@@ -283,21 +322,7 @@
     const fullH = getFullShellHeightPx();
     const normalBottom = getNormalPanelsBottomPx();
     applyPanelsBounds(normalBottom + kbPanelLift, fullH);
-  }
-
-  function clampFeedScrollAfterResize(wasNearBottom) {
-    if (!kbOverlayActive && APP.feed && typeof APP.feed.syncBottomSnap === 'function') {
-      APP.feed.syncBottomSnap({ force: true });
-    }
-    const maxScroll = Math.max(0, chatFeed.scrollHeight - chatFeed.clientHeight);
-    if (wasNearBottom) {
-      if (APP.feed && typeof APP.feed.setAutoScroll === 'function') {
-        APP.feed.setAutoScroll(true, { programmaticMs: 240 });
-      }
-      chatFeed.scrollTop = maxScroll;
-    } else if (chatFeed.scrollTop > maxScroll) {
-      chatFeed.scrollTop = maxScroll;
-    }
+    syncFeedComposerExtra(true);
   }
 
   function resetPreviewPanelKeyboardLayout() {
@@ -339,24 +364,16 @@
   }
 
   function clearKeyboardOverlayAdjustments() {
-    const hadDockLift = lastFeedBottomPx !== null;
+    const defaultPad = getFeedDefaultPadBottomPx();
     const curFeedPad = parseFloat(chatFeed.style.paddingBottom) || 0;
-    const hadFeedPad = curFeedPad > FEED_DEFAULT_PAD_BOTTOM + 1;
-    const wasNearBottom = hadDockLift
-      ? (
-          (APP.feed && typeof APP.feed.isAutoScrollEnabled === 'function' && APP.feed.isAutoScrollEnabled()) ||
-          (chatFeed.scrollHeight - chatFeed.scrollTop - chatFeed.clientHeight) < 80
-        )
-      : false;
+    const hadFeedPad = curFeedPad > defaultPad + 1;
 
     kbOverlayActive = false;
     lastKbHeightPx = 0;
     userScrolledFeedDuringKb = false;
     kbPanelLift = 0;
-    lastFeedBottomPx = null;
     bottomDock.style.bottom = '0px';
     bottomDock.style.paddingBottom = '';
-    chatFeed.style.removeProperty('--feed-bottom');
     const hfOverlayClearEl = document.getElementById('handsFreeOverlay');
     if (hfOverlayClearEl) hfOverlayClearEl.style.removeProperty('--hf-dock-clearance');
     if (audioPanel) audioPanel.style.paddingBottom = '';
@@ -378,14 +395,8 @@
       }
     }
 
-    if (hadDockLift) {
-      cancelEditScrollAnim(true);
-      clampFeedScrollAfterResize(wasNearBottom);
-      return;
-    }
-
     if (hadFeedPad) {
-      const extraPad = Math.max(0, curFeedPad - FEED_DEFAULT_PAD_BOTTOM);
+      const extraPad = Math.max(0, curFeedPad - defaultPad);
       const naturalMaxScroll = Math.max(0, (chatFeed.scrollHeight - extraPad) - chatFeed.clientHeight);
       if (chatFeed.scrollTop > naturalMaxScroll + 1.5) {
         animateFeedScrollForEdit(naturalMaxScroll, { shrinkPad: true, naturalMaxScroll });
@@ -445,7 +456,6 @@
     if (!isKbOpen) {
       if (
         kbOverlayActive ||
-        lastFeedBottomPx !== null ||
         (chatFeed.style.paddingBottom && (!editScrollAnim || !editScrollAnim.shrinkPad)) ||
         (drawer && drawer.style.paddingBottom) ||
         (historyDrawerEl && historyDrawerEl.style.paddingBottom) ||
@@ -470,10 +480,6 @@
       resetPreviewPanelKeyboardLayout();
       bottomDock.style.bottom = '0px';
       bottomDock.style.paddingBottom = '';
-      if (lastFeedBottomPx !== null) {
-        lastFeedBottomPx = null;
-        chatFeed.style.removeProperty('--feed-bottom');
-      }
       updateScrollBottomBtn();
       return;
     }
@@ -502,17 +508,8 @@
       bottomDock.style.bottom = `${kbHeight}px`;
       bottomDock.style.paddingBottom = '8px';
       const dockH = Math.round(bottomDock.getBoundingClientRect().height || 140);
-      const nextFeedBottom = dockH + kbHeight;
       const hfOverlayKbEl = document.getElementById('handsFreeOverlay');
-      if (hfOverlayKbEl) hfOverlayKbEl.style.setProperty('--hf-dock-clearance', `${nextFeedBottom}px`);
-      if (lastFeedBottomPx !== nextFeedBottom) {
-        const wasNearBottom =
-          (APP.feed && typeof APP.feed.isAutoScrollEnabled === 'function' && APP.feed.isAutoScrollEnabled()) ||
-          (chatFeed.scrollHeight - chatFeed.scrollTop - chatFeed.clientHeight) < 80;
-        lastFeedBottomPx = nextFeedBottom;
-        chatFeed.style.setProperty('--feed-bottom', `${nextFeedBottom}px`);
-        clampFeedScrollAfterResize(wasNearBottom);
-      }
+      if (hfOverlayKbEl) hfOverlayKbEl.style.setProperty('--hf-dock-clearance', `${dockH + kbHeight}px`);
       syncFloatingPanelsPosition();
       updateScrollBottomBtn();
       return;
@@ -520,10 +517,6 @@
 
     bottomDock.style.bottom = '0px';
     bottomDock.style.paddingBottom = '';
-    if (lastFeedBottomPx !== null) {
-      lastFeedBottomPx = null;
-      chatFeed.style.removeProperty('--feed-bottom');
-    }
 
     const normalBottom = getNormalPanelsBottomPx();
 
@@ -665,7 +658,7 @@
         if (editScrollAnim && editScrollAnim.shrinkPad) {
           cancelEditScrollAnim(false);
         }
-        const targetPad = Math.max(FEED_DEFAULT_PAD_BOTTOM, kbHeight + 48);
+        const targetPad = Math.max(getFeedDefaultPadBottomPx(), kbHeight + 48);
         if (Math.abs((parseFloat(chatFeed.style.paddingBottom) || 0) - targetPad) >= 2) {
           chatFeed.style.paddingBottom = `${targetPad}px`;
         }
@@ -1186,7 +1179,7 @@
     if (tier2LayoutSyncRaf) return;
     const step = () => {
       syncFloatingPanelsPosition();
-      if (kbOverlayActive && lastFeedBottomPx !== null) {
+      if (kbOverlayActive) {
         syncViewport();
       }
       updateScrollBottomBtn();
@@ -1407,6 +1400,7 @@
     const isBgGlass = hasCustomBg && root.classList.contains('cs-bg-glass');
     const isBgEdge = hasCustomBg && root.classList.contains('cs-bg-edge');
     const isLightBg = Boolean(tier2Row && tier2Row.classList.contains('is-light-bg'));
+    const isChatLight = root.classList.contains('cs-chat-light');
 
     const W = wOverride || t2PillG2LastW || 358;
     const H = hOverride || t2PillG2LastH || 88;
@@ -1459,7 +1453,7 @@
     const useGlassMode = hasCustomBg ? isBgGlass : isGlassPlain;
     const hideRim = hasCustomBg ? (!isBgGlass || rimOpacity <= 0.001) : isNonePlain;
 
-    const sig = `${W.toFixed(2)}|${H.toFixed(2)}|${hasCustomBg ? 'bg' : 'pl'}|${isLightBg ? 'L' : 'D'}|${rimW.toFixed(3)}|${rimOpacity.toFixed(3)}|${useGlassMode ? 'g' : 'r'}|${hideRim ? '0' : '1'}|${rawGrad}|${edgeMode !== 'off' ? `ed:${edgeMode},${edgeFeather.toFixed(3)},${edgeVignette.toFixed(3)},${edgeHairline.toFixed(3)},${edgeOp.toFixed(3)},${chatBgColor}` : 'ed0'}`;
+    const sig = `${W.toFixed(2)}|${H.toFixed(2)}|${hasCustomBg ? 'bg' : 'pl'}|${isLightBg ? 'L' : 'D'}|${isChatLight ? 'CL' : 'CD'}|${rimW.toFixed(3)}|${rimOpacity.toFixed(3)}|${useGlassMode ? 'g' : 'r'}|${hideRim ? '0' : '1'}|${rawGrad}|${edgeMode !== 'off' ? `ed:${edgeMode},${edgeFeather.toFixed(3)},${edgeVignette.toFixed(3)},${edgeHairline.toFixed(3)},${edgeOp.toFixed(3)},${chatBgColor}` : 'ed0'}`;
     if (sig === t2RimLastSig) return;
     t2RimLastSig = sig;
 
@@ -1503,9 +1497,10 @@
         }
 
         // Adaptive 0.75px iOS-widget Inner Hairline (1.5px stroke clipped in half by G2 contour)
+        // On dark images, blend perimeter into chatBgColor (or black on light chat bg) to preserve G2 anti-aliasing without a light rim
         if (edgeHairline > 0.001) {
-          const hlColor = isLightBg ? '#000000' : '#ffffff';
-          const hlAlpha = (isLightBg ? 0.22 : 0.28) * edgeHairline;
+          const hlColor = isLightBg ? '#000000' : (isChatLight ? '#000000' : chatBgColor);
+          const hlAlpha = (isLightBg ? 0.22 : (isChatLight ? 0.24 : 0.62)) * edgeHairline;
           t2PillEdgeHairlineEl.setAttribute('stroke', hlColor);
           t2PillEdgeHairlineEl.setAttribute('stroke-width', '1.5');
           t2PillEdgeHairlineEl.setAttribute('stroke-opacity', hlAlpha.toFixed(3));
@@ -1749,6 +1744,10 @@
         if (tier2Row) tier2Row.classList.remove('is-t2-morphing');
         syncT2PillG2Contour(true);
       }, 380);
+    }
+
+    if (changed && !opts.silent) {
+      pulseFeedDockTransition(next ? 300 : 360);
     }
 
     applyTier2CollapsedState(next);
@@ -2980,7 +2979,7 @@
   const DEMO_HOLD_DELAY_MS = 120;
   const DEMO_HOLD_TRIGGER_MS = 430;
   const DEMO_HOLD_MOVE_TOL_PX = 12;
-  const DEMO_TRAIL_MAX_AGE_MS = 280;
+  const DEMO_TRAIL_MAX_AGE_MS = 310;
 
   let demoTouchEnabled = false;
   let demoCanvas = null;
@@ -3087,7 +3086,7 @@
     const lastPt = p.trail[p.trail.length - 1];
     if (!lastPt || Math.hypot(x - lastPt.x, y - lastPt.y) >= 2.2) {
       p.trail.push({ x, y, t: now });
-      if (p.trail.length > 48) p.trail.shift();
+      if (p.trail.length > 54) p.trail.shift();
     }
     scheduleDemoFrame();
   }
@@ -3183,14 +3182,15 @@
       const ageK = Math.max(0, 1 - age / DEMO_TRAIL_MAX_AGE_MS);
       if (ageK <= 0.005) continue;
       const prog = i / (n - 1);
-      const fade = ageK * prog * releaseFade;
+      const progK = Math.pow(prog, 0.88);
+      const fade = ageK * progK * releaseFade;
       if (fade <= 0.008) continue;
 
       const x0 = i === 1 ? p0.x : (points[i - 2].x + p0.x) * 0.5;
       const y0 = i === 1 ? p0.y : (points[i - 2].y + p0.y) * 0.5;
       const x1 = i === n - 1 ? p1.x : (p0.x + p1.x) * 0.5;
       const y1 = i === n - 1 ? p1.y : (p0.y + p1.y) * 0.5;
-      const coreW = 1.6 + 10.2 * prog * (0.45 + 0.55 * ageK);
+      const coreW = 1.6 + 10.2 * progK * (0.45 + 0.55 * ageK);
 
       ctx.beginPath();
       ctx.moveTo(x0, y0);
@@ -3257,8 +3257,8 @@
       if (tr.points.length >= 2) {
         drawDemoBezierTrail(ctx, tr.points, now, isLight, relFade);
       }
-      if (relAge < 130) {
-        const dotK = 1 - relAge / 130;
+      if (relAge < 145) {
+        const dotK = 1 - relAge / 145;
         drawDemoTouchDot(ctx, tr.endX, tr.endY, 17.5 - 2 * (1 - dotK), dotK * 0.82, isLight, false);
       }
     }
