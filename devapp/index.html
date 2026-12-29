@@ -2947,20 +2947,24 @@
          ===================================================================== -->
     <aside class="drawer" id="historyDrawer" role="dialog" aria-label="Chat History" aria-hidden="true">
       <header class="history-panel-header" id="historyPanelHeader">
+        <div class="history-header-blur" aria-hidden="true">
+          <span></span><span></span><span></span>
+        </div>
+
         <div class="audio-panel-header history-panel-title-row">
           <div class="audio-panel-title" id="historyPanelTitle">Chat History</div>
         </div>
 
         <div class="history-header-bar" id="historyHeaderBar">
           <div class="chat-create-actions">
-            <button class="history-ico-btn" id="historyNewFolderBtn" type="button" title="New Folder" aria-label="New Folder">
+            <button class="history-ico-btn history-glass-circle" id="historyNewFolderBtn" type="button" title="New Folder" aria-label="New Folder">
               <svg viewBox="0 0 28 28" aria-hidden="true">
                 <path fill="currentColor" d="M1.4 8.1C1.4 6.83 2.43 5.8 3.7 5.8H8.65C9.68 5.8 10.25 6.26 10.78 6.95C11.3 7.64 11.88 8.15 12.85 8.15H14.02A7.40 7.40 0 0 0 14.92 10.55H1.4Z"></path>
                 <path fill="currentColor" d="M3.00 12.55H16.64A7.40 7.40 0 0 0 21.80 14.18V20.90A2.7 2.7 0 0 1 19.10 23.60H4.10A2.7 2.7 0 0 1 1.40 20.90V14.15A1.6 1.6 0 0 1 3.00 12.55Z"></path>
                 <path fill="currentColor" fill-rule="evenodd" d="M21.30 1.65A5.15 5.15 0 1 0 21.30 11.95A5.15 5.15 0 1 0 21.30 1.65ZM20.34 4.71A0.96 0.96 0 0 1 22.26 4.71V5.84H23.39A0.96 0.96 0 0 1 23.39 7.76H22.26V8.89A0.96 0.96 0 0 1 20.34 8.89V7.76H19.21A0.96 0.96 0 0 1 19.21 5.84H20.34Z"></path>
               </svg>
             </button>
-            <button class="history-ico-btn" id="historyNewChatBtn" type="button" title="New Chat" aria-label="New Chat">
+            <button class="history-ico-btn history-glass-circle" id="historyNewChatBtn" type="button" title="New Chat" aria-label="New Chat">
               <svg viewBox="0 0 28 28" aria-hidden="true">
                 <path fill="currentColor" fill-rule="evenodd" d="M4.70 6.60H13.90A7.40 7.40 0 0 0 21.80 14.18V18.10A3.3 3.3 0 0 1 18.50 21.40H10.65L6.55 24.35C5.86 24.85 4.9 24.35 4.9 23.5V21.40H4.70A3.3 3.3 0 0 1 1.40 18.10V9.90A3.3 3.3 0 0 1 4.70 6.60ZM6.42 11.03H13.18A1.12 1.12 0 0 1 13.18 13.27H6.42A1.12 1.12 0 0 1 6.42 11.03ZM6.42 15.23H10.28A1.12 1.12 0 0 1 10.28 17.47H6.42A1.12 1.12 0 0 1 6.42 15.23Z"></path>
                 <path fill="currentColor" fill-rule="evenodd" d="M21.30 1.65A5.15 5.15 0 1 0 21.30 11.95A5.15 5.15 0 1 0 21.30 1.65ZM20.34 4.71A0.96 0.96 0 0 1 22.26 4.71V5.84H23.39A0.96 0.96 0 0 1 23.39 7.76H22.26V8.89A0.96 0.96 0 0 1 20.34 8.89V7.76H19.21A0.96 0.96 0 0 1 19.21 5.84H20.34Z"></path>
@@ -2968,9 +2972,9 @@
             </button>
           </div>
 
-          <div class="history-right-actions">
+          <div class="history-tools-pill" id="historyToolsPill">
             <button class="history-ico-btn history-props-btn" id="historyPropsBtn" type="button" title="Chat properties" aria-label="Chat properties" aria-haspopup="dialog" aria-controls="chatPropsPanel" hidden>
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <circle cx="12" cy="12" r="8.6"></circle>
                 <line x1="12" y1="11.2" x2="12" y2="16.2"></line>
                 <circle cx="12" cy="7.9" r="0.95" fill="currentColor" stroke="none"></circle>
@@ -2978,7 +2982,7 @@
             </button>
 
             <button class="history-ico-btn history-share-btn" id="historyShareBtn" type="button" title="Share selected chats" aria-label="Share selected chats" aria-haspopup="menu" aria-expanded="false" aria-controls="historyShareMenu" disabled>
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.35" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.15" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <path d="M5 12.5v5.3A2.2 2.2 0 0 0 7.2 20h9.6a2.2 2.2 0 0 0 2.2-2.2v-5.3"></path>
                 <polyline points="8.2 7.8 12 4 15.8 7.8"></polyline>
                 <line x1="12" y1="4" x2="12" y2="14.6"></line>
@@ -2993,7 +2997,7 @@
             </button>
 
             <button class="history-ico-btn history-color-filter-btn" id="historyColorFilterBtn" type="button" title="Filter by color" aria-label="Filter by color" aria-haspopup="menu" aria-expanded="false" aria-controls="historyColorMenu">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.45" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <rect x="4.5" y="4.5" width="15" height="15" rx="4.2"></rect>
                 <rect class="history-color-filter-fill" x="8" y="8" width="8" height="8" rx="2" stroke="none"></rect>
               </svg>
@@ -3001,7 +3005,7 @@
 
             <div class="history-search-pill" id="historySearchPill" role="search">
               <button class="history-ico-btn history-search-trigger" id="historySearchBtn" type="button" title="Find chats" aria-label="Find chats">
-                <svg class="history-search-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.45" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <svg class="history-search-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                   <circle cx="10.7" cy="10.7" r="6.1"></circle>
                   <line x1="15.3" y1="15.3" x2="19.8" y2="19.8"></line>
                 </svg>
@@ -3012,15 +3016,15 @@
                 <span class="audio-toggle-btn history-mini-toggle" aria-hidden="true"></span>
               </button>
             </div>
-
-            <button class="history-ico-btn history-sort-btn" id="historySortBtn" type="button" title="Sort selected" aria-label="Sort selected" aria-haspopup="menu" aria-expanded="false" aria-controls="historySortMenu">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.45" stroke-linecap="round" aria-hidden="true">
-                <line x1="4" y1="6.9" x2="20" y2="6.9"></line>
-                <line x1="4" y1="12" x2="15" y2="12"></line>
-                <line x1="4" y1="17.1" x2="10.2" y2="17.1"></line>
-              </svg>
-            </button>
           </div>
+
+          <button class="history-ico-btn history-glass-circle history-sort-btn" id="historySortBtn" type="button" title="Sort selected" aria-label="Sort selected" aria-haspopup="menu" aria-expanded="false" aria-controls="historySortMenu">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true">
+              <line x1="4" y1="6.9" x2="20" y2="6.9"></line>
+              <line x1="4" y1="12" x2="15" y2="12"></line>
+              <line x1="4" y1="17.1" x2="10.2" y2="17.1"></line>
+            </svg>
+          </button>
 
           <button class="history-glass-btn history-search-close-btn" id="historySearchCloseBtn" type="button" title="Close search results" aria-label="Close search results" hidden>
             <span>Close</span>

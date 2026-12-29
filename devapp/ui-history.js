@@ -21,7 +21,16 @@
   } = core;
 
   const historyDrawer = document.getElementById('historyDrawer');
+  const historyPanelHeader = document.getElementById('historyPanelHeader');
   const historyPanelScroll = document.getElementById('historyPanelScroll');
+
+  function getHistoryVisibleTopY() {
+    if (historyPanelHeader) {
+      const hRect = historyPanelHeader.getBoundingClientRect();
+      if (hRect && hRect.bottom > 0) return Math.ceil(hRect.bottom);
+    }
+    return historyPanelScroll ? historyPanelScroll.getBoundingClientRect().top : 0;
+  }
   const closeHistoryBtn = document.getElementById('closeHistoryBtn');
   const historyFabCluster = document.getElementById('historyFabCluster');
   const historyFabDuplicateBtn = document.getElementById('historyFabDuplicateBtn');
@@ -709,10 +718,12 @@
       const rowEl = chatListEl.querySelector(`.chat-item[data-item-type="chat"][data-item-id="${activeChat.id}"]`);
       if (rowEl) {
         const scrollRect = historyPanelScroll.getBoundingClientRect();
+        const visibleTopY = Math.max(scrollRect.top, getHistoryVisibleTopY());
+        const visibleH = Math.max(80, scrollRect.bottom - visibleTopY);
         const rowRect = rowEl.getBoundingClientRect();
         const targetScrollTop = Math.max(
           0,
-          historyPanelScroll.scrollTop + (rowRect.top - scrollRect.top) - (scrollRect.height - rowRect.height) * 0.35
+          historyPanelScroll.scrollTop + (rowRect.top - visibleTopY) - (visibleH - rowRect.height) * 0.32
         );
         if (typeof historyPanelScroll.scrollTo === 'function') {
           try {
@@ -865,7 +876,7 @@
       return { parentId: null, beforeKey: null, atEnd: false };
     }
     const scrollRect = historyPanelScroll.getBoundingClientRect();
-    const visibleTopY = scrollRect.top;
+    const visibleTopY = Math.max(scrollRect.top, getHistoryVisibleTopY());
     const rows = chatListEl.querySelectorAll('.chat-item');
     if (rows.length === 0) {
       return { parentId: null, beforeKey: null, atEnd: false };
@@ -953,9 +964,10 @@
     const rowEl = chatListEl.querySelector(`.chat-item[data-item-type="${type}"][data-item-id="${id}"]`);
     if (!rowEl) return;
     const scrollRect = historyPanelScroll.getBoundingClientRect();
+    const visibleTopY = Math.max(scrollRect.top, getHistoryVisibleTopY());
     const rowRect = rowEl.getBoundingClientRect();
-    if (rowRect.top < scrollRect.top || rowRect.bottom > scrollRect.bottom) {
-      historyPanelScroll.scrollTop = Math.max(0, historyPanelScroll.scrollTop + (rowRect.top - scrollRect.top) - 6);
+    if (rowRect.top < visibleTopY || rowRect.bottom > scrollRect.bottom) {
+      historyPanelScroll.scrollTop = Math.max(0, historyPanelScroll.scrollTop + (rowRect.top - visibleTopY) - 8);
     }
   }
 
@@ -985,7 +997,7 @@
       .note-swipe-underlay {
         position: absolute;
         z-index: 1;
-        border-radius: 12px;
+        border-radius: 18px;
         overflow: hidden;
         pointer-events: none;
         display: flex;
@@ -1047,7 +1059,7 @@
         transition: background-color 0.14s ease, opacity 0.16s ease, box-shadow 0.14s ease;
       }
       .chat-item.is-note-swipe-armed {
-        box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.22);
+        box-shadow: inset 0 0 0 0.75px rgba(255, 255, 255, 0.18);
       }
       .chat-item.is-note-swipe-commit {
         z-index: 2;
@@ -4700,10 +4712,11 @@
     // 2. Smooth edge auto-scroll when near top/bottom of history scroll container
     if (historyPanelScroll) {
       const rect = historyPanelScroll.getBoundingClientRect();
+      const topBound = Math.max(rect.top, getHistoryVisibleTopY());
       const edge = 64;
       let delta = 0;
-      if (dnd.clientY < rect.top + edge) {
-        const ratio = Math.min(1, (rect.top + edge - dnd.clientY) / edge);
+      if (dnd.clientY < topBound + edge) {
+        const ratio = Math.min(1, (topBound + edge - dnd.clientY) / edge);
         delta = -Math.ceil(ratio * 9);
       } else if (dnd.clientY > rect.bottom - edge) {
         const ratio = Math.min(1, (dnd.clientY - (rect.bottom - edge)) / edge);

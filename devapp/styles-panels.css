@@ -9456,3 +9456,791 @@ html.cs-override .media-mgr-card::before {
 }
 
 /* styles-panels */
+/* ==========================================================================
+   APPLE LIQUID GLASS REDESIGN — CHAT HISTORY (#historyDrawer)
+   Strictly scoped to Chat History shell, floating blurred header, glass
+   toolbar pills, Liquid Glass Sort/Color/Share popovers, refined iOS list
+   rows & checkboxes, and frosted Liquid Glass FAB cluster.
+   (Note Mode #chatPreviewPanel, Color Picker & Chat Properties untouched.)
+   ========================================================================== */
+#historyDrawer {
+  --history-bg: #000000;
+  --hist-glass-bg: rgba(14, 15, 20, 0.68);
+  --hist-glass-bg-press: rgba(255, 255, 255, 0.12);
+  --hist-glass-blur: blur(14px) saturate(132%);
+  --hist-glass-sheen: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.056) 0%,
+    rgba(255, 255, 255, 0.012) 38%,
+    rgba(0, 0, 0, 0.082) 100%
+  );
+  --hist-glass-rim: rgba(236, 240, 250, 0.115);
+  --hist-glass-shadow:
+    0 4px 16px rgba(0, 0, 0, 0.44),
+    0 1px 4px rgba(0, 0, 0, 0.28),
+    inset 0 0 0 0.75px var(--hist-glass-rim);
+  background-color: var(--history-bg);
+}
+
+html.cs-override #historyDrawer {
+  --history-bg: var(--cs-menu-bg);
+  background-color: var(--history-bg);
+}
+
+/* ---------- 1. Floating Header with Progressive 3-Step Blur & Scrim (1:1 w/ .top-header) ---------- */
+#historyDrawer .history-panel-header {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 4;
+  background: transparent;
+  pointer-events: none;
+}
+
+#historyDrawer .history-header-blur {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: calc(100% + 26px);
+  z-index: -2;
+  pointer-events: none;
+}
+
+#historyDrawer .history-header-blur span {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  pointer-events: none;
+}
+
+#historyDrawer .history-header-blur span:nth-child(1) {
+  height: 92%;
+  backdrop-filter: blur(0.9px);
+  -webkit-backdrop-filter: blur(0.9px);
+  -webkit-mask-image: linear-gradient(to bottom, #000000 0%, #000000 66%, transparent 100%);
+  mask-image: linear-gradient(to bottom, #000000 0%, #000000 66%, transparent 100%);
+}
+
+#historyDrawer .history-header-blur span:nth-child(2) {
+  height: 82%;
+  backdrop-filter: blur(1.5px);
+  -webkit-backdrop-filter: blur(1.5px);
+  -webkit-mask-image: linear-gradient(to bottom, #000000 0%, #000000 58%, transparent 100%);
+  mask-image: linear-gradient(to bottom, #000000 0%, #000000 58%, transparent 100%);
+}
+
+#historyDrawer .history-header-blur span:nth-child(3) {
+  height: 70%;
+  backdrop-filter: blur(2.2px) saturate(108%);
+  -webkit-backdrop-filter: blur(2.2px) saturate(108%);
+  -webkit-mask-image: linear-gradient(to bottom, #000000 0%, #000000 52%, transparent 100%);
+  mask-image: linear-gradient(to bottom, #000000 0%, #000000 52%, transparent 100%);
+}
+
+#historyDrawer .history-panel-header::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: calc(100% + 26px);
+  z-index: -1;
+  pointer-events: none;
+  background: linear-gradient(
+    to bottom,
+    color-mix(in srgb, var(--history-bg) 86%, transparent) 0%,
+    color-mix(in srgb, var(--history-bg) 84%, transparent) 44%,
+    color-mix(in srgb, var(--history-bg) 76%, transparent) 58%,
+    color-mix(in srgb, var(--history-bg) 62%, transparent) 67%,
+    color-mix(in srgb, var(--history-bg) 44%, transparent) 75%,
+    color-mix(in srgb, var(--history-bg) 25%, transparent) 83%,
+    color-mix(in srgb, var(--history-bg) 11%, transparent) 90%,
+    color-mix(in srgb, var(--history-bg) 3%, transparent) 96%,
+    color-mix(in srgb, var(--history-bg) 0%, transparent) 100%
+  );
+}
+
+/* Compact, crisp Apple iOS navigation title */
+#historyDrawer .history-panel-title-row {
+  padding: max(8px, var(--safe-top)) 16px 5px;
+  background: transparent;
+}
+
+#historyDrawer .audio-panel-title {
+  min-height: 28px;
+  font-family: var(--font-sans);
+  font-size: 18px;
+  font-weight: 600;
+  line-height: 1.2;
+  letter-spacing: -0.02em;
+  color: rgba(246, 247, 250, 0.96);
+}
+
+/* Remove legacy horizontal bar divider under floating glass controls */
+#historyDrawer .history-header-bar::after {
+  display: none !important;
+}
+
+/* ---------- 2. Liquid Glass Toolbar: [New Folder] [New Chat]  [Unified Utility Pill]  [Sort] ---------- */
+#historyDrawer .history-header-bar {
+  height: 48px;
+  min-height: 48px;
+  padding: 2px 16px 6px;
+  gap: 8px;
+  justify-content: space-between;
+  pointer-events: none;
+}
+
+#historyDrawer .chat-create-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  flex-shrink: 0;
+  pointer-events: auto;
+}
+
+/* Individual 40x40 Liquid Glass circular buttons (New Folder, New Chat, Sort) */
+#historyDrawer .history-ico-btn.history-glass-circle {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  width: 40px;
+  height: 40px;
+  min-width: 40px;
+  min-height: 40px;
+  flex: 0 0 40px;
+  border-radius: 50%;
+  background-color: var(--hist-glass-bg);
+  background-image: var(--hist-glass-sheen);
+  backdrop-filter: var(--hist-glass-blur);
+  -webkit-backdrop-filter: var(--hist-glass-blur);
+  box-shadow: var(--hist-glass-shadow);
+  color: #f2f4f8;
+  pointer-events: auto;
+  transition: background-color 0.14s ease, color 0.14s ease, transform 0.1s ease;
+}
+
+#historyDrawer .history-ico-btn.history-glass-circle:active:not(:disabled),
+#historyDrawer .history-ico-btn.history-glass-circle.open {
+  background-color: rgba(30, 32, 40, 0.78);
+  color: #ffffff;
+}
+
+#historyDrawer .history-ico-btn.history-glass-circle:active:not(:disabled) {
+  transform: scale(0.92);
+}
+
+#historyDrawer .chat-create-actions .history-ico-btn svg {
+  width: 21px;
+  height: 21px;
+  transform: none;
+}
+
+#historyDrawer .history-sort-btn svg {
+  width: 19px;
+  height: 19px;
+}
+
+/* Unified Liquid Glass Utility Pill: [Props? · Share · Active · Color · Search] */
+#historyDrawer .history-tools-pill {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  height: 40px;
+  min-height: 40px;
+  padding: 0 4px;
+  border-radius: var(--radius-pill);
+  background-color: var(--hist-glass-bg);
+  background-image: var(--hist-glass-sheen);
+  backdrop-filter: var(--hist-glass-blur);
+  -webkit-backdrop-filter: var(--hist-glass-blur);
+  box-shadow: var(--hist-glass-shadow);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  flex: 0 1 auto;
+  min-width: 0;
+  pointer-events: auto;
+  transition: flex-grow 0.18s ease, padding 0.18s ease;
+}
+
+#historyDrawer .history-tools-pill .history-ico-btn {
+  width: 34px;
+  height: 34px;
+  min-width: 34px;
+  min-height: 34px;
+  border-radius: 50%;
+  background-color: transparent;
+  color: #f2f4f8;
+  transition: background-color 0.14s ease, color 0.14s ease, transform 0.1s ease;
+}
+
+#historyDrawer .history-tools-pill .history-ico-btn svg,
+#historyDrawer .history-tools-pill .history-search-ico {
+  width: 18.5px;
+  height: 18.5px;
+}
+
+#historyDrawer .history-tools-pill .history-ico-btn:active:not(:disabled) {
+  background-color: var(--hist-glass-bg-press);
+  color: #ffffff;
+  transform: scale(0.9);
+}
+
+#historyDrawer .history-tools-pill .history-ico-btn.open {
+  background-color: rgba(255, 255, 255, 0.14);
+  color: #ffffff;
+}
+
+/* Muted opaque icon color on disabled Share / Props instead of dimming glass */
+#historyDrawer .history-tools-pill .history-ico-btn:disabled {
+  opacity: 1;
+  color: var(--dock-icon-inactive, #5a5e66);
+  pointer-events: none;
+}
+
+#historyDrawer .history-color-filter-btn.is-filtered {
+  background-color: rgba(255, 255, 255, 0.12);
+  color: #ffffff;
+}
+
+/* Search mode: unified utility pill expands into full-width Liquid Glass search capsule */
+#historyDrawer .history-header-bar.is-searching {
+  gap: 8px;
+}
+
+#historyDrawer .history-header-bar.is-searching .history-tools-pill {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 0;
+  gap: 0;
+  justify-content: flex-start;
+}
+
+#historyDrawer .history-header-bar.is-searching .history-search-pill {
+  flex: 1 1 auto;
+  width: 100%;
+  height: 40px;
+  min-height: 40px;
+  border-radius: var(--radius-pill);
+  background-color: transparent;
+}
+
+#historyDrawer .history-header-bar.is-searching .history-search-trigger {
+  flex: 1 1 auto;
+  width: auto;
+  min-width: 0;
+  height: 100%;
+  min-height: 100%;
+  border-radius: 0;
+  padding: 0 8px 0 13px;
+  justify-content: flex-start;
+  gap: 8px;
+}
+
+#historyDrawer .history-header-bar.is-searching .history-search-label {
+  font-size: 13.5px;
+  font-weight: 480;
+  color: #f2f4f8;
+}
+
+#historyDrawer .history-header-bar.is-searching .history-search-titles-lbl {
+  font-size: 12px;
+  color: rgba(226, 229, 238, 0.78);
+}
+
+#historyDrawer .history-header-bar.is-searching .history-search-titles-btn {
+  padding: 0 10px 0 6px;
+}
+
+#historyDrawer .history-search-close-btn {
+  height: 40px;
+  min-height: 40px;
+  padding: 0 15px;
+  border-radius: var(--radius-pill);
+  background-color: var(--hist-glass-bg);
+  background-image: var(--hist-glass-sheen);
+  backdrop-filter: var(--hist-glass-blur);
+  -webkit-backdrop-filter: var(--hist-glass-blur);
+  box-shadow: var(--hist-glass-shadow);
+  color: #f2f4f8;
+  font-size: 13.5px;
+  font-weight: 500;
+  pointer-events: auto;
+}
+
+#historyDrawer .history-search-close-btn:active {
+  background-color: rgba(30, 32, 40, 0.78);
+  color: #ffffff;
+  transform: scale(0.95);
+}
+
+/* Override legacy narrow/dev-hidden sizing so unified glass pill geometry stays locked across all viewports */
+#historyDrawer .history-header-bar:not(.is-searching):has(.history-props-btn[hidden]) .chat-create-actions {
+  gap: 7px;
+}
+
+#historyDrawer .history-header-bar:not(.is-searching):has(.history-props-btn[hidden]) .history-tools-pill {
+  padding: 0 5px;
+  gap: 5px;
+}
+
+#historyDrawer .history-header-bar:not(.is-searching):has(.history-props-btn[hidden]) .history-ico-btn.history-glass-circle {
+  width: 40px;
+  height: 40px;
+  min-width: 40px;
+  min-height: 40px;
+}
+
+#historyDrawer .history-header-bar:not(.is-searching):has(.history-props-btn[hidden]) .history-tools-pill .history-ico-btn {
+  width: 34px;
+  height: 34px;
+  min-width: 34px;
+  min-height: 34px;
+}
+
+#historyDrawer .history-header-bar:not(.is-searching):has(.history-props-btn[hidden]) .chat-create-actions .history-ico-btn svg {
+  width: 21px;
+  height: 21px;
+}
+
+#historyDrawer .history-header-bar:not(.is-searching):has(.history-props-btn[hidden]) .history-tools-pill .history-ico-btn svg,
+#historyDrawer .history-header-bar:not(.is-searching):has(.history-props-btn[hidden]) .history-tools-pill .history-search-ico {
+  width: 18.5px;
+  height: 18.5px;
+}
+
+@media (max-width: 395px) {
+  #historyDrawer .audio-panel-title {
+    font-size: 17.5px;
+  }
+  #historyDrawer .history-header-bar {
+    gap: 6px;
+  }
+  #historyDrawer .chat-create-actions {
+    gap: 6px;
+  }
+  #historyDrawer .history-tools-pill {
+    padding: 0 3px;
+    gap: 2px;
+  }
+  #historyDrawer .history-tools-pill .history-ico-btn {
+    width: 32px;
+    height: 32px;
+    min-width: 32px;
+    min-height: 32px;
+  }
+  #historyDrawer .history-header-bar:not(.is-searching):has(.history-props-btn[hidden]) .history-tools-pill {
+    padding: 0 4px;
+    gap: 4px;
+  }
+  #historyDrawer .history-header-bar:not(.is-searching):has(.history-props-btn[hidden]) .history-tools-pill .history-ico-btn {
+    width: 34px;
+    height: 34px;
+    min-width: 34px;
+    min-height: 34px;
+  }
+}
+
+/* ---------- 3. List Viewport Flowing Under Floating Header + Soft Bottom Fade ---------- */
+#historyDrawer .history-sheet-body {
+  position: relative;
+}
+
+#historyDrawer .history-sheet-body::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: calc(max(40px, var(--safe-bottom)) + 34px);
+  z-index: 3;
+  pointer-events: none;
+  background: linear-gradient(
+    to top,
+    var(--history-bg) 0%,
+    color-mix(in srgb, var(--history-bg) 82%, transparent) 30%,
+    color-mix(in srgb, var(--history-bg) 42%, transparent) 64%,
+    color-mix(in srgb, var(--history-bg) 0%, transparent) 100%
+  );
+}
+
+#historyDrawer #historyPanelScroll {
+  padding-top: calc(max(8px, var(--safe-top)) + 92px);
+}
+
+/* ---------- 4. Sort / Color Filter / Share Menus — Apple Liquid Glass Popovers ---------- */
+#historyDrawer .history-sort-backdrop {
+  background: rgba(0, 0, 0, 0.24);
+}
+
+#historyDrawer .history-sort-menu {
+  border-radius: 22px;
+  padding: 6px;
+  background-color: rgba(14, 15, 20, 0.78);
+  background-image: var(--hist-glass-sheen);
+  backdrop-filter: blur(16px) saturate(132%);
+  -webkit-backdrop-filter: blur(16px) saturate(132%);
+  box-shadow:
+    0 12px 32px rgba(0, 0, 0, 0.56),
+    0 2px 8px rgba(0, 0, 0, 0.34),
+    inset 0 0 0 0.75px rgba(236, 240, 250, 0.115);
+}
+
+#historyDrawer .history-sort-menu::after {
+  display: none !important;
+}
+
+#historyDrawer .history-sort-header {
+  padding: 5px 12px 7px;
+  color: rgba(255, 255, 255, 0.54);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+#historyDrawer .history-sort-header::after {
+  left: 10px;
+  right: 10px;
+  height: 1px;
+  background: rgba(255, 255, 255, 0.085);
+}
+
+#historyDrawer .history-sort-item {
+  height: 40px;
+  min-height: 40px;
+  padding: 0 13px;
+  border-radius: var(--radius-pill);
+  font-size: 14.5px;
+  font-weight: 460;
+  color: #eceef4;
+}
+
+#historyDrawer .history-sort-item:active {
+  background-color: rgba(255, 255, 255, 0.11);
+  color: #ffffff;
+}
+
+#historyDrawer .history-color-swatch {
+  border-radius: var(--radius-pill);
+  height: 26px;
+  min-height: 26px;
+  box-shadow:
+    inset 0 0 0 0.75px rgba(255, 255, 255, 0.18),
+    0 2px 6px rgba(0, 0, 0, 0.36);
+}
+
+#historyDrawer .history-color-swatch.is-selected {
+  box-shadow:
+    0 0 0 2px #ffffff,
+    0 3px 10px rgba(0, 0, 0, 0.52);
+}
+
+#historyDrawer .history-color-none-btn::before {
+  height: 1px;
+  background: rgba(255, 255, 255, 0.085);
+}
+
+/* ---------- 5. Refined iOS Chat & Folder Rows, Checkboxes, Badges & DnD ---------- */
+#historyDrawer .chat-list {
+  --history-row-h: 58px;
+  gap: 4px;
+}
+
+#historyDrawer .chat-item {
+  min-height: 58px;
+  border-radius: 18px;
+}
+
+#historyDrawer .chat-item.is-folder {
+  min-height: 52px;
+}
+
+#historyDrawer .chat-item-main {
+  padding: 9px 6px 9px 14px;
+  gap: 2.5px;
+}
+
+#historyDrawer .chat-item.is-folder .chat-item-main {
+  padding: 0 6px 0 4px;
+  gap: 11px;
+}
+
+#historyDrawer .chat-title {
+  font-size: 16.5px;
+  font-weight: 470;
+  line-height: 1.24;
+  letter-spacing: -0.016em;
+  color: rgba(244, 246, 250, 0.94);
+}
+
+#historyDrawer .chat-item.is-folder .chat-title {
+  font-weight: 530;
+  color: rgba(248, 249, 252, 0.97);
+}
+
+#historyDrawer .chat-item-meta {
+  font-size: 12.5px;
+  font-weight: 440;
+  color: rgba(164, 168, 180, 0.56);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Subtle active chat tint when unselected */
+#historyDrawer .chat-item.active:not(.selected):not(.has-color):not(.is-hidden) {
+  background-color: rgba(255, 255, 255, 0.028);
+}
+
+/* Ultra-fine iOS hairline separators */
+#historyDrawer .chat-item > .chat-item-sep {
+  left: 14px;
+  right: 14px;
+  top: -2.5px;
+  height: 1px;
+  background: linear-gradient(
+    90deg,
+    rgba(255, 255, 255, 0) 0%,
+    rgba(255, 255, 255, 0.068) 12%,
+    rgba(255, 255, 255, 0.068) 88%,
+    rgba(255, 255, 255, 0) 100%
+  );
+}
+
+/* Airy achromatic Liquid Glass selection highlight (matches model picker & chat bubbles) */
+#historyDrawer .chat-item::before {
+  background-color: rgba(255, 255, 255, 0.068);
+}
+
+#historyDrawer .chat-item.has-color:not(.is-folder)::before {
+  background-color: rgba(255, 255, 255, 0.14);
+}
+
+#historyDrawer .chat-item.is-folder::before,
+#historyDrawer .chat-item.is-folder.has-color::before {
+  background-color: rgba(255, 255, 255, 0.068);
+}
+
+#historyDrawer .chat-item.selected:not(.is-hidden) {
+  box-shadow: inset 0 0 0 0.75px rgba(255, 255, 255, 0.15);
+}
+
+#historyDrawer .chat-item.has-color:not(.is-folder):not(.is-dark-color).selected:not(.is-hidden) {
+  box-shadow: inset 0 0 0 1px rgba(18, 20, 26, 0.24);
+}
+
+#historyDrawer .chat-item.selected:not(.is-hidden):not(.is-drop-into)::after {
+  display: none;
+}
+
+#historyDrawer .chat-item.selected:not(.is-folder):not(.has-color) .chat-title,
+#historyDrawer .chat-item.is-folder.selected:not(.is-hidden) .chat-title {
+  font-weight: 510;
+  color: #ffffff;
+}
+
+#historyDrawer .chat-item.selected:not(.is-folder):not(.has-color) .chat-item-meta {
+  color: rgba(212, 216, 226, 0.68);
+}
+
+/* Pill-shaped ACTIVE badge & slot tags */
+#historyDrawer .chat-active-badge {
+  margin-left: 6px;
+  margin-right: 2px;
+  padding: 2.5px 8px;
+  border-radius: var(--radius-pill);
+  background-color: rgba(255, 255, 255, 0.09);
+  box-shadow: inset 0 0 0 0.75px rgba(255, 255, 255, 0.14);
+  color: rgba(242, 244, 250, 0.92);
+  font-size: 9.5px;
+  font-weight: 600;
+  letter-spacing: 0.05em;
+}
+
+#historyDrawer .chat-slot-tag {
+  border-radius: var(--radius-pill);
+  padding: 1.5px 6px;
+  background-color: rgba(255, 255, 255, 0.085);
+  box-shadow: inset 0 0 0 0.6px rgba(255, 255, 255, 0.12);
+  color: rgba(226, 230, 240, 0.80);
+}
+
+#historyDrawer .chat-item.has-color:not(.is-folder):not(.is-dark-color) .chat-active-badge,
+#historyDrawer .chat-item.has-color:not(.is-folder):not(.is-dark-color) .chat-slot-tag {
+  background-color: rgba(18, 20, 26, 0.14);
+  box-shadow: inset 0 0 0 0.75px rgba(18, 20, 26, 0.16);
+  color: #16181e;
+}
+
+#historyDrawer .chat-pin-indicator {
+  color: rgba(184, 188, 202, 0.66);
+}
+
+/* Native Apple hollow-ring -> pearl-filled circular checkboxes */
+#historyDrawer .chat-check-col {
+  width: 40px;
+}
+
+#historyDrawer .ios-checkbox {
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background-color: rgba(255, 255, 255, 0.03);
+  box-shadow: inset 0 0 0 1.5px rgba(255, 255, 255, 0.24);
+  transition:
+    background-color 160ms cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 160ms cubic-bezier(0.22, 1, 0.36, 1),
+    transform 160ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+#historyDrawer .ios-checkbox svg {
+  width: 11px;
+  height: 11px;
+  stroke: #0c0d12;
+  stroke-width: 2.75;
+}
+
+#historyDrawer .chat-item.selected .ios-checkbox,
+#historyDrawer .chat-item.is-folder.has-color.selected .ios-checkbox,
+#historyDrawer .chat-item.has-color.is-dark-color.selected .ios-checkbox,
+#historyDrawer .chat-item.is-hidden.selected .ios-checkbox {
+  background-color: #f2f4f8;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.38);
+  transform: scale(1.04);
+}
+
+#historyDrawer .chat-item.selected .ios-checkbox svg,
+#historyDrawer .chat-item.is-folder.has-color.selected .ios-checkbox svg,
+#historyDrawer .chat-item.has-color.is-dark-color.selected .ios-checkbox svg,
+#historyDrawer .chat-item.is-hidden.selected .ios-checkbox svg {
+  stroke: #0c0d12;
+}
+
+#historyDrawer .chat-item.is-folder.has-color .ios-checkbox,
+#historyDrawer .chat-item.has-color.is-dark-color .ios-checkbox,
+#historyDrawer .chat-item.is-hidden .ios-checkbox {
+  background-color: rgba(255, 255, 255, 0.04);
+  box-shadow: inset 0 0 0 1.5px rgba(255, 255, 255, 0.24);
+}
+
+#historyDrawer .chat-item.has-color:not(.is-folder):not(.is-dark-color) .ios-checkbox {
+  background-color: rgba(18, 20, 26, 0.07);
+  box-shadow: inset 0 0 0 1.5px rgba(18, 20, 26, 0.38);
+}
+
+#historyDrawer .chat-item.has-color:not(.is-folder):not(.is-dark-color).selected .ios-checkbox {
+  background-color: #16181e;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.26);
+}
+
+#historyDrawer .chat-item.has-color:not(.is-folder):not(.is-dark-color).selected .ios-checkbox svg {
+  stroke: #f2f4f8;
+}
+
+/* Drag & Drop Glass Ghost & Drop-Into Highlight */
+#historyDrawer .dnd-drag-ghost-card {
+  border-radius: 18px;
+}
+
+#historyDrawer .dnd-drag-ghost-shadow {
+  border-radius: 17px;
+}
+
+#historyDrawer .dnd-drag-ghost .chat-item:not(.is-hidden) {
+  box-shadow: inset 0 0 0 0.75px rgba(255, 255, 255, 0.22) !important;
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+}
+
+#historyDrawer .dnd-drag-ghost .chat-item:not(.has-color):not(.is-hidden),
+#historyDrawer .dnd-drag-ghost.is-folder-ghost .chat-item:not(.is-hidden) {
+  background-color: rgba(20, 21, 28, 0.90) !important;
+}
+
+#historyDrawer .dnd-ghost-badge {
+  background-color: #f2f4f8;
+  color: #0c0d12;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.56);
+}
+
+#historyDrawer .chat-item.is-drop-into::after {
+  background-color: rgba(255, 255, 255, 0.14);
+  box-shadow: inset 0 0 0 0.75px rgba(255, 255, 255, 0.26);
+}
+
+#historyDrawer .chat-item.is-hold-priming:not(.is-hidden) {
+  box-shadow: inset 0 0 0 0.75px rgba(255, 255, 255, 0.18);
+}
+
+/* ---------- 6. Bottom Floating Close & Selection Action Cluster — Apple Liquid Glass ---------- */
+#historyFabCluster .fab-main {
+  background-color: rgba(232, 236, 244, 0.88);
+  background-image: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.36) 0%,
+    rgba(255, 255, 255, 0.08) 45%,
+    rgba(0, 0, 0, 0.04) 100%
+  );
+  backdrop-filter: blur(14px) saturate(130%);
+  -webkit-backdrop-filter: blur(14px) saturate(130%);
+  color: #0e1015;
+  box-shadow:
+    0 8px 26px rgba(0, 0, 0, 0.62),
+    0 2px 6px rgba(0, 0, 0, 0.40),
+    inset 0 0 0 0.75px rgba(255, 255, 255, 0.55);
+}
+
+#historyFabCluster .fab-sat {
+  background-color: rgba(16, 17, 22, 0.78);
+  background-image: var(--hist-glass-sheen);
+  backdrop-filter: blur(14px) saturate(132%);
+  -webkit-backdrop-filter: blur(14px) saturate(132%);
+  color: #f2f4f8;
+  box-shadow:
+    0 8px 24px rgba(0, 0, 0, 0.62),
+    0 2px 6px rgba(0, 0, 0, 0.38),
+    inset 0 0 0 0.75px rgba(236, 240, 250, 0.14);
+}
+
+#historyFabCluster.is-expanded:not(.is-preview-mode) .fab-sat:not(.fab-sat-preview):active:not(:disabled) {
+  background-color: rgba(34, 36, 44, 0.84);
+  color: #ffffff;
+}
+
+#historyFabCluster.is-expanded:not(.is-preview-mode) .fab-sat:not(.fab-sat-preview):disabled {
+  background-color: rgba(16, 17, 22, 0.56);
+  color: #555964;
+  box-shadow:
+    0 6px 16px rgba(0, 0, 0, 0.48),
+    inset 0 0 0 0.75px rgba(236, 240, 250, 0.06);
+}
+
+#historyFabCluster #historyFabDeleteBtn {
+  background-color: rgba(176, 46, 54, 0.84) !important;
+  background-image: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.14) 0%,
+    rgba(255, 255, 255, 0.02) 45%,
+    rgba(0, 0, 0, 0.10) 100%
+  );
+  color: #fff2f3 !important;
+  box-shadow:
+    0 8px 24px rgba(0, 0, 0, 0.62),
+    0 2px 6px rgba(0, 0, 0, 0.38),
+    inset 0 0 0 0.75px rgba(255, 168, 174, 0.28) !important;
+}
+
+#historyFabCluster #historyFabDeleteBtn:active:not(:disabled) {
+  background-color: rgba(196, 56, 65, 0.90) !important;
+}
+
+@media (max-width: 395px) {
+  #historyDrawer .chat-title {
+    font-size: 16px;
+  }
+  #historyDrawer .chat-item-meta {
+    font-size: 12px;
+  }
+}
