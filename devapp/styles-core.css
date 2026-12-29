@@ -7392,37 +7392,35 @@ html.cs-override .fab-cluster.is-preview-mode:not([data-fab-dir="static"]) .fab-
      playback progress line (gray buffered chunks + bright white active playback)
    ========================================================================== */
 :root {
-  --dock-glass-bg: rgba(20, 21, 25, 0.68);
-  --dock-glass-composer-bg: rgba(22, 24, 29, 0.70);
-  --dock-glass-bg-press: rgba(255, 255, 255, 0.10);
-  --dock-glass-blur: blur(3.5px) saturate(108%);
-  --dock-glass-shadow: 0 3px 13px rgba(0, 0, 0, 0.34), inset 0 0.5px 0 rgba(255, 255, 255, 0.13), inset 0 -0.5px 0 rgba(0, 0, 0, 0.24);
-  /* Dual-layer specular rim: higher-contrast local 135deg bevel per capsule + quiet global 112deg light field */
+  --dock-glass-bg: rgba(18, 19, 24, 0.50);
+  --dock-glass-composer-bg: rgba(18, 19, 24, 0.50);
+  --dock-glass-bg-press: rgba(255, 255, 255, 0.12);
+  --dock-glass-blur: blur(5px) saturate(135%) brightness(1.06);
+  --dock-glass-shadow: 0 3px 12px rgba(0, 0, 0, 0.28), inset 0 0.5px 0 rgba(255, 255, 255, 0.11);
+  /* Dual-layer specular rim: crisp local 135deg bevel on every capsule (matching Persona+Voice) + subtle global 112deg field */
   --dock-rim-span-w: calc(100vw - 32px);
   --dock-glass-rim-local: linear-gradient(
     135deg,
-    rgba(255, 255, 255, 0.26) 0%,
-    rgba(255, 255, 255, 0.068) 22%,
-    rgba(255, 255, 255, 0.010) 50%,
-    rgba(255, 255, 255, 0.058) 78%,
-    rgba(255, 255, 255, 0.19) 100%
+    rgba(255, 255, 255, 0.24) 0%,
+    rgba(255, 255, 255, 0.075) 24%,
+    rgba(255, 255, 255, 0.022) 50%,
+    rgba(255, 255, 255, 0.068) 76%,
+    rgba(255, 255, 255, 0.175) 100%
   );
   --dock-glass-rim: linear-gradient(
     112deg,
-    rgba(255, 255, 255, 0.085) 0%,
-    rgba(255, 255, 255, 0.042) 22%,
-    rgba(255, 255, 255, 0.020) 50%,
-    rgba(255, 255, 255, 0.038) 78%,
-    rgba(255, 255, 255, 0.070) 100%
+    rgba(255, 255, 255, 0.065) 0%,
+    rgba(255, 255, 255, 0.045) 25%,
+    rgba(255, 255, 255, 0.038) 50%,
+    rgba(255, 255, 255, 0.045) 75%,
+    rgba(255, 255, 255, 0.060) 100%
   );
   --dock-glass-rim-w: 1px;
   --dock-glass-sheen: linear-gradient(
-    155deg,
-    rgba(255, 255, 255, 0.105) 0%,
-    rgba(255, 255, 255, 0.030) 22%,
-    rgba(255, 255, 255, 0) 42%,
-    rgba(0, 0, 0, 0.10) 70%,
-    rgba(0, 0, 0, 0.24) 100%
+    180deg,
+    rgba(255, 255, 255, 0.038) 0%,
+    rgba(255, 255, 255, 0.006) 46%,
+    rgba(0, 0, 0, 0.048) 100%
   );
   --dock-icon-inactive: #5a5e66;
   --dock-icon-active: #ffffff;
@@ -7458,50 +7456,47 @@ body.mic-transcribing:not(.hands-free-active) #bottomDock {
   padding-top: 4px;
 }
 
-/* High-contrast smoked obsidian glass in collapsed (bannerless) mode:
-   - Deep charcoal base + bold 148deg high-contrast sheen: lit upper-left lifts visibly while shadowed lower half deepens toward black */
+/* Balanced GPU-safe dark-charcoal smoked glass in collapsed (bannerless) mode:
+   - Deep charcoal tint (rgba 34,36,42 @ 0.64 -> ~#16171B over pure OLED black) lifts cleanly off #000000 while keeping 36% glass translucency
+   - Local 135deg bevel + global 112deg macro light + subtle vertical dome sheen gives tangible 3D lens volume without visual noise */
 html.t2-collapsed #bottomDock {
-  --dock-glass-bg: rgba(32, 34, 40, 0.66);
+  --dock-glass-bg: rgba(34, 36, 42, 0.64);
   --dock-glass-blur: blur(7px) saturate(118%);
   --dock-glass-sheen: linear-gradient(
-    148deg,
-    rgba(255, 255, 255, 0.135) 0%,
-    rgba(255, 255, 255, 0.048) 18%,
-    rgba(255, 255, 255, 0) 38%,
-    rgba(0, 0, 0, 0.15) 62%,
-    rgba(0, 0, 0, 0.38) 100%
+    180deg,
+    rgba(255, 255, 255, 0.044) 0%,
+    rgba(255, 255, 255, 0.008) 46%,
+    rgba(0, 0, 0, 0.052) 100%
   );
   --dock-glass-rim-local: linear-gradient(
     135deg,
-    rgba(255, 255, 255, 0.24) 0%,
-    rgba(255, 255, 255, 0.055) 22%,
-    rgba(255, 255, 255, 0.008) 50%,
-    rgba(255, 255, 255, 0.050) 78%,
-    rgba(255, 255, 255, 0.175) 100%
+    rgba(255, 255, 255, 0.16) 0%,
+    rgba(255, 255, 255, 0.045) 25%,
+    rgba(255, 255, 255, 0.012) 50%,
+    rgba(255, 255, 255, 0.042) 75%,
+    rgba(255, 255, 255, 0.115) 100%
   );
   --dock-glass-rim: linear-gradient(
     112deg,
-    rgba(255, 255, 255, 0.12) 0%,
-    rgba(255, 255, 255, 0.052) 22%,
-    rgba(255, 255, 255, 0.024) 50%,
-    rgba(255, 255, 255, 0.048) 78%,
-    rgba(255, 255, 255, 0.095) 100%
+    rgba(255, 255, 255, 0.11) 0%,
+    rgba(255, 255, 255, 0.055) 22%,
+    rgba(255, 255, 255, 0.035) 50%,
+    rgba(255, 255, 255, 0.052) 78%,
+    rgba(255, 255, 255, 0.09) 100%
   );
   --dock-glass-rim-w: 1px;
-  --dock-glass-shadow: 0 3px 14px rgba(0, 0, 0, 0.38), inset 0 0.5px 0 rgba(255, 255, 255, 0.13), inset 0 -0.5px 0 rgba(0, 0, 0, 0.26);
+  --dock-glass-shadow: 0 3px 14px rgba(0, 0, 0, 0.34), inset 0 0.5px 0 rgba(255, 255, 255, 0.075);
 }
 
 /* Keyboard-lifted dock: drop live backdrop-filter while typing to save GPU bandwidth */
 body.kb-chat-open #bottomDock {
-  --dock-glass-bg: rgba(28, 30, 35, 0.90);
+  --dock-glass-bg: rgba(30, 32, 37, 0.88);
   --dock-glass-blur: none;
   --dock-glass-sheen: linear-gradient(
-    148deg,
-    rgba(255, 255, 255, 0.105) 0%,
-    rgba(255, 255, 255, 0.036) 18%,
-    rgba(255, 255, 255, 0) 38%,
-    rgba(0, 0, 0, 0.12) 64%,
-    rgba(0, 0, 0, 0.30) 100%
+    180deg,
+    rgba(255, 255, 255, 0.036) 0%,
+    rgba(255, 255, 255, 0.006) 46%,
+    rgba(0, 0, 0, 0.042) 100%
   );
   --dock-glass-rim-local: linear-gradient(
     135deg,
@@ -7531,17 +7526,18 @@ html.cs-override:not(.t2-collapsed) .bottom-dock::before {
   right: 0;
   top: auto;
   bottom: 100%;
-  height: calc(56px + var(--t2-pill-extra) * 0.32);
+  height: calc(56px + 20dvh);
   z-index: 0;
   opacity: 1;
   background: linear-gradient(
     to top,
-    rgba(0, 0, 0, 0.40) 0%,
-    rgba(0, 0, 0, 0.26) 16%,
-    rgba(0, 0, 0, 0.15) 36%,
-    rgba(0, 0, 0, 0.075) 58%,
-    rgba(0, 0, 0, 0.028) 78%,
-    rgba(0, 0, 0, 0.008) 92%,
+    rgba(0, 0, 0, 0.38) 0%,
+    rgba(0, 0, 0, 0.25) 14%,
+    rgba(0, 0, 0, 0.155) 30%,
+    rgba(0, 0, 0, 0.088) 48%,
+    rgba(0, 0, 0, 0.044) 66%,
+    rgba(0, 0, 0, 0.016) 82%,
+    rgba(0, 0, 0, 0.004) 93%,
     rgba(0, 0, 0, 0) 100%
   );
   transition:
@@ -7762,14 +7758,13 @@ body.is-mic-swiping .dock-banner {
   background: linear-gradient(
     to bottom,
     rgba(var(--dock-banner-tone-rgb), 0) 0%,
-    rgba(var(--dock-banner-tone-rgb), 0.08) 12%,
-    rgba(var(--dock-banner-tone-rgb), 0.22) 24%,
-    rgba(var(--dock-banner-tone-rgb), 0.39) 36%,
-    rgba(var(--dock-banner-tone-rgb), 0.56) 48%,
-    rgba(var(--dock-banner-tone-rgb), 0.72) 60%,
-    rgba(var(--dock-banner-tone-bot-rgb), 0.85) 74%,
-    rgba(var(--dock-banner-tone-bot-rgb), 0.92) 88%,
-    rgba(var(--dock-banner-tone-bot-rgb), 0.95) 100%
+    rgba(var(--dock-banner-tone-rgb), 0.04) 16%,
+    rgba(var(--dock-banner-tone-rgb), 0.12) 32%,
+    rgba(var(--dock-banner-tone-rgb), 0.24) 48%,
+    rgba(var(--dock-banner-tone-rgb), 0.40) 64%,
+    rgba(var(--dock-banner-tone-bot-rgb), 0.58) 80%,
+    rgba(var(--dock-banner-tone-bot-rgb), 0.74) 92%,
+    rgba(var(--dock-banner-tone-bot-rgb), 0.82) 100%
   );
 }
 
@@ -8233,10 +8228,9 @@ html.t2-collapsed #bottomDock .dock-controls-stack {
   backdrop-filter: var(--dock-glass-blur);
   -webkit-backdrop-filter: var(--dock-glass-blur);
   box-shadow:
-    0 14px 36px rgba(0, 0, 0, 0.56),
-    0 3px 12px rgba(0, 0, 0, 0.34),
-    inset 0 1px 0 rgba(255, 255, 255, 0.17),
-    inset 0 -1px 0 rgba(0, 0, 0, 0.36);
+    0 12px 32px rgba(0, 0, 0, 0.48),
+    0 3px 10px rgba(0, 0, 0, 0.28),
+    inset 0 0.5px 0 rgba(255, 255, 255, 0.10);
   pointer-events: auto;
 }
 
@@ -8245,7 +8239,7 @@ html.t2-collapsed body.hands-free-active #bottomDock .dock-controls-stack {
   -webkit-backdrop-filter: none !important;
 }
 
-/* High-contrast 1px diagonal specular rim wrapping the entire unified 39px-radius plaque */
+/* Continuous 1px diagonal specular rim wrapping the entire unified 39px-radius plaque */
 html.t2-collapsed #bottomDock .dock-controls-stack::before {
   content: "";
   position: absolute;
@@ -8256,11 +8250,11 @@ html.t2-collapsed #bottomDock .dock-controls-stack::before {
   z-index: 4;
   background: linear-gradient(
     145deg,
-    rgba(255, 255, 255, 0.34) 0%,
-    rgba(255, 255, 255, 0.095) 20%,
-    rgba(255, 255, 255, 0.014) 50%,
-    rgba(255, 255, 255, 0.085) 80%,
-    rgba(255, 255, 255, 0.24) 100%
+    rgba(255, 255, 255, 0.22) 0%,
+    rgba(255, 255, 255, 0.085) 28%,
+    rgba(255, 255, 255, 0.036) 54%,
+    rgba(255, 255, 255, 0.08) 78%,
+    rgba(255, 255, 255, 0.16) 100%
   );
   -webkit-mask:
     linear-gradient(#fff 0 0) content-box,
