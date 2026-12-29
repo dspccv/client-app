@@ -3264,7 +3264,7 @@
     return lo;
   }
 
-  function bannerHuePastelRatio(hueDeg) {
+  function bannerHueSplitAndMonoRatio(hueDeg) {
     const norm = (deg) => {
       let x = (deg + 180) % 360;
       if (x < 0) x += 360;
@@ -3272,18 +3272,26 @@
     };
     const angDist = (a, b) => Math.abs(norm(a - b));
     const h = norm(hueDeg);
-    // Calibrated to user reading gold standards:
-    //   Elf teal/slate (#1b2326, ~27% C_max), Cyberpunk indigo (#1d1934, ~38% C_max), Rebecca yellow (#24241f, ~16% C_max)
-    let rel = 0.32;
-    // Indigo / sapphire / blue-violet (-78 deg): velvety chromatic depth without muddy asphalt
-    rel += 0.08 * Math.exp(-0.5 * Math.pow(angDist(h, -78) / 34, 2));
-    // Yellow / lemon / chartreuse (+106 deg): strong suppression -> warm dusty graphite (#242420)
-    rel -= 0.16 * Math.exp(-0.5 * Math.pow(angDist(h, 106) / 32, 2));
-    // Teal / chlorine cyan (-162 deg): earthy matte slate (~26% C_max), zero neon/chlorine cast
-    rel -= 0.055 * Math.exp(-0.5 * Math.pow(angDist(h, -162) / 24, 2));
-    // Orange / warm brown (+54 deg): gentle dusty terracotta trim
-    rel -= 0.065 * Math.exp(-0.5 * Math.pow(angDist(h, 54) / 22, 2));
-    return Math.max(0.155, Math.min(0.41, rel));
+
+    // Split-complementary / multi-hue scenes (low chromatic coherence R <= 0.48):
+    // earthy matte reading tint so background doesn't overpower warm skin/shadows
+    let splitRel = 0.35;
+    splitRel += 0.08 * Math.exp(-0.5 * Math.pow(angDist(h, -78) / 34, 2));
+    splitRel -= 0.19 * Math.exp(-0.5 * Math.pow(angDist(h, 106) / 32, 2));
+    splitRel -= 0.065 * Math.exp(-0.5 * Math.pow(angDist(h, -162) / 24, 2));
+    splitRel -= 0.08 * Math.exp(-0.5 * Math.pow(angDist(h, 54) / 22, 2));
+    splitRel = Math.max(0.155, Math.min(0.44, splitRel));
+
+    // Coherent monochromatic color-bath scenes (R -> 1.0):
+    // compensates for von Kries simultaneous contrast (prevents glowing cyan/blue scenes from turning B&W),
+    // while keeping toxic yellow/lime pinned to dusty graphite
+    let monoBoost = 0.14;
+    monoBoost += 0.22 * Math.exp(-0.5 * Math.pow(angDist(h, -142) / 38, 2));
+    monoBoost -= 0.14 * Math.exp(-0.5 * Math.pow(angDist(h, 108) / 32, 2));
+    monoBoost -= 0.09 * Math.exp(-0.5 * Math.pow(angDist(h, 54) / 24, 2));
+    monoBoost = Math.max(0, monoBoost);
+
+    return [splitRel, Math.min(0.66, splitRel + monoBoost)];
   }
 
   function rgbTupleToHexStr(rgb) {
@@ -3348,6 +3356,8 @@
           const pxH = new Float32Array(cw * ch);
           let lSum = 0;
           let sceneCSum = 0;
+          let sceneASum = 0;
+          let sceneBSum = 0;
 
           for (let y = 0; y < ch; y++) {
             const topW = y < 12 ? 1.35 : 1.0;
@@ -3366,6 +3376,8 @@
               pxH[p] = H;
               lSum += L;
               sceneCSum += C;
+              sceneASum += a;
+              sceneBSum += b;
               if (C >= 0.014) {
                 const edgeW = (x < 7 || x >= cw - 7) ? 1.25 : 1.0;
                 const lW = (L >= 0.08 && L <= 0.92) ? 1.0 : 0.55;
@@ -3419,27 +3431,38 @@
           }
 
           const hueDeg = (hue * 180) / Math.PI;
-          // Pure achromatic lightness lift (L ~ 0.258..0.280) with chroma gamut anchored at fixed L_ref=0.238
-          // so lifting brightness adds matte airiness without widening chroma or popping colors
+          const totalPx = cw * ch;
+          const vecC = Math.hypot(sceneASum / totalPx, sceneBSum / totalPx);
+          const coherence = vecC / Math.max(1e-6, meanSceneC);
+          const rawCohT = Math.max(0, Math.min(1, (coherence - 0.48) / 0.42));
+          const smoothCohT = rawCohT * rawCohT * (3 - 2 * rawCohT);
+          const vecStrength = Math.max(0, Math.min(1, (vecC - 0.014) / 0.028));
+          const monoT = smoothCohT * vecStrength;
+
+          const [splitRel, monoRel] = bannerHueSplitAndMonoRatio(hueDeg);
+          const relCap = splitRel + (monoRel - splitRel) * monoT;
+          const absCap = 0.049 + 0.008 * monoT;
+
           const botL = 0.252 + 0.030 * avgL;
-          const cMaxRef = maxSrgbChromaAt(0.238, hue);
-          const relCap = bannerHuePastelRatio(hueDeg);
-          const cCap = Math.min(0.048, relCap * cMaxRef);
+          const cMaxRef = maxSrgbChromaAt(0.242, hue);
+          const cMaxBot = maxSrgbChromaAt(botL, hue);
+          const cCap = Math.min(absCap, relCap * cMaxRef);
           let botC = 0;
           if (effC > 1e-5) {
             const softC = cCap * (1 - Math.exp(-effC / Math.max(0.010, cCap * 0.48)));
             const neutralGate = Math.min(1, Math.max(0, (effC - 0.005) / 0.012));
-            botC = Math.min(softC, effC * 0.95) * neutralGate;
+            botC = Math.min(softC, effC * (0.98 + 0.18 * monoT), cMaxBot * 0.95) * neutralGate;
           }
           const botRgb = oklabTripleToSrgb(botL, Math.cos(hue) * botC, Math.sin(hue) * botC);
 
           const toneL = Math.min(0.315, botL + 0.018);
-          const toneC = Math.min(0.050, botC * 1.04);
+          const toneMax = maxSrgbChromaAt(toneL, hue);
+          const toneC = Math.min(0.060, toneMax * 0.95, botC * 1.04);
           const toneRgb = oklabTripleToSrgb(toneL, Math.cos(hue) * toneC, Math.sin(hue) * toneC);
 
           const scrubL = 0.375 + 0.035 * avgL;
           const scrubMax = maxSrgbChromaAt(scrubL, hue);
-          const scrubC = Math.min(0.056, scrubMax * Math.min(0.48, relCap + 0.06), effC * 0.85);
+          const scrubC = Math.min(0.064, scrubMax * Math.min(0.68, relCap + 0.06), effC * (0.95 + 0.12 * monoT));
           const scrubRgb = oklabTripleToSrgb(scrubL, Math.cos(hue) * scrubC, Math.sin(hue) * scrubC);
 
           const result = {
