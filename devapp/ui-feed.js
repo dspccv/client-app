@@ -2925,6 +2925,11 @@
 
   function syncMainFeedBottomSnap(opts = null) {
     if (!chatFeed) return false;
+    if (!document.documentElement.classList.contains('t2-collapsed')) {
+      lastSnapBaseMax = -1;
+      lastSnapClientH = -1;
+      return setMainFeedTopSnapPad(0);
+    }
     const force = Boolean(opts && opts.force);
     const keepAtBottom = Boolean(opts && opts.keepAtBottom);
 
