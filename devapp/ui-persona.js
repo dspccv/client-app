@@ -3272,16 +3272,24 @@
     };
     const angDist = (a, b) => Math.abs(norm(a - b));
     const h = norm(hueDeg);
-    let rel = 0.30;
-    // Indigo / violet tolerates dark chroma smoothly
-    rel += 0.07 * Math.exp(-0.5 * Math.pow(angDist(h, -72) / 28, 2));
-    // Strong pastel damping for yellow / lemon / lime / chartreuse -> dusty warm-tinted dark gray (#252520)
-    rel -= 0.145 * Math.exp(-0.5 * Math.pow(angDist(h, 110) / 36, 2));
-    // Moderate damping for teal / cyan to avoid chlorine-green cast (#1a2121 / #1a2225)
-    rel -= 0.055 * Math.exp(-0.5 * Math.pow(angDist(h, -168) / 28, 2));
-    // Gentle damping for orange / brown to keep earthy neutral warmth
-    rel -= 0.045 * Math.exp(-0.5 * Math.pow(angDist(h, 52) / 24, 2));
-    return Math.max(0.14, Math.min(0.38, rel));
+    // Rich immersive dark-mode chroma ratio (~52% of local sRGB C_max) for cool, sapphire, emerald & violet hues
+    let rel = 0.52;
+    // Sharp suppression strictly for yellow / lemon / orange-yellow danger zone (70..120 deg) -> warm graphite
+    rel -= 0.365 * Math.exp(-0.5 * Math.pow(angDist(h, 102) / 25, 2));
+    // Secondary guard on acid-lime / chartreuse tail (~134 deg)
+    rel -= 0.16 * Math.exp(-0.5 * Math.pow(angDist(h, 134) / 18, 2));
+    // Slight trim on pure chlorine teal (-165 deg) to keep emerald-teal deep without neon cast
+    rel -= 0.05 * Math.exp(-0.5 * Math.pow(angDist(h, -165) / 20, 2));
+    // Mild trim on muddy orange-brown (~58 deg)
+    rel -= 0.14 * Math.exp(-0.5 * Math.pow(angDist(h, 58) / 17, 2));
+    return Math.max(0.145, Math.min(0.54, rel));
+  }
+
+  function bannerHueYellowWeight(hueDeg) {
+    let x = (hueDeg - 102 + 180) % 360;
+    if (x < 0) x += 360;
+    const dist = Math.abs(x - 180);
+    return Math.exp(-0.5 * Math.pow(dist / 28, 2));
   }
 
   function rgbTupleToHexStr(rgb) {
@@ -3417,25 +3425,29 @@
           }
 
           const hueDeg = (hue * 180) / Math.PI;
-          // Adaptive pastel-dark reading lightness: dark art ~0.24, bright art rises softly to ~0.27-0.28 (WCAG ~10:1+)
-          const botL = 0.228 + 0.052 * avgL;
+          const yellowW = bannerHueYellowWeight(hueDeg);
+          // Deep immersive reading surface (L ~ 0.195..0.222) for cool/dark/jewel tones;
+          // bright yellow/lemon gently lifts to warm dusty graphite (L ~ 0.248..0.267) instead of muddy olive
+          const botL = 0.192 + 0.032 * avgL + 0.050 * yellowW * avgL;
           const cMax = maxSrgbChromaAt(botL, hue);
           const relCap = bannerHuePastelRatio(hueDeg);
-          const cCap = Math.min(0.039, relCap * cMax);
+          const cCap = Math.min(0.052, relCap * cMax);
           let botC = 0;
           if (effC > 1e-5) {
-            const softC = cCap * (1 - Math.exp(-effC / Math.max(0.014, cCap * 1.15)));
-            botC = Math.min(softC, effC * 0.72);
+            const softC = cCap * (1 - Math.exp(-effC / Math.max(0.010, cCap * 0.50)));
+            const neutralGate = Math.min(1, Math.max(0, (effC - 0.005) / 0.012));
+            botC = Math.min(softC, effC * 1.05) * neutralGate;
           }
           const botRgb = oklabTripleToSrgb(botL, Math.cos(hue) * botC, Math.sin(hue) * botC);
 
-          const toneL = Math.min(0.31, botL + 0.020);
-          const toneC = Math.min(0.042, botC * 1.08);
+          const toneL = Math.min(0.295, botL + 0.022);
+          const toneMax = maxSrgbChromaAt(toneL, hue);
+          const toneC = Math.min(0.056, toneMax * Math.min(0.58, relCap + 0.04), botC * 1.12);
           const toneRgb = oklabTripleToSrgb(toneL, Math.cos(hue) * toneC, Math.sin(hue) * toneC);
 
-          const scrubL = 0.375 + 0.035 * avgL;
+          const scrubL = 0.365 + 0.035 * avgL;
           const scrubMax = maxSrgbChromaAt(scrubL, hue);
-          const scrubC = Math.min(0.048, scrubMax * (relCap + 0.08), effC * 0.85);
+          const scrubC = Math.min(0.062, scrubMax * Math.min(0.62, relCap + 0.08), effC * 0.95);
           const scrubRgb = oklabTripleToSrgb(scrubL, Math.cos(hue) * scrubC, Math.sin(hue) * scrubC);
 
           const result = {
