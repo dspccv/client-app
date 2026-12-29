@@ -9466,16 +9466,16 @@ html.cs-override .media-mgr-card::before {
    ========================================================================== */
 #historyDrawer {
   --history-bg: #000000;
-  --hist-glass-bg: rgba(14, 15, 20, 0.68);
-  --hist-glass-bg-press: rgba(255, 255, 255, 0.12);
+  --hist-glass-bg: rgba(23, 24, 30, 0.70);
+  --hist-glass-bg-press: rgba(255, 255, 255, 0.13);
   --hist-glass-blur: blur(14px) saturate(132%);
   --hist-glass-sheen: linear-gradient(
     180deg,
-    rgba(255, 255, 255, 0.056) 0%,
-    rgba(255, 255, 255, 0.012) 38%,
-    rgba(0, 0, 0, 0.082) 100%
+    rgba(255, 255, 255, 0.072) 0%,
+    rgba(255, 255, 255, 0.022) 40%,
+    rgba(0, 0, 0, 0.052) 100%
   );
-  --hist-glass-rim: rgba(236, 240, 250, 0.115);
+  --hist-glass-rim: rgba(236, 240, 250, 0.128);
   --hist-glass-shadow:
     0 4px 16px rgba(0, 0, 0, 0.44),
     0 1px 4px rgba(0, 0, 0, 0.28),
@@ -9504,7 +9504,7 @@ html.cs-override #historyDrawer {
   top: 0;
   left: 0;
   right: 0;
-  height: calc(100% + 26px);
+  height: calc(100% + 14px);
   z-index: -2;
   pointer-events: none;
 }
@@ -9518,27 +9518,27 @@ html.cs-override #historyDrawer {
 }
 
 #historyDrawer .history-header-blur span:nth-child(1) {
-  height: 92%;
+  height: 100%;
   backdrop-filter: blur(0.9px);
   -webkit-backdrop-filter: blur(0.9px);
-  -webkit-mask-image: linear-gradient(to bottom, #000000 0%, #000000 66%, transparent 100%);
-  mask-image: linear-gradient(to bottom, #000000 0%, #000000 66%, transparent 100%);
+  -webkit-mask-image: linear-gradient(to top, transparent 0px, #000000 18px, #000000 100%);
+  mask-image: linear-gradient(to top, transparent 0px, #000000 18px, #000000 100%);
 }
 
 #historyDrawer .history-header-blur span:nth-child(2) {
-  height: 82%;
+  height: calc(100% - 5px);
   backdrop-filter: blur(1.5px);
   -webkit-backdrop-filter: blur(1.5px);
-  -webkit-mask-image: linear-gradient(to bottom, #000000 0%, #000000 58%, transparent 100%);
-  mask-image: linear-gradient(to bottom, #000000 0%, #000000 58%, transparent 100%);
+  -webkit-mask-image: linear-gradient(to top, transparent 0px, #000000 18px, #000000 100%);
+  mask-image: linear-gradient(to top, transparent 0px, #000000 18px, #000000 100%);
 }
 
 #historyDrawer .history-header-blur span:nth-child(3) {
-  height: 70%;
+  height: calc(100% - 10px);
   backdrop-filter: blur(2.2px) saturate(108%);
   -webkit-backdrop-filter: blur(2.2px) saturate(108%);
-  -webkit-mask-image: linear-gradient(to bottom, #000000 0%, #000000 52%, transparent 100%);
-  mask-image: linear-gradient(to bottom, #000000 0%, #000000 52%, transparent 100%);
+  -webkit-mask-image: linear-gradient(to top, transparent 0px, #000000 18px, #000000 100%);
+  mask-image: linear-gradient(to top, transparent 0px, #000000 18px, #000000 100%);
 }
 
 #historyDrawer .history-panel-header::after {
@@ -9547,20 +9547,20 @@ html.cs-override #historyDrawer {
   top: 0;
   left: 0;
   right: 0;
-  height: calc(100% + 26px);
+  height: calc(100% + 14px);
   z-index: -1;
   pointer-events: none;
   background: linear-gradient(
-    to bottom,
-    color-mix(in srgb, var(--history-bg) 86%, transparent) 0%,
-    color-mix(in srgb, var(--history-bg) 84%, transparent) 44%,
-    color-mix(in srgb, var(--history-bg) 76%, transparent) 58%,
-    color-mix(in srgb, var(--history-bg) 62%, transparent) 67%,
-    color-mix(in srgb, var(--history-bg) 44%, transparent) 75%,
-    color-mix(in srgb, var(--history-bg) 25%, transparent) 83%,
-    color-mix(in srgb, var(--history-bg) 11%, transparent) 90%,
-    color-mix(in srgb, var(--history-bg) 3%, transparent) 96%,
-    color-mix(in srgb, var(--history-bg) 0%, transparent) 100%
+    to top,
+    color-mix(in srgb, var(--history-bg) 0%, transparent) 0px,
+    color-mix(in srgb, var(--history-bg) 4%, transparent) 4px,
+    color-mix(in srgb, var(--history-bg) 14%, transparent) 9px,
+    color-mix(in srgb, var(--history-bg) 30%, transparent) 14px,
+    color-mix(in srgb, var(--history-bg) 50%, transparent) 19px,
+    color-mix(in srgb, var(--history-bg) 68%, transparent) 26px,
+    color-mix(in srgb, var(--history-bg) 80%, transparent) 38px,
+    color-mix(in srgb, var(--history-bg) 85%, transparent) 54px,
+    color-mix(in srgb, var(--history-bg) 86%, transparent) 100%
   );
 }
 
@@ -9788,8 +9788,8 @@ html.cs-override #historyDrawer {
 }
 
 #historyDrawer .history-header-bar:not(.is-searching):has(.history-props-btn[hidden]) .history-tools-pill {
-  padding: 0 3px;
-  gap: 4px;
+  padding: 0 5px;
+  gap: 8px;
 }
 
 #historyDrawer .history-header-bar:not(.is-searching):has(.history-props-btn[hidden]) .history-ico-btn.history-glass-circle {
@@ -9843,8 +9843,8 @@ html.cs-override #historyDrawer {
     min-height: 34px;
   }
   #historyDrawer .history-header-bar:not(.is-searching):has(.history-props-btn[hidden]) .history-tools-pill {
-    padding: 0 3px;
-    gap: 4px;
+    padding: 0 4px;
+    gap: 7px;
   }
   #historyDrawer .history-header-bar:not(.is-searching):has(.history-props-btn[hidden]) .history-tools-pill .history-ico-btn {
     width: 36px;
@@ -9878,7 +9878,7 @@ html.cs-override #historyDrawer {
 }
 
 #historyDrawer #historyPanelScroll {
-  padding-top: calc(max(8px, var(--safe-top)) + 94px);
+  padding-top: calc(max(8px, var(--safe-top)) + 100px);
 }
 
 /* ---------- 4. Sort / Color Filter / Share Menus — Apple Liquid Glass Popovers ---------- */
