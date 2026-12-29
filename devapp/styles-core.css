@@ -7455,6 +7455,10 @@ html.t2-collapsed .chat-feed {
 html:not(.t2-collapsed) #bottomDock {
   min-height: var(--dock-banner-h);
   padding-top: 12px;
+  --dock-glass-rim-color: rgba(236, 240, 250, 0.155);
+  --dock-glass-shadow:
+    0 2px 8px rgba(0, 0, 0, 0.24),
+    inset 0 0 0 var(--dock-glass-rim-w) var(--dock-glass-rim-color);
 }
 
 html.t2-collapsed #bottomDock,
@@ -7503,20 +7507,20 @@ body.kb-chat-open #bottomDock {
     inset 0 0 0 var(--dock-glass-rim-w) var(--dock-glass-rim-color);
 }
 
-/* Disable all bottom-dock chat darkening gradients (keep header scrim & open-banner .bottom-dock::after text fade) */
-.bottom-dock::before,
-html.cs-override .bottom-dock::before,
-html.t2-collapsed .bottom-dock::before,
-html.cs-override.t2-collapsed .bottom-dock::before,
+/* Disable bottom-dock backing in open-banner & keyboard/recorder/hands-free states */
+html:not(.t2-collapsed) .bottom-dock::before,
+html.cs-override:not(.t2-collapsed) .bottom-dock::before,
 html body.kb-chat-open .bottom-dock::before,
-html.cs-override body.kb-chat-open .bottom-dock::before {
+html.cs-override body.kb-chat-open .bottom-dock::before,
+html body.mic-recording:not(.hands-free-active) .bottom-dock::before,
+html body.mic-transcribing:not(.hands-free-active) .bottom-dock::before,
+html body.hands-free-active .bottom-dock::before {
   display: none !important;
   opacity: 0 !important;
   background: none !important;
 }
 
-/* Full original silky 44px 13-stop chat text fade into chat background above the open banner edge;
-   disabled in collapsed mode so chat glides cleanly under smoked glass */
+/* Full original silky 44px 13-stop chat text fade into chat background above the open banner edge */
 html:not(.t2-collapsed) .bottom-dock::after {
   left: 0;
   right: 0;
@@ -7531,8 +7535,78 @@ html:not(.t2-collapsed) .bottom-dock::after {
     opacity 0.18s ease;
 }
 
-html.t2-collapsed .bottom-dock::after,
-body.kb-chat-open .bottom-dock::after {
+/* Bannerless mode (collapsed): subtle soft blur (::before) + darkening gradient (::after)
+   rising just above #composerCapsule through the 10px gap under #tier2Row so scrolling text never flickers */
+html.t2-collapsed body:not(.kb-chat-open):not(.mic-recording):not(.mic-transcribing):not(.hands-free-active) .bottom-dock::before {
+  content: "";
+  display: block;
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 24px;
+  bottom: 0;
+  height: auto;
+  z-index: 0;
+  pointer-events: none;
+  opacity: 1;
+  background: transparent;
+  backdrop-filter: blur(3.5px);
+  -webkit-backdrop-filter: blur(3.5px);
+  -webkit-mask-image: linear-gradient(
+    to bottom,
+    transparent 0%,
+    rgba(0, 0, 0, 0.48) 22%,
+    #000000 44%,
+    #000000 100%
+  );
+  mask-image: linear-gradient(
+    to bottom,
+    transparent 0%,
+    rgba(0, 0, 0, 0.48) 22%,
+    #000000 44%,
+    #000000 100%
+  );
+}
+
+html.t2-collapsed body:not(.kb-chat-open):not(.mic-recording):not(.mic-transcribing):not(.hands-free-active) .bottom-dock::after {
+  content: "";
+  display: block;
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 20px;
+  bottom: 0;
+  height: auto;
+  z-index: 1;
+  pointer-events: none;
+  opacity: 1;
+  background: linear-gradient(
+    to bottom,
+    rgba(0, 0, 0, 0) 0%,
+    rgba(0, 0, 0, 0.14) 13%,
+    rgba(0, 0, 0, 0.44) 26%,
+    rgba(0, 0, 0, 0.68) 42%,
+    rgba(0, 0, 0, 0.84) 64%,
+    rgba(0, 0, 0, 0.93) 100%
+  );
+}
+
+html.cs-override.t2-collapsed body:not(.kb-chat-open):not(.mic-recording):not(.mic-transcribing):not(.hands-free-active) .bottom-dock::after {
+  background: linear-gradient(
+    to bottom,
+    rgba(var(--cs-chat-bg-rgb), 0) 0%,
+    rgba(var(--cs-chat-bg-rgb), 0.14) 13%,
+    rgba(var(--cs-chat-bg-rgb), 0.44) 26%,
+    rgba(var(--cs-chat-bg-rgb), 0.68) 42%,
+    rgba(var(--cs-chat-bg-rgb), 0.84) 64%,
+    rgba(var(--cs-chat-bg-rgb), 0.93) 100%
+  );
+}
+
+body.kb-chat-open .bottom-dock::after,
+html.t2-collapsed body.mic-recording:not(.hands-free-active) .bottom-dock::after,
+html.t2-collapsed body.mic-transcribing:not(.hands-free-active) .bottom-dock::after,
+html.t2-collapsed body.hands-free-active .bottom-dock::after {
   opacity: 0;
   height: 0;
   pointer-events: none;
@@ -8689,12 +8763,84 @@ html.has-dock-banner-bg:not(.t2-collapsed) .scroll-bottom-btn {
   color: #f2f4f8;
 }
 
+/* Monochrome translucent frosted user & note bubbles in bannerless / no-banner mode (mirrors open-banner style in pure B&W) */
+html.t2-collapsed #chatFeed .msg-user-card,
+html:not(.has-dock-banner-bg) #chatFeed .msg-user-card {
+  background-color: rgba(255, 255, 255, 0.035);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.14);
+}
+
+html.t2-collapsed #chatFeed .msg-note-card,
+html:not(.has-dock-banner-bg) #chatFeed .msg-note-card {
+  background-color: rgba(255, 255, 255, 0.035);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.11);
+}
+
+html.t2-collapsed #chatFeed .msg-note-card::before,
+html:not(.has-dock-banner-bg) #chatFeed .msg-note-card::before {
+  background-color: rgba(255, 255, 255, 0.24);
+}
+
+html.t2-collapsed #chatFeed .msg-user-card .msg-collapsible::after,
+html.t2-collapsed #chatFeed .msg-user-card .clamped::after,
+html.t2-collapsed #chatFeed .msg-note-card .msg-collapsible::after,
+html.t2-collapsed #chatFeed .msg-note-card .clamped::after,
+html:not(.has-dock-banner-bg) #chatFeed .msg-user-card .msg-collapsible::after,
+html:not(.has-dock-banner-bg) #chatFeed .msg-user-card .clamped::after,
+html:not(.has-dock-banner-bg) #chatFeed .msg-note-card .msg-collapsible::after,
+html:not(.has-dock-banner-bg) #chatFeed .msg-note-card .clamped::after {
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, color-mix(in srgb, var(--cs-chat-bg, #000000) 96.5%, #ffffff) 0%, transparent) 0%,
+    color-mix(in srgb, color-mix(in srgb, var(--cs-chat-bg, #000000) 96.5%, #ffffff) 12%, transparent) 30%,
+    color-mix(in srgb, color-mix(in srgb, var(--cs-chat-bg, #000000) 96.5%, #ffffff) 42%, transparent) 60%,
+    color-mix(in srgb, color-mix(in srgb, var(--cs-chat-bg, #000000) 96.5%, #ffffff) 78%, transparent) 86%,
+    color-mix(in srgb, var(--cs-chat-bg, #000000) 96.5%, #ffffff) 100%
+  );
+}
+
+/* Adaptive dark-translucent monochrome bubbles when user sets a light chat canvas */
+html.cs-chat-light.t2-collapsed #chatFeed .msg-user-card,
+html.cs-chat-light:not(.has-dock-banner-bg) #chatFeed .msg-user-card {
+  background-color: rgba(0, 0, 0, 0.035);
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.14);
+}
+
+html.cs-chat-light.t2-collapsed #chatFeed .msg-note-card,
+html.cs-chat-light:not(.has-dock-banner-bg) #chatFeed .msg-note-card {
+  background-color: rgba(0, 0, 0, 0.035);
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.11);
+}
+
+html.cs-chat-light.t2-collapsed #chatFeed .msg-note-card::before,
+html.cs-chat-light:not(.has-dock-banner-bg) #chatFeed .msg-note-card::before {
+  background-color: rgba(0, 0, 0, 0.24);
+}
+
+html.cs-chat-light.t2-collapsed #chatFeed .msg-user-card .msg-collapsible::after,
+html.cs-chat-light.t2-collapsed #chatFeed .msg-user-card .clamped::after,
+html.cs-chat-light.t2-collapsed #chatFeed .msg-note-card .msg-collapsible::after,
+html.cs-chat-light.t2-collapsed #chatFeed .msg-note-card .clamped::after,
+html.cs-chat-light:not(.has-dock-banner-bg) #chatFeed .msg-user-card .msg-collapsible::after,
+html.cs-chat-light:not(.has-dock-banner-bg) #chatFeed .msg-user-card .clamped::after,
+html.cs-chat-light:not(.has-dock-banner-bg) #chatFeed .msg-note-card .msg-collapsible::after,
+html.cs-chat-light:not(.has-dock-banner-bg) #chatFeed .msg-note-card .clamped::after {
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, color-mix(in srgb, var(--cs-chat-bg, #ffffff) 96.5%, #000000) 0%, transparent) 0%,
+    color-mix(in srgb, color-mix(in srgb, var(--cs-chat-bg, #ffffff) 96.5%, #000000) 12%, transparent) 30%,
+    color-mix(in srgb, color-mix(in srgb, var(--cs-chat-bg, #ffffff) 96.5%, #000000) 42%, transparent) 60%,
+    color-mix(in srgb, color-mix(in srgb, var(--cs-chat-bg, #ffffff) 96.5%, #000000) 78%, transparent) 86%,
+    color-mix(in srgb, var(--cs-chat-bg, #ffffff) 96.5%, #000000) 100%
+  );
+}
+
 
 /* ==========================================================================
    APPLE LIQUID GLASS POPOVERS — MESSAGE INFO (•••) & HEADER MODEL/REASONING
-   Unified 1:1 with cool obsidian glass shell, 0.75px uniform perimeter rim,
-   pinned non-scrolling header, opaque crisp icons, and tonally matched cool
-   blue-slate search, refresh, selection, and provider accordion plaques.
+   Unified obsidian glass shell, 0.75px uniform perimeter rim, pinned header,
+   pure achromatic darken/lighten inner surfaces (inherits substrate tone),
+   and full pill-rounded contours on selected LLM & Reasoning slots.
    ========================================================================== */
 
 /* Shared Liquid Glass shell for both popovers */
@@ -8740,18 +8886,18 @@ html.t2-collapsed .header-burger-menu {
 }
 
 .popover-menu.info-popover .info-pop-time {
-  color: rgba(206, 210, 224, 0.72);
+  color: rgba(255, 255, 255, 0.62);
   padding-bottom: 7px;
   margin-bottom: 3px;
 }
 
 .popover-menu.info-popover .info-pop-time::after {
   height: 1px;
-  background: rgba(218, 226, 248, 0.09);
+  background: rgba(255, 255, 255, 0.085);
 }
 
 .popover-menu.info-popover .info-pop-model {
-  color: rgba(214, 218, 230, 0.80);
+  color: rgba(255, 255, 255, 0.74);
 }
 
 .popover-menu.info-popover .info-pop-model strong {
@@ -8759,23 +8905,23 @@ html.t2-collapsed .header-burger-menu {
 }
 
 .popover-menu.info-popover .info-pop-sub {
-  color: rgba(182, 188, 204, 0.62);
+  color: rgba(255, 255, 255, 0.50);
 }
 
 .popover-menu.info-popover .info-download-btn {
   margin-top: 8px !important;
   height: 36px !important;
   padding: 0 13px !important;
-  border-radius: 17px !important;
-  background-color: rgba(30, 33, 45, 0.64) !important;
+  border-radius: var(--radius-pill) !important;
+  background-color: rgba(255, 255, 255, 0.08) !important;
   color: #f2f4f8 !important;
   font-size: 13.5px !important;
   font-weight: 500 !important;
-  box-shadow: inset 0 0 0 0.75px rgba(218, 226, 248, 0.10);
+  box-shadow: inset 0 0 0 0.75px rgba(255, 255, 255, 0.10);
 }
 
 .popover-menu.info-popover .info-download-btn:active {
-  background-color: rgba(44, 49, 66, 0.78) !important;
+  background-color: rgba(255, 255, 255, 0.16) !important;
   color: #ffffff !important;
 }
 
@@ -8806,7 +8952,7 @@ html.t2-collapsed .header-burger-menu {
   right: 6px;
   bottom: 0;
   height: 1px;
-  background: rgba(218, 226, 248, 0.085);
+  background: rgba(255, 255, 255, 0.085);
   pointer-events: none;
 }
 
@@ -8836,7 +8982,7 @@ html.t2-collapsed .header-burger-menu {
   font-weight: 500;
   letter-spacing: -0.005em;
   line-height: 1.25;
-  color: rgba(206, 212, 228, 0.70);
+  color: rgba(255, 255, 255, 0.58);
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -8850,7 +8996,7 @@ html.t2-collapsed .header-burger-menu {
   white-space: nowrap;
 }
 
-/* Circular Liquid Glass refresh button (tonally matched cool slate + opaque SVG stroke) */
+/* Circular neutral glass refresh button (pure achromatic lightener + opaque SVG stroke) */
 .popover-menu.gemini-model-menu .mdd-refresh-btn {
   width: 28px;
   height: 28px;
@@ -8859,9 +9005,9 @@ html.t2-collapsed .header-burger-menu {
   flex: 0 0 28px;
   padding: 0;
   border-radius: 50%;
-  background-color: rgba(26, 29, 40, 0.62);
-  box-shadow: inset 0 0 0 0.75px rgba(218, 226, 248, 0.095);
-  color: #cdd4e6;
+  background-color: rgba(255, 255, 255, 0.065);
+  box-shadow: inset 0 0 0 0.75px rgba(255, 255, 255, 0.09);
+  color: #d6d9df;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -8880,7 +9026,7 @@ html.t2-collapsed .header-burger-menu {
 }
 
 .popover-menu.gemini-model-menu .mdd-refresh-btn:active:not(:disabled) {
-  background-color: rgba(42, 47, 64, 0.76);
+  background-color: rgba(255, 255, 255, 0.15);
   color: #ffffff;
   transform: scale(0.92);
 }
@@ -8898,7 +9044,7 @@ html.t2-collapsed .header-burger-menu {
   animation: personaApiSpin 0.85s linear infinite;
 }
 
-/* Native cool blue-slate search capsule matching dropdown box hue */
+/* Recessed neutral darkening search capsule (strictly inherits dropdown substrate hue) */
 .popover-menu.gemini-model-menu .mdd-search-wrap {
   position: relative;
   top: auto;
@@ -8914,7 +9060,7 @@ html.t2-collapsed .header-burger-menu {
   transform: translateY(-50%);
   width: 14px;
   height: 14px;
-  color: #8b92a6;
+  color: #8f939a;
   pointer-events: none;
   display: inline-flex;
   align-items: center;
@@ -8935,33 +9081,33 @@ html.t2-collapsed .header-burger-menu {
 .popover-menu.gemini-model-menu .mdd-search-input {
   width: 100%;
   height: 36px;
-  border-radius: 9999px;
+  border-radius: var(--radius-pill);
   padding: 0 12px 0 32px;
-  background-color: rgba(24, 26, 36, 0.62);
+  background-color: rgba(0, 0, 0, 0.24);
   color: #f2f4f8;
   font-size: 16px !important;
-  box-shadow: inset 0 0 0 0.75px rgba(218, 226, 248, 0.095);
+  box-shadow: inset 0 0 0 0.75px rgba(255, 255, 255, 0.085);
   transition: background-color 0.14s ease, box-shadow 0.14s ease;
 }
 
 .popover-menu.gemini-model-menu .mdd-search-input:focus {
-  background-color: rgba(34, 38, 52, 0.72);
-  box-shadow: inset 0 0 0 0.75px rgba(218, 226, 248, 0.17);
+  background-color: rgba(0, 0, 0, 0.34);
+  box-shadow: inset 0 0 0 0.75px rgba(255, 255, 255, 0.16);
 }
 
 .popover-menu.gemini-model-menu .mdd-search-input::placeholder {
-  color: rgba(186, 194, 216, 0.48);
+  color: rgba(255, 255, 255, 0.42);
 }
 
-/* Model & Thinking option rows matched to cool dropdown slate tone */
+/* Model & Thinking option rows: pure achromatic lightener + pill-rounded selected contour */
 .popover-menu.gemini-model-menu .model-opt {
   position: relative;
   z-index: 1;
   height: 42px;
   min-height: 42px;
-  padding: 0 12px;
-  border-radius: 16px;
-  color: #e6eaf2;
+  padding: 0 14px;
+  border-radius: var(--radius-pill) !important;
+  color: #e8eaef;
   font-size: 15px;
   font-weight: 450;
   letter-spacing: -0.01em;
@@ -8969,61 +9115,61 @@ html.t2-collapsed .header-burger-menu {
 }
 
 .popover-menu.gemini-model-menu .model-opt:active {
-  background-color: rgba(34, 38, 52, 0.64);
+  background-color: rgba(255, 255, 255, 0.08);
   color: #ffffff;
   transform: scale(0.985);
 }
 
 .popover-menu.gemini-model-menu .model-opt.selected {
-  background-color: rgba(38, 42, 57, 0.72);
-  box-shadow: inset 0 0 0 0.75px rgba(218, 226, 248, 0.11);
+  background-color: rgba(255, 255, 255, 0.105);
+  box-shadow: inset 0 0 0 0.75px rgba(255, 255, 255, 0.14);
   color: #ffffff;
   font-weight: 500;
 }
 
-/* Nested Thinking / Reasoning group: cool slate recess */
+/* Nested Thinking / Reasoning group: neutral darkening recess */
 .popover-menu.gemini-model-menu .mdd-thinking-group {
-  background-color: rgba(20, 22, 31, 0.54);
-  border-radius: 16px;
+  background-color: rgba(0, 0, 0, 0.18);
+  border-radius: 18px;
   margin: 4px 0;
-  box-shadow: inset 0 0 0 0.75px rgba(218, 226, 248, 0.08);
+  box-shadow: inset 0 0 0 0.75px rgba(255, 255, 255, 0.07);
 }
 
 .popover-menu.gemini-model-menu .mdd-thinking-btn {
   height: 42px;
   min-height: 42px;
-  padding: 0 12px;
-  border-radius: 16px;
+  padding: 0 14px;
+  border-radius: var(--radius-pill) !important;
   color: #f2f4f8;
   font-size: 15px;
   font-weight: 450;
 }
 
 .popover-menu.gemini-model-menu .mdd-thinking-btn:active {
-  background-color: rgba(34, 38, 52, 0.60);
+  background-color: rgba(255, 255, 255, 0.07);
 }
 
 .popover-menu.gemini-model-menu .mdd-thinking-current {
-  color: rgba(196, 204, 224, 0.64);
+  color: rgba(255, 255, 255, 0.54);
 }
 
 .popover-menu.gemini-model-menu .mdd-think-opt {
   height: 38px;
   min-height: 38px;
-  padding: 0 12px 0 34px;
-  border-radius: 13px;
-  color: rgba(228, 232, 240, 0.86);
+  padding: 0 14px 0 34px;
+  border-radius: var(--radius-pill) !important;
+  color: rgba(255, 255, 255, 0.84);
   font-size: 14.5px;
 }
 
 .popover-menu.gemini-model-menu .mdd-think-opt:active {
-  background-color: rgba(34, 38, 52, 0.64);
+  background-color: rgba(255, 255, 255, 0.08);
   color: #ffffff;
 }
 
 .popover-menu.gemini-model-menu .mdd-think-opt.selected {
-  background-color: rgba(38, 42, 57, 0.72);
-  box-shadow: inset 0 0 0 0.75px rgba(218, 226, 248, 0.11);
+  background-color: rgba(255, 255, 255, 0.105);
+  box-shadow: inset 0 0 0 0.75px rgba(255, 255, 255, 0.14);
   color: #ffffff;
   font-weight: 500;
 }
@@ -9032,36 +9178,36 @@ html.t2-collapsed .header-burger-menu {
 .popover-menu.gemini-model-menu .mdd-sep {
   height: 1px;
   margin: 4px 10px;
-  background-color: rgba(218, 226, 248, 0.085);
+  background-color: rgba(255, 255, 255, 0.08);
   flex-shrink: 0;
   pointer-events: none;
 }
 
-/* Flex row matched to cool dropdown slate tone */
+/* Flex row: pure achromatic lightener + pill-rounded active contour */
 .popover-menu.gemini-model-menu .mdd-flex-item {
   height: 42px;
   min-height: 42px;
-  padding: 0 12px;
-  border-radius: 16px;
+  padding: 0 14px;
+  border-radius: var(--radius-pill) !important;
   margin-top: 0;
-  color: #e6eaf2;
+  color: #e8eaef;
   font-size: 15px;
   font-weight: 450;
   background-color: transparent;
 }
 
 .popover-menu.gemini-model-menu .mdd-flex-item:active {
-  background-color: rgba(34, 38, 52, 0.64);
+  background-color: rgba(255, 255, 255, 0.08);
   color: #ffffff;
 }
 
 .popover-menu.gemini-model-menu .mdd-flex-item.is-on {
-  background-color: rgba(38, 42, 57, 0.72);
-  box-shadow: inset 0 0 0 0.75px rgba(218, 226, 248, 0.11);
+  background-color: rgba(255, 255, 255, 0.105);
+  box-shadow: inset 0 0 0 0.75px rgba(255, 255, 255, 0.14);
   color: #ffffff;
   font-weight: 500;
 }
 
 .popover-menu.gemini-model-menu .mdd-flex-item.is-disabled {
-  color: rgba(196, 204, 224, 0.34);
+  color: rgba(255, 255, 255, 0.30);
 }
