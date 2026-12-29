@@ -125,7 +125,10 @@
     const attachTray = document.getElementById('attachTray');
     const attachH = attachTray ? Math.round(attachTray.offsetHeight || 0) : 0;
     const capH = Math.round(composerCapsule.offsetHeight || 60);
-    const extra = Math.max(0, (capH - 60) + attachH);
+    const rawExtra = Math.max(0, (capH - 60) + attachH);
+    const extra = document.documentElement.classList.contains('t2-collapsed')
+      ? rawExtra
+      : Math.max(0, rawExtra - 142);
     if (extra === lastFeedComposerExtraPx) return;
     lastFeedComposerExtraPx = extra;
     if (animate) pulseFeedDockTransition(340);
@@ -362,6 +365,7 @@
     kbOverlayActive = false;
     lastKbHeightPx = 0;
     userScrolledFeedDuringKb = false;
+    document.body.classList.remove('kb-chat-open');
     kbPanelLift = 0;
     bottomDock.style.bottom = '0px';
     bottomDock.style.paddingBottom = '';
@@ -487,6 +491,7 @@
     }
 
     if (inChatInput) {
+      document.body.classList.add('kb-chat-open');
       cancelEditScrollAnim(true);
       kbPanelLift = 0;
       if (audioPanel) audioPanel.style.paddingBottom = '';
@@ -506,6 +511,7 @@
       return;
     }
 
+    document.body.classList.remove('kb-chat-open');
     bottomDock.style.bottom = '0px';
     bottomDock.style.paddingBottom = '';
 

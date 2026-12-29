@@ -7387,11 +7387,32 @@ html.cs-override .fab-cluster.is-preview-mode:not([data-fab-dir="static"]) .fab-
 
 
 /* ==========================================================================
-   MAIN PAGE DOCK BANNER & TRANSLUCENT BLACK TIER-2 BAR OVERLAY
+   MAIN PAGE DOCK BANNER & iOS LIQUID GLASS FLOATING CONTROLS
    - Full-bleed banner from screen bottom up to #recDeck height (--dock-banner-h)
-   - Downward OKLab dominant-tone fade matching Google reference screenshots
-   - Translucent black pill backdrop under #tier2Row floating above composer
+   - Downward OKLab dominant-tone fade matching reference screenshots
+   - Top of banner: compact 38px Liquid Glass pills (Persona+Voice grouped left,
+     Scrub+Play center, separate AutoPlay & Hands-Free circles right)
+   - Bottom of banner: smoked Liquid Glass composer capsule
    ========================================================================== */
+:root {
+  --dock-glass-bg: rgba(12, 14, 18, 0.54);
+  --dock-glass-bg-active: rgba(255, 255, 255, 0.16);
+  --dock-glass-bg-press: rgba(255, 255, 255, 0.12);
+  --dock-glass-blur: blur(22px) saturate(155%);
+  --dock-glass-shadow:
+    inset 0 0.5px 0 rgba(255, 255, 255, 0.15),
+    inset 0 -0.5px 0 rgba(255, 255, 255, 0.06),
+    0 4px 16px rgba(0, 0, 0, 0.28);
+  --dock-glass-rim: linear-gradient(
+    145deg,
+    rgba(255, 255, 255, 0.36) 0%,
+    rgba(255, 255, 255, 0.12) 22%,
+    rgba(255, 255, 255, 0.03) 50%,
+    rgba(255, 255, 255, 0.10) 78%,
+    rgba(255, 255, 255, 0.28) 100%
+  );
+}
+
 .chat-feed {
   margin-bottom: calc(var(--dock-banner-h) + var(--feed-composer-extra));
   padding-bottom: calc(max(32px, 56px - var(--feed-composer-extra)) + var(--feed-top-snap-pad, 0px));
@@ -7402,12 +7423,27 @@ html.t2-collapsed .chat-feed {
   padding-bottom: calc(max(32px, 154px - var(--feed-composer-extra)) + var(--feed-top-snap-pad, 0px));
 }
 
+/* Expanded dock spans full banner height with Tier-2 pinned to top and Composer at bottom */
+html:not(.t2-collapsed) #bottomDock {
+  min-height: var(--dock-banner-h);
+  padding-top: 12px;
+}
+
+html.t2-collapsed #bottomDock,
+body.kb-chat-open #bottomDock,
+body.mic-recording:not(.hands-free-active) #bottomDock,
+body.mic-transcribing:not(.hands-free-active) #bottomDock {
+  min-height: 0;
+  padding-top: 4px;
+}
+
 html:not(.t2-collapsed) .bottom-dock::before {
   opacity: 0;
   transition: opacity 0.22s ease, top 0.30s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-html.t2-collapsed .bottom-dock::before {
+html.t2-collapsed .bottom-dock::before,
+body.kb-chat-open .bottom-dock::before {
   opacity: 1;
 }
 
@@ -7420,7 +7456,8 @@ html:not(.t2-collapsed) .bottom-dock::after {
     opacity 0.18s ease;
 }
 
-html.t2-collapsed .bottom-dock::after {
+html.t2-collapsed .bottom-dock::after,
+body.kb-chat-open .bottom-dock::after {
   top: -32px;
   bottom: auto;
   height: 44px;
@@ -7435,7 +7472,7 @@ html.t2-collapsed .bottom-dock::after {
   left: 0;
   right: 0;
   bottom: 0;
-  height: var(--dock-banner-h);
+  height: max(var(--dock-banner-h), 100%);
   z-index: 0;
   overflow: hidden;
   background-color: rgb(var(--dock-banner-tone-bot-rgb));
@@ -7453,6 +7490,7 @@ html.t2-collapsed .bottom-dock::after {
 }
 
 html.t2-collapsed .dock-banner {
+  height: var(--dock-banner-h);
   transform: translate3d(0, 100%, 0);
   opacity: 0;
   pointer-events: none;
@@ -7461,6 +7499,7 @@ html.t2-collapsed .dock-banner {
     opacity 0.18s ease;
 }
 
+body.kb-chat-open .dock-banner,
 body.mic-recording:not(.hands-free-active) .dock-banner,
 body.mic-transcribing:not(.hands-free-active) .dock-banner,
 body.hands-free-active .dock-banner {
@@ -7520,175 +7559,302 @@ html:not(.t2-collapsed) .scroll-bottom-btn {
   bottom: calc(var(--dock-banner-h) + 12px);
 }
 
-html.t2-collapsed .scroll-bottom-btn {
+html.t2-collapsed .scroll-bottom-btn,
+body.kb-chat-open .scroll-bottom-btn {
   bottom: calc(100% + 10px);
 }
 
-/* Compact Tier-2 bar suspended above #composerCapsule with translucent black backdrop */
-html:not(.t2-collapsed) .tier2-row:not(.is-collapsed) {
-  --t2-gap: 6px;
-  height: 56px;
-  padding: 6px;
-  border-radius: 9999px;
+/* Top-of-banner Tier-2 row: compact 38px floating Liquid Glass clusters */
+html:not(.t2-collapsed) #bottomDock .tier2-row:not(.is-collapsed) {
+  --t2-gap: 8px;
+  height: 38px;
+  min-height: 38px;
+  margin: 0 14px auto;
+  padding: 0;
+  border-radius: 0;
+  justify-content: space-between;
+  background-color: transparent;
 }
 
-html:not(.t2-collapsed) .tier2-row:not(.is-collapsed) .t2-pill-shell {
-  left: 0;
-  top: 0;
-  width: 100%;
-  height: 56px;
+body.kb-chat-open #bottomDock .tier2-row:not(.is-collapsed) {
+  margin-bottom: 10px;
+}
+
+/* Hide legacy full-width pill shell in both expanded & collapsed banner modes */
+#bottomDock .t2-pill-shell,
+#bottomDock .t2-pill-clip,
+#bottomDock .t2-pill-bg,
+#bottomDock .t2-pill-rim-svg {
+  display: none !important;
+}
+
+/* Shared iOS Liquid Glass pill surface: Left grouped Persona+Voice, Center Scrub+Play, Right separate AutoPlay & Hands-Free */
+html:not(.t2-collapsed) #bottomDock .tier2-row:not(.is-collapsed) .t2-agent-pair {
+  position: relative;
+  isolation: isolate;
+  pointer-events: auto;
+  height: 38px;
+  padding: 0 3px;
+  gap: 2px;
   border-radius: 9999px;
-  background-color: rgba(0, 0, 0, 0.46);
-  backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
-  box-shadow:
-    inset 0 0.5px 0 rgba(255, 255, 255, 0.14),
-    0 4px 16px rgba(0, 0, 0, 0.24);
+  background-color: var(--dock-glass-bg);
+  backdrop-filter: var(--dock-glass-blur);
+  -webkit-backdrop-filter: var(--dock-glass-blur);
+  box-shadow: var(--dock-glass-shadow);
+  overflow: hidden;
+}
+
+html:not(.t2-collapsed) #bottomDock .tier2-row:not(.is-collapsed) .t2-agent-pair::before,
+html:not(.t2-collapsed) #bottomDock .tier2-row:not(.is-collapsed) .t2-scrub-bar::before,
+html:not(.t2-collapsed) #bottomDock .tier2-row:not(.is-collapsed) .tier2-btn.t2-mode-pill::before {
+  content: "";
+  display: block;
   opacity: 1;
-  transition: opacity 0.2s ease, background-color 0.2s ease;
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  padding: 1px;
+  pointer-events: none;
+  z-index: 3;
+  background: var(--dock-glass-rim);
+  -webkit-mask:
+    linear-gradient(#fff 0 0) content-box,
+    linear-gradient(#fff 0 0);
+  -webkit-mask-composite: xor;
+  mask:
+    linear-gradient(#fff 0 0) content-box,
+    linear-gradient(#fff 0 0);
+  mask-composite: exclude;
 }
 
-html:not(.t2-collapsed) .tier2-row:not(.is-collapsed) .t2-pill-shell::before,
-html:not(.t2-collapsed) .tier2-row:not(.is-collapsed) .t2-pill-shell::after,
-html:not(.t2-collapsed) .tier2-row:not(.is-collapsed) .t2-pill-clip,
-html:not(.t2-collapsed) .tier2-row:not(.is-collapsed) .t2-pill-bg,
-html:not(.t2-collapsed) .tier2-row:not(.is-collapsed) .t2-pill-rim-svg {
-  display: none !important;
-}
-
-html.t2-collapsed .t2-pill-shell,
-.tier2-row.is-collapsed .t2-pill-shell {
-  left: 0;
-  top: 0;
-  width: 100%;
-  height: 56px;
-  border-radius: 9999px;
-  background-color: rgba(0, 0, 0, 0);
-  backdrop-filter: none;
-  -webkit-backdrop-filter: none;
-  opacity: 0;
-  transition: opacity 0.18s ease;
-}
-
-html.t2-collapsed .t2-pill-clip,
-.tier2-row.is-collapsed .t2-pill-clip,
-html.t2-collapsed .t2-pill-bg,
-.tier2-row.is-collapsed .t2-pill-bg,
-html.t2-collapsed .t2-pill-rim-svg,
-.tier2-row.is-collapsed .t2-pill-rim-svg {
-  display: none !important;
-}
-
-/* Uniform 44px controls over translucent black bar when banner is expanded */
-html:not(.t2-collapsed) .tier2-row:not(.is-collapsed) .t2-persona,
-html:not(.t2-collapsed) .tier2-row:not(.is-collapsed) .t2-audio,
-html:not(.t2-collapsed) .tier2-row:not(.is-collapsed) .t2-mode-pill,
-html:not(.t2-collapsed) .tier2-row:not(.is-collapsed) .t2-handsfree {
-  width: var(--menu-item-h);
-  min-width: var(--menu-item-h);
-  height: var(--menu-item-h);
-  min-height: var(--menu-item-h);
+/* Persona & Voice buttons tight inside the 38px grouped pill (icons keep original 23px size) */
+html:not(.t2-collapsed) #bottomDock .tier2-row:not(.is-collapsed) .t2-persona,
+html:not(.t2-collapsed) #bottomDock .tier2-row:not(.is-collapsed) .t2-audio {
+  width: 34px;
+  min-width: 34px;
+  height: 34px;
+  min-height: 34px;
   border-radius: 50%;
   background-color: transparent;
   color: #f2f4f8;
   box-shadow: none;
 }
 
-html:not(.t2-collapsed) .tier2-row:not(.is-collapsed) .t2-persona::before,
-html:not(.t2-collapsed) .tier2-row:not(.is-collapsed) .t2-persona::after,
-html:not(.t2-collapsed) .tier2-row:not(.is-collapsed) .t2-audio::before,
-html:not(.t2-collapsed) .tier2-row:not(.is-collapsed) .t2-audio::after,
-html:not(.t2-collapsed) .tier2-row:not(.is-collapsed) .t2-mode-pill::before,
-html:not(.t2-collapsed) .tier2-row:not(.is-collapsed) .t2-mode-pill::after {
-  display: none !important;
+html:not(.t2-collapsed) #bottomDock .tier2-row:not(.is-collapsed) .t2-audio {
+  width: 36px;
+  min-width: 36px;
 }
 
-html:not(.t2-collapsed) .tier2-row:not(.is-collapsed) .t2-persona:active,
-html:not(.t2-collapsed) .tier2-row:not(.is-collapsed) .t2-audio:active,
-html:not(.t2-collapsed) .tier2-row:not(.is-collapsed) .t2-mode-pill:active,
-html:not(.t2-collapsed) .tier2-row:not(.is-collapsed) .t2-handsfree:active {
-  background-color: rgba(255, 255, 255, 0.14);
+html:not(.t2-collapsed) #bottomDock .tier2-row:not(.is-collapsed) .t2-persona::before,
+html:not(.t2-collapsed) #bottomDock .tier2-row:not(.is-collapsed) .t2-persona::after,
+html:not(.t2-collapsed) #bottomDock .tier2-row:not(.is-collapsed) .t2-audio::before,
+html:not(.t2-collapsed) #bottomDock .tier2-row:not(.is-collapsed) .t2-audio::after {
+  display: none;
+}
+
+html:not(.t2-collapsed) #bottomDock .tier2-row:not(.is-collapsed) .t2-persona:active,
+html:not(.t2-collapsed) #bottomDock .tier2-row:not(.is-collapsed) .t2-audio:active {
+  background-color: var(--dock-glass-bg-press);
   color: #ffffff;
 }
 
-html:not(.t2-collapsed) .tier2-row:not(.is-collapsed) .t2-persona.is-active,
-html:not(.t2-collapsed) .tier2-row:not(.is-collapsed) .t2-audio.is-active,
-html:not(.t2-collapsed) .tier2-row:not(.is-collapsed) .t2-mode-pill.is-active,
-html:not(.t2-collapsed) .tier2-row:not(.is-collapsed) .t2-handsfree.is-active {
-  background-color: rgba(255, 255, 255, 0.2);
+html:not(.t2-collapsed) #bottomDock .tier2-row:not(.is-collapsed) .t2-persona.is-active,
+html:not(.t2-collapsed) #bottomDock .tier2-row:not(.is-collapsed) .t2-audio.is-active {
+  background-color: var(--dock-glass-bg-active);
   color: #ffffff;
   box-shadow: none;
 }
 
-html:not(.t2-collapsed) .tier2-row:not(.is-collapsed) .t2-autotts:not(.is-active) {
-  color: rgba(242, 244, 248, 0.52) !important;
-  background-color: transparent !important;
+html:not(.t2-collapsed) #bottomDock .tier2-row:not(.is-collapsed) .t2-persona.has-avatar {
+  background-color: transparent;
+  box-shadow: none;
 }
 
-html:not(.t2-collapsed) .tier2-row:not(.is-collapsed) .t2-autotts:not(.is-active) svg {
-  stroke-width: 1.93 !important;
-  filter: none !important;
+html:not(.t2-collapsed) #bottomDock .tier2-row:not(.is-collapsed) .t2-persona.has-avatar .t2-persona-avatar-img {
+  inset: 1px;
+  width: calc(100% - 2px);
+  height: calc(100% - 2px);
 }
 
-html:not(.t2-collapsed) .tier2-row:not(.is-collapsed) .t2-autotts.is-active {
-  background-color: rgba(255, 255, 255, 0.2) !important;
-  color: #ffffff !important;
+/* Center compact 38px Liquid Glass Scrub Bar + Play pill */
+html:not(.t2-collapsed) #bottomDock .tier2-row:not(.is-collapsed) .t2-scrub-bar {
+  --scrub-pill-h: 38px;
+  position: relative;
+  isolation: isolate;
+  flex: 1 1 auto;
+  min-width: 68px;
+  max-width: 156px;
+  margin: 0 auto;
+  height: 38px;
+  min-height: 38px;
+  border-radius: 9999px;
+  background-color: var(--dock-glass-bg);
+  backdrop-filter: var(--dock-glass-blur);
+  -webkit-backdrop-filter: var(--dock-glass-blur);
+  box-shadow: var(--dock-glass-shadow);
+  overflow: hidden;
 }
 
-html:not(.t2-collapsed) .tier2-row:not(.is-collapsed) .t2-persona svg,
-html:not(.t2-collapsed) .tier2-row:not(.is-collapsed) .t2-audio-icon-stage,
-html:not(.t2-collapsed) .tier2-row:not(.is-collapsed) .t2-audio svg,
-html:not(.t2-collapsed) .tier2-row:not(.is-collapsed) .t2-audio-speaker,
-html:not(.t2-collapsed) .tier2-row:not(.is-collapsed) .t2-handsfree svg {
-  width: 23px;
-  height: 23px;
-  stroke-width: 1.85;
-  filter: none !important;
+html:not(.t2-collapsed) #bottomDock .tier2-row:not(.is-collapsed) .t2-scrub-track {
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 100%;
+  transform: none;
+  border-radius: 9999px;
+  clip-path: inset(0 round 9999px);
 }
 
-html:not(.t2-collapsed) .tier2-row:not(.is-collapsed) .t2-autotts svg {
-  width: 22.1px;
-  height: 22.1px;
-  stroke-width: 1.93;
-  filter: none !important;
+html:not(.t2-collapsed) #bottomDock .tier2-row:not(.is-collapsed) .t2-scrub-buffered {
+  background-color: rgba(255, 255, 255, 0.11);
 }
 
-html:not(.t2-collapsed) .tier2-row:not(.is-collapsed) .t2-audio-eq {
-  gap: 2.78px;
-  filter: none !important;
+html:not(.t2-collapsed) #bottomDock .tier2-row:not(.is-collapsed) .t2-scrub-fill {
+  background-color: rgba(255, 255, 255, 0.20);
 }
 
-html:not(.t2-collapsed) .tier2-row:not(.is-collapsed) .t2-audio-bar {
-  width: 2.25px;
-  height: 18.4px;
-}
-
-html:not(.t2-collapsed) .tier2-row:not(.is-collapsed) .t2-scrub-bar {
-  --scrub-pill-h: 22px;
-  height: var(--menu-item-h);
-  min-height: var(--menu-item-h);
-}
-
-html:not(.t2-collapsed) .tier2-row:not(.is-collapsed) .t2-scrub-buffered {
-  background-color: rgba(255, 255, 255, 0.14);
-}
-
-html:not(.t2-collapsed) .tier2-row:not(.is-collapsed) .t2-scrub-fill {
-  background-color: rgba(255, 255, 255, 0.22);
-}
-
-html:not(.t2-collapsed) .tier2-row:not(.is-collapsed) .t2-scrub-btn,
-html:not(.t2-collapsed) .tier2-row:not(.is-collapsed) .t2-scrub-play {
-  width: 36px;
+html:not(.t2-collapsed) #bottomDock .tier2-row:not(.is-collapsed) .t2-scrub-btn,
+html:not(.t2-collapsed) #bottomDock .tier2-row:not(.is-collapsed) .t2-scrub-play {
+  width: 44px;
   height: 38px;
   color: #f2f4f8;
 }
 
-html:not(.t2-collapsed) .tier2-row:not(.is-collapsed) .t2-scrub-btn svg,
-html:not(.t2-collapsed) .tier2-row:not(.is-collapsed) .t2-scrub-play svg {
+html:not(.t2-collapsed) #bottomDock .tier2-row:not(.is-collapsed) .t2-scrub-btn::before {
+  display: none;
+}
+
+html:not(.t2-collapsed) #bottomDock .tier2-row:not(.is-collapsed) .t2-scrub-btn svg,
+html:not(.t2-collapsed) #bottomDock .tier2-row:not(.is-collapsed) .t2-scrub-play svg {
   width: 18.4px;
   height: 18.4px;
-  filter: none !important;
+  filter: none;
+}
+
+/* Right-side separate 38px circular Liquid Glass pills (Auto Play & Hands Free) */
+html:not(.t2-collapsed) #bottomDock .tier2-row:not(.is-collapsed) .t2-modes-pair {
+  gap: 8px;
+}
+
+html:not(.t2-collapsed) #bottomDock .tier2-row:not(.is-collapsed) .tier2-btn.t2-mode-pill,
+html:not(.t2-collapsed) #bottomDock .tier2-row:not(.is-collapsed) .tier2-btn.t2-mode-pill.t2-autotts,
+html:not(.t2-collapsed) #bottomDock .tier2-row:not(.is-collapsed) .tier2-btn.t2-mode-pill.t2-handsfree {
+  position: relative;
+  isolation: isolate;
+  width: 38px;
+  min-width: 38px;
+  height: 38px;
+  min-height: 38px;
+  border-radius: 50%;
+  overflow: hidden;
+  background-color: var(--dock-glass-bg);
+  backdrop-filter: var(--dock-glass-blur);
+  -webkit-backdrop-filter: var(--dock-glass-blur);
+  box-shadow: var(--dock-glass-shadow);
+  color: #f2f4f8;
+}
+
+html:not(.t2-collapsed) #bottomDock .tier2-row:not(.is-collapsed) .tier2-btn.t2-mode-pill::after {
+  display: none;
+}
+
+html:not(.t2-collapsed) #bottomDock .tier2-row:not(.is-collapsed) .tier2-btn.t2-mode-pill:active,
+html:not(.t2-collapsed) #bottomDock .tier2-row:not(.is-collapsed) .tier2-btn.t2-mode-pill.t2-autotts:active,
+html:not(.t2-collapsed) #bottomDock .tier2-row:not(.is-collapsed) .tier2-btn.t2-mode-pill.t2-handsfree:active {
+  background-color: rgba(28, 32, 38, 0.68);
+  color: #ffffff;
+}
+
+html:not(.t2-collapsed) #bottomDock .tier2-row:not(.is-collapsed) .tier2-btn.t2-mode-pill.t2-autotts:not(.is-active) {
+  color: rgba(242, 244, 248, 0.50);
+}
+
+html:not(.t2-collapsed) #bottomDock .tier2-row:not(.is-collapsed) .tier2-btn.t2-mode-pill.is-active,
+html:not(.t2-collapsed) #bottomDock .tier2-row:not(.is-collapsed) .tier2-btn.t2-mode-pill.t2-autotts.is-active,
+html:not(.t2-collapsed) #bottomDock .tier2-row:not(.is-collapsed) .tier2-btn.t2-mode-pill.t2-handsfree.is-active {
+  background-color: rgba(34, 38, 46, 0.68);
+  box-shadow:
+    inset 0 0 0 99px rgba(255, 255, 255, 0.10),
+    var(--dock-glass-shadow);
+  color: #ffffff;
+}
+
+/* Preserve original icon dimensions cleanly inside 38px pills */
+html:not(.t2-collapsed) #bottomDock .tier2-row:not(.is-collapsed) .t2-persona svg,
+html:not(.t2-collapsed) #bottomDock .tier2-row:not(.is-collapsed) .t2-audio-icon-stage,
+html:not(.t2-collapsed) #bottomDock .tier2-row:not(.is-collapsed) .t2-audio svg,
+html:not(.t2-collapsed) #bottomDock .tier2-row:not(.is-collapsed) .t2-audio-speaker,
+html:not(.t2-collapsed) #bottomDock .tier2-row:not(.is-collapsed) .t2-handsfree svg {
+  width: 23px;
+  height: 23px;
+  stroke-width: 1.85;
+  filter: none;
+}
+
+html:not(.t2-collapsed) #bottomDock .tier2-row:not(.is-collapsed) .t2-autotts svg,
+html:not(.t2-collapsed) #bottomDock .tier2-row:not(.is-collapsed) .t2-autotts:not(.is-active) svg {
+  width: 22.1px;
+  height: 22.1px;
+  stroke-width: 1.93;
+  filter: none;
+}
+
+html:not(.t2-collapsed) #bottomDock .tier2-row:not(.is-collapsed) .t2-autotts:not(.is-active) svg polygon {
+  stroke-width: 1.8;
+}
+
+html:not(.t2-collapsed) #bottomDock .tier2-row:not(.is-collapsed) .t2-audio-eq {
+  gap: 2.78px;
+  filter: none;
+}
+
+html:not(.t2-collapsed) #bottomDock .tier2-row:not(.is-collapsed) .t2-audio-bar {
+  width: 2.25px;
+  height: 18.4px;
+}
+
+/* Bottom Composer Capsule: matching smoked iOS Liquid Glass + directional specular rim */
+body:not(.mic-recording):not(.mic-transcribing) #bottomDock .composer-capsule {
+  background-color: var(--dock-glass-bg);
+  backdrop-filter: var(--dock-glass-blur);
+  -webkit-backdrop-filter: var(--dock-glass-blur);
+  box-shadow:
+    inset 0 0.5px 0 rgba(255, 255, 255, 0.15),
+    inset 0 -0.5px 0 rgba(255, 255, 255, 0.06),
+    0 6px 22px rgba(0, 0, 0, 0.34);
+}
+
+body:not(.mic-recording):not(.mic-transcribing) #bottomDock .composer-capsule.is-mic-armed {
+  background-color: rgba(34, 38, 46, 0.68);
+}
+
+body:not(.mic-recording):not(.mic-transcribing) #bottomDock .composer-capsule::before {
+  display: block;
+  padding: 1px;
+  background: var(--dock-glass-rim);
+}
+
+body:not(.mic-recording):not(.mic-transcribing) #bottomDock .composer-capsule .cap-btn {
+  color: rgba(242, 244, 248, 0.88);
+}
+
+body:not(.mic-recording):not(.mic-transcribing) #bottomDock .composer-capsule .cap-btn:active {
+  background-color: var(--dock-glass-bg-press);
+  color: #ffffff;
+}
+
+body:not(.mic-recording):not(.mic-transcribing) #bottomDock .composer-capsule .cap-btn.send-btn:not(.ready):not(.streaming) {
+  color: rgba(242, 244, 248, 0.36);
+}
+
+body:not(.mic-recording):not(.mic-transcribing) #bottomDock .composer-capsule .chat-textarea {
+  color: #f1f3f8;
+  caret-color: #f1f3f8;
+}
+
+body:not(.mic-recording):not(.mic-transcribing) #bottomDock .composer-capsule .chat-textarea::placeholder {
+  color: rgba(235, 238, 244, 0.50);
 }
 
 html.cs-override:not(.t2-collapsed) .bottom-dock::before {
@@ -7696,20 +7862,11 @@ html.cs-override:not(.t2-collapsed) .bottom-dock::before {
 }
 
 @media (max-width: 395px) {
-  html:not(.t2-collapsed) .tier2-row:not(.is-collapsed) {
-    --t2-gap: 4px;
-    padding: 6px;
+  html:not(.t2-collapsed) #bottomDock .tier2-row:not(.is-collapsed) {
+    --t2-gap: 6px;
+    margin: 0 12px auto;
   }
-  html:not(.t2-collapsed) .tier2-row:not(.is-collapsed) .t2-agent-pair,
-  html:not(.t2-collapsed) .tier2-row:not(.is-collapsed) .t2-modes-pair {
+  html:not(.t2-collapsed) #bottomDock .tier2-row:not(.is-collapsed) .t2-modes-pair {
     gap: 6px;
-  }
-  html:not(.t2-collapsed) .tier2-row:not(.is-collapsed) .t2-audio,
-  html:not(.t2-collapsed) .tier2-row:not(.is-collapsed) .t2-mode-pill,
-  html:not(.t2-collapsed) .tier2-row:not(.is-collapsed) .t2-handsfree {
-    width: var(--menu-item-h);
-    min-width: var(--menu-item-h);
-    height: var(--menu-item-h);
-    min-height: var(--menu-item-h);
   }
 }
