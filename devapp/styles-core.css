@@ -7439,7 +7439,7 @@ html:not(.t2-collapsed) .chat-feed {
 
 html.t2-collapsed .chat-feed {
   margin-bottom: 0;
-  padding-bottom: calc(max(49px, calc(var(--safe-bottom) + 23px)) + 154px + var(--feed-composer-extra) + var(--feed-top-snap-pad, 0px));
+  padding-bottom: calc(max(49px, calc(var(--safe-bottom) + 23px)) + 136px + var(--feed-composer-extra) + var(--feed-top-snap-pad, 0px));
 }
 
 /* Expanded dock spans banner height: symmetric pills pinned to bottom above composer; banner fills behind */
@@ -7456,36 +7456,42 @@ body.mic-transcribing:not(.hands-free-active) #bottomDock {
   padding-top: 4px;
 }
 
-/* Balanced GPU-safe dark-charcoal smoked glass in collapsed (bannerless) mode:
-   - Deep charcoal tint (rgba 34,36,42 @ 0.64 -> ~#16171B over pure OLED black) lifts cleanly off #000000 while keeping 36% glass translucency
-   - Local 135deg bevel + global 112deg macro light + subtle vertical dome sheen gives tangible 3D lens volume without visual noise */
+/* Dedicated Liquid Glass material for collapsed (bannerless) separate floating capsules:
+   - Airy dark obsidian tint (0.48 alpha) + 14px refractive blur so the bottom ambient glow & chat text refract visibly
+   - Convex top-to-bottom lens dome sheen + crisp dual-layer diagonal specular bevel on every individual capsule */
 html.t2-collapsed #bottomDock {
-  --dock-glass-bg: rgba(34, 36, 42, 0.64);
-  --dock-glass-blur: blur(7px) saturate(118%);
+  --dock-glass-bg: rgba(24, 27, 34, 0.48);
+  --dock-glass-bg-press: rgba(255, 255, 255, 0.13);
+  --dock-glass-blur: blur(14px) saturate(148%);
   --dock-glass-sheen: linear-gradient(
     180deg,
-    rgba(255, 255, 255, 0.044) 0%,
-    rgba(255, 255, 255, 0.008) 46%,
-    rgba(0, 0, 0, 0.052) 100%
+    rgba(255, 255, 255, 0.095) 0%,
+    rgba(255, 255, 255, 0.022) 34%,
+    rgba(255, 255, 255, 0.004) 68%,
+    rgba(255, 255, 255, 0.038) 100%
   );
   --dock-glass-rim-local: linear-gradient(
     135deg,
-    rgba(255, 255, 255, 0.16) 0%,
-    rgba(255, 255, 255, 0.045) 25%,
-    rgba(255, 255, 255, 0.012) 50%,
-    rgba(255, 255, 255, 0.042) 75%,
-    rgba(255, 255, 255, 0.115) 100%
+    rgba(255, 255, 255, 0.30) 0%,
+    rgba(255, 255, 255, 0.10) 22%,
+    rgba(255, 255, 255, 0.028) 50%,
+    rgba(255, 255, 255, 0.085) 76%,
+    rgba(255, 255, 255, 0.21) 100%
   );
   --dock-glass-rim: linear-gradient(
     112deg,
-    rgba(255, 255, 255, 0.11) 0%,
-    rgba(255, 255, 255, 0.055) 22%,
-    rgba(255, 255, 255, 0.035) 50%,
-    rgba(255, 255, 255, 0.052) 78%,
-    rgba(255, 255, 255, 0.09) 100%
+    rgba(255, 255, 255, 0.12) 0%,
+    rgba(255, 255, 255, 0.055) 26%,
+    rgba(255, 255, 255, 0.032) 52%,
+    rgba(255, 255, 255, 0.055) 78%,
+    rgba(255, 255, 255, 0.10) 100%
   );
   --dock-glass-rim-w: 1px;
-  --dock-glass-shadow: 0 3px 14px rgba(0, 0, 0, 0.34), inset 0 0.5px 0 rgba(255, 255, 255, 0.075);
+  --dock-glass-shadow:
+    0 8px 24px rgba(0, 0, 0, 0.44),
+    0 2px 6px rgba(0, 0, 0, 0.28),
+    inset 0 0.5px 0 rgba(255, 255, 255, 0.18),
+    inset 0 -0.5px 0 rgba(255, 255, 255, 0.05);
 }
 
 /* Keyboard-lifted dock: drop live backdrop-filter while typing to save GPU bandwidth */
@@ -7518,16 +7524,60 @@ body.kb-chat-open #bottomDock {
   --dock-glass-shadow: 0 2px 10px rgba(0, 0, 0, 0.38), inset 0 0.5px 0 rgba(255, 255, 255, 0.06);
 }
 
-/* Disable all bottom-dock chat darkening gradients (keep header scrim & .bottom-dock::after text fade) */
-.bottom-dock::before,
-html.cs-override .bottom-dock::before,
-html.t2-collapsed .bottom-dock::before,
-html.cs-override.t2-collapsed .bottom-dock::before,
+/* Disable legacy bottom-dock backdrop in open-banner & keyboard modes */
+html:not(.t2-collapsed) .bottom-dock::before,
+html.cs-override:not(.t2-collapsed) .bottom-dock::before,
 html body.kb-chat-open .bottom-dock::before,
 html.cs-override body.kb-chat-open .bottom-dock::before {
   display: none !important;
   opacity: 0 !important;
   background: none !important;
+}
+
+/* Subtle bottom-up titanium-obsidian ambient floor under Liquid Glass capsules in collapsed mode:
+   - Anchored flush to screen bottom, tapering organically ~86px past Tier-2 pills with zero hard band
+   - Grounds scrolled chat text while feeding soft atmospheric depth into the 14px glass refraction */
+html.t2-collapsed #bottomDock::before,
+html.cs-override.t2-collapsed #bottomDock::before {
+  content: "";
+  display: block !important;
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: -86px;
+  bottom: 0;
+  z-index: 0;
+  opacity: 1 !important;
+  pointer-events: none;
+  background-color: transparent;
+  background-image:
+    radial-gradient(88% 46% at 50% 99%, rgba(168, 178, 206, 0.085) 0%, rgba(118, 128, 152, 0.032) 44%, rgba(0, 0, 0, 0) 100%),
+    radial-gradient(132% 86% at 50% 108%, rgba(102, 112, 136, 0.19) 0%, rgba(72, 80, 98, 0.115) 28%, rgba(42, 46, 58, 0.052) 54%, rgba(20, 22, 28, 0.016) 76%, rgba(0, 0, 0, 0) 100%),
+    linear-gradient(
+      to top,
+      rgba(4, 5, 8, 0.72) 0%,
+      rgba(4, 5, 8, 0.56) 24%,
+      rgba(4, 5, 8, 0.34) 48%,
+      rgba(4, 5, 8, 0.14) 70%,
+      rgba(4, 5, 8, 0.035) 86%,
+      rgba(4, 5, 8, 0) 100%
+    ) !important;
+  transition: opacity 0.22s ease;
+}
+
+html.cs-chat-light.t2-collapsed #bottomDock::before {
+  background-image:
+    radial-gradient(110% 72% at 50% 106%, rgba(18, 22, 32, 0.11) 0%, rgba(18, 22, 32, 0.045) 46%, rgba(18, 22, 32, 0) 100%),
+    linear-gradient(to top, rgba(255, 255, 255, 0.44) 0%, rgba(255, 255, 255, 0.18) 52%, rgba(255, 255, 255, 0) 100%) !important;
+}
+
+html.t2-collapsed body.kb-chat-open #bottomDock::before,
+html.t2-collapsed body.mic-recording:not(.hands-free-active) #bottomDock::before,
+html.t2-collapsed body.mic-transcribing:not(.hands-free-active) #bottomDock::before,
+html.t2-collapsed body.hands-free-active #bottomDock::before {
+  display: none !important;
+  opacity: 0 !important;
+  background-image: none !important;
 }
 
 /* Full original silky 44px 13-stop chat text fade into chat background above the open banner edge;
@@ -8161,157 +8211,36 @@ html:not(.t2-collapsed) body:not(.kb-chat-open) #bottomDock .tier2-row .tier2-bt
 }
 
 /* ==========================================================================
-   UNIFIED SINGLE-PLAQUE LIQUID GLASS DOCK (COLLAPSED BANNER MODE)
-   - Outer unified glass pill: 39px corner radius, ~130px height, 1 GPU backdrop layer
-   - High-contrast diagonal sheen & specular rim (darker in shadow, brighter in catchlight); no inner outline
+   SEPARATE FLOATING LIQUID GLASS DOCK (COLLAPSED BANNER MODE)
+   - Mirrors the separate floating capsule architecture of open-banner mode
+     ([Persona+Voice] + [Play+Scrub+AutoPlay] + [HandsFree] over [Composer])
+   - Independent Liquid Glass material, convex sheen & crisp specular bevel rims
+     floating over the subtle bottom-up titanium-obsidian ambient floor
    ========================================================================== */
-html.t2-collapsed #bottomDock .dock-controls-stack {
-  isolation: isolate;
-  margin: 0 16px;
-  border-radius: 39px;
-  background-color: var(--dock-glass-bg);
-  background-image: var(--dock-glass-sheen);
-  backdrop-filter: var(--dock-glass-blur);
-  -webkit-backdrop-filter: var(--dock-glass-blur);
-  box-shadow:
-    0 12px 32px rgba(0, 0, 0, 0.48),
-    0 3px 10px rgba(0, 0, 0, 0.28),
-    inset 0 0.5px 0 rgba(255, 255, 255, 0.10);
-  pointer-events: auto;
+html.t2-collapsed body:not(.mic-recording):not(.mic-transcribing) #bottomDock .composer-capsule.is-mic-armed {
+  background-color: rgba(36, 40, 50, 0.64);
 }
 
-html.t2-collapsed body.hands-free-active #bottomDock .dock-controls-stack {
+html.t2-collapsed #bottomDock .tier2-row .t2-scrub-track {
+  background-color: rgba(255, 255, 255, 0.16);
+}
+
+html.t2-collapsed #bottomDock .tier2-row .t2-scrub-buffered {
+  background-color: rgba(255, 255, 255, 0.30);
+}
+
+html.t2-collapsed #bottomDock .tier2-row .t2-scrub-fill {
+  background-color: rgba(255, 255, 255, 0.94);
+}
+
+/* Hands-Free in collapsed mode: drop live backdrop-filter on glass capsules to preserve 60fps */
+html.t2-collapsed body.hands-free-active #bottomDock .tier2-row .t2-agent-pair,
+html.t2-collapsed body.hands-free-active #bottomDock .tier2-row .t2-playback-pill,
+html.t2-collapsed body.hands-free-active #bottomDock .tier2-row .tier2-btn.t2-mode-pill.t2-handsfree,
+html.t2-collapsed body.hands-free-active #bottomDock .composer-capsule {
+  background-color: rgba(24, 27, 34, 0.78);
   backdrop-filter: none !important;
   -webkit-backdrop-filter: none !important;
-}
-
-/* Continuous 1px diagonal specular rim wrapping the entire unified 39px-radius plaque */
-html.t2-collapsed #bottomDock .dock-controls-stack::before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  border-radius: inherit;
-  padding: 1px;
-  pointer-events: none;
-  z-index: 4;
-  background: linear-gradient(
-    145deg,
-    rgba(255, 255, 255, 0.22) 0%,
-    rgba(255, 255, 255, 0.085) 28%,
-    rgba(255, 255, 255, 0.036) 54%,
-    rgba(255, 255, 255, 0.08) 78%,
-    rgba(255, 255, 255, 0.16) 100%
-  );
-  -webkit-mask:
-    linear-gradient(#fff 0 0) content-box,
-    linear-gradient(#fff 0 0);
-  -webkit-mask-composite: xor;
-  mask:
-    linear-gradient(#fff 0 0) content-box,
-    linear-gradient(#fff 0 0);
-  mask-composite: exclude;
-}
-
-/* Upper section: Tier-2 controls with concentric top/side clearance inside the 39px outer radius */
-html.t2-collapsed #bottomDock .tier2-row {
-  --t2-gap: 4px;
-  position: relative;
-  height: 54px;
-  min-height: 54px;
-  margin: 0;
-  padding: 10px 14px 2px;
-  pointer-events: auto;
-}
-
-html.t2-collapsed #bottomDock .tier2-row .t2-agent-pair,
-html.t2-collapsed #bottomDock .tier2-row .t2-playback-pill,
-html.t2-collapsed #bottomDock .tier2-row .tier2-btn.t2-mode-pill.t2-handsfree,
-html.t2-collapsed #bottomDock .tier2-row .tier2-btn.t2-mode-pill.t2-handsfree:active,
-html.t2-collapsed #bottomDock .tier2-row .tier2-btn.t2-mode-pill.t2-handsfree.is-active,
-html.t2-collapsed #bottomDock .tier2-row .tier2-btn.t2-mode-pill.t2-handsfree.is-active:active {
-  background-color: transparent;
-  background-image: none;
-  backdrop-filter: none;
-  -webkit-backdrop-filter: none;
-  box-shadow: none;
-  height: 42px;
-  min-height: 42px;
-}
-
-html.t2-collapsed #bottomDock .tier2-row .t2-agent-pair,
-html.t2-collapsed #bottomDock .tier2-row .t2-playback-pill {
-  padding: 0;
-}
-
-html.t2-collapsed #bottomDock .tier2-row .t2-agent-pair::before,
-html.t2-collapsed #bottomDock .tier2-row .t2-playback-pill::before,
-html.t2-collapsed #bottomDock .tier2-row .tier2-btn.t2-mode-pill.t2-handsfree::before {
-  display: none !important;
-}
-
-html.t2-collapsed #bottomDock .tier2-row .t2-modes-pair {
-  gap: 2px;
-}
-
-html.t2-collapsed #bottomDock .tier2-row .tier2-btn.t2-mode-pill.t2-handsfree {
-  width: 40px;
-  min-width: 40px;
-}
-
-html.t2-collapsed #bottomDock .tier2-row .tier2-btn.t2-mode-pill.t2-handsfree:active {
-  background-color: var(--dock-glass-bg-press);
-}
-
-html.t2-collapsed #bottomDock .tier2-row .t2-scrub-bar {
-  height: 42px;
-  min-height: 42px;
-}
-
-/* Seamless lower composer compartment inside the unified 39px glass plaque (no inner outline) */
-html.t2-collapsed body:not(.mic-recording):not(.mic-transcribing) #bottomDock .composer-capsule,
-html.t2-collapsed body.hands-free-active #bottomDock .composer-capsule {
-  margin: 6px 8px 8px;
-  min-height: 62px;
-  border-radius: 31px;
-  padding: 8px 8px;
-  background-color: transparent;
-  background-image: none;
-  backdrop-filter: none;
-  -webkit-backdrop-filter: none;
-  box-shadow: none;
-}
-
-html.t2-collapsed body:not(.mic-recording):not(.mic-transcribing) #bottomDock .composer-capsule.is-expanded,
-html.t2-collapsed body.hands-free-active #bottomDock .composer-capsule.is-expanded {
-  padding: 12px 10px 8px;
-  border-radius: 31px;
-}
-
-html.t2-collapsed body:not(.mic-recording):not(.mic-transcribing) #bottomDock .composer-capsule.is-mic-armed {
-  background-color: rgba(255, 255, 255, 0.06);
-  box-shadow: none;
-}
-
-html.t2-collapsed body:not(.mic-recording):not(.mic-transcribing) #bottomDock .composer-capsule::before,
-html.t2-collapsed body.hands-free-active #bottomDock .composer-capsule::before {
-  display: none !important;
-}
-
-/* Recording / transcribing (non-Hands-Free): release unified card chrome so #recDeck expands full-width cleanly */
-html.t2-collapsed body.mic-recording:not(.hands-free-active) #bottomDock .dock-controls-stack,
-html.t2-collapsed body.mic-transcribing:not(.hands-free-active) #bottomDock .dock-controls-stack {
-  margin: 0;
-  border-radius: 0;
-  background: none;
-  backdrop-filter: none;
-  -webkit-backdrop-filter: none;
-  box-shadow: none;
-  pointer-events: none;
-}
-
-html.t2-collapsed body.mic-recording:not(.hands-free-active) #bottomDock .dock-controls-stack::before,
-html.t2-collapsed body.mic-transcribing:not(.hands-free-active) #bottomDock .dock-controls-stack::before {
-  display: none !important;
 }
 
 @media (max-width: 395px) {
