@@ -3242,7 +3242,7 @@
         try {
           const nw = img.naturalWidth || img.width || 1;
           const nh = img.naturalHeight || img.height || 1;
-          const pos = (nw / nh) < 0.95 ? 'center 18%' : 'center 35%';
+          const pos = (nw / nh) < 0.95 ? 'center 14%' : 'center 32%';
           const cw = 32;
           const ch = 32;
           const canvas = document.createElement('canvas');
@@ -3282,13 +3282,13 @@
           const chroma = Math.hypot(avgA, avgB);
           const hue = Math.atan2(avgB, avgA);
 
-          const targetL = 0.235 + 0.035 * avgL;
-          const chromaDamp = 0.72 - 0.25 * avgL;
-          const targetC = Math.min(0.032, chroma * chromaDamp);
+          const targetL = 0.242 + 0.085 * avgL;
+          const chromaDamp = 0.68 - 0.12 * avgL;
+          const targetC = Math.min(0.044, chroma * chromaDamp);
           const toneRgb = oklabTripleToSrgb(targetL, Math.cos(hue) * targetC, Math.sin(hue) * targetC);
 
-          const botL = Math.max(0.16, targetL - 0.045);
-          const botC = targetC * 0.82;
+          const botL = Math.max(0.185, targetL - 0.028);
+          const botC = targetC * 0.94;
           const botRgb = oklabTripleToSrgb(botL, Math.cos(hue) * botC, Math.sin(hue) * botC);
 
           const scrubL = 0.365 + 0.035 * avgL;
