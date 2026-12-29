@@ -128,7 +128,7 @@
     const rawExtra = Math.max(0, (capH - 60) + attachH);
     const extra = document.documentElement.classList.contains('t2-collapsed')
       ? rawExtra
-      : Math.max(0, rawExtra - 88);
+      : Math.max(0, rawExtra - 142);
     if (extra === lastFeedComposerExtraPx) return;
     lastFeedComposerExtraPx = extra;
     if (animate) pulseFeedDockTransition(340);
