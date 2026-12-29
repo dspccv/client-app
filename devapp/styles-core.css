@@ -7392,8 +7392,8 @@ html.cs-override .fab-cluster.is-preview-mode:not([data-fab-dir="static"]) .fab-
      playback progress line (gray buffered chunks + bright white active playback)
    ========================================================================== */
 :root {
-  --dock-glass-bg: rgba(11, 12, 16, 0.82);
-  --dock-glass-composer-bg: rgba(11, 12, 16, 0.82);
+  --dock-glass-bg: rgba(10, 11, 15, 0.66);
+  --dock-glass-composer-bg: rgba(10, 11, 15, 0.66);
   --dock-glass-bg-press: rgba(255, 255, 255, 0.10);
   --dock-glass-blur: blur(5px) saturate(115%);
   --dock-glass-shadow: 0 3px 12px rgba(0, 0, 0, 0.34), inset 0 0.5px 0 rgba(255, 255, 255, 0.09);
@@ -8169,7 +8169,7 @@ html body:not(.mic-recording):not(.mic-transcribing) #bottomDock .composer-capsu
 }
 
 html body:not(.mic-recording):not(.mic-transcribing) #bottomDock .composer-capsule.is-mic-armed {
-  background-color: rgba(22, 24, 30, 0.86);
+  background-color: rgba(22, 24, 30, 0.72);
 }
 
 html body:not(.mic-recording):not(.mic-transcribing) #bottomDock .composer-capsule::before {
@@ -8557,7 +8557,7 @@ html.cs-override .chat-search-bar:not(.is-preview-search) {
 
 .top-header .hdr-ico-btn:active,
 .top-header .hdr-ico-btn.is-active {
-  background-color: rgba(28, 30, 36, 0.88);
+  background-color: rgba(28, 30, 36, 0.74);
   color: #ffffff;
 }
 
