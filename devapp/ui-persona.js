@@ -3440,8 +3440,9 @@
           const monoT = smoothCohT * vecStrength;
 
           const [splitRel, monoRel] = bannerHueSplitAndMonoRatio(hueDeg);
-          const relCap = splitRel + (monoRel - splitRel) * monoT;
-          const absCap = 0.049 + 0.008 * monoT;
+          const satTrim = 0.90;
+          const relCap = (splitRel + (monoRel - splitRel) * monoT) * satTrim;
+          const absCap = (0.049 + 0.008 * monoT) * satTrim;
 
           const botL = 0.252 + 0.030 * avgL;
           const cMaxRef = maxSrgbChromaAt(0.242, hue);
@@ -3451,7 +3452,7 @@
           if (effC > 1e-5) {
             const softC = cCap * (1 - Math.exp(-effC / Math.max(0.010, cCap * 0.48)));
             const neutralGate = Math.min(1, Math.max(0, (effC - 0.005) / 0.012));
-            botC = Math.min(softC, effC * (0.98 + 0.18 * monoT), cMaxBot * 0.95) * neutralGate;
+            botC = Math.min(softC, effC * (0.98 + 0.18 * monoT) * satTrim, cMaxBot * 0.95) * neutralGate;
           }
           const botRgb = oklabTripleToSrgb(botL, Math.cos(hue) * botC, Math.sin(hue) * botC);
 
