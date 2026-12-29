@@ -7395,32 +7395,38 @@ html.cs-override .fab-cluster.is-preview-mode:not([data-fab-dir="static"]) .fab-
   --dock-glass-bg: rgba(10, 11, 15, 0.66);
   --dock-glass-composer-bg: rgba(10, 11, 15, 0.66);
   --dock-glass-bg-press: rgba(255, 255, 255, 0.10);
-  --dock-glass-blur: blur(5px) saturate(115%);
-  --dock-glass-shadow: 0 3px 12px rgba(0, 0, 0, 0.34), inset 0 0.5px 0 rgba(255, 255, 255, 0.09);
-  /* Dual-layer specular rim: crisp local 135deg bevel on every capsule (matching Persona+Voice) + subtle global 112deg field */
+  --dock-glass-blur: blur(6px) saturate(124%);
+  --dock-glass-shadow:
+    0 5px 16px rgba(0, 0, 0, 0.44),
+    0 2px 5px rgba(0, 0, 0, 0.28),
+    inset 0 0.5px 0 rgba(255, 255, 255, 0.12),
+    inset 0 -0.5px 0 rgba(0, 0, 0, 0.36);
+  /* Unified volumetric dual-layer specular rim: aspect-calibrated 135deg bevel on every plaque + subtle global 112deg field */
   --dock-rim-span-w: calc(100vw - 32px);
   --dock-glass-rim-local: linear-gradient(
     135deg,
     rgba(255, 255, 255, 0.24) 0%,
-    rgba(255, 255, 255, 0.075) 24%,
-    rgba(255, 255, 255, 0.022) 50%,
-    rgba(255, 255, 255, 0.068) 76%,
+    rgba(255, 255, 255, 0.21) 12%,
+    rgba(255, 255, 255, 0.052) 28%,
+    rgba(255, 255, 255, 0.016) 50%,
+    rgba(255, 255, 255, 0.044) 72%,
+    rgba(255, 255, 255, 0.15) 88%,
     rgba(255, 255, 255, 0.175) 100%
   );
   --dock-glass-rim: linear-gradient(
     112deg,
-    rgba(255, 255, 255, 0.065) 0%,
-    rgba(255, 255, 255, 0.045) 25%,
-    rgba(255, 255, 255, 0.038) 50%,
-    rgba(255, 255, 255, 0.045) 75%,
-    rgba(255, 255, 255, 0.060) 100%
+    rgba(255, 255, 255, 0.08) 0%,
+    rgba(255, 255, 255, 0.036) 26%,
+    rgba(255, 255, 255, 0.022) 52%,
+    rgba(255, 255, 255, 0.036) 78%,
+    rgba(255, 255, 255, 0.065) 100%
   );
-  --dock-glass-rim-w: 1px;
+  --dock-glass-rim-w: 1.2px;
   --dock-glass-sheen: linear-gradient(
     180deg,
-    rgba(255, 255, 255, 0.026) 0%,
-    rgba(255, 255, 255, 0.004) 46%,
-    rgba(0, 0, 0, 0.06) 100%
+    rgba(255, 255, 255, 0.048) 0%,
+    rgba(255, 255, 255, 0.008) 36%,
+    rgba(0, 0, 0, 0.092) 100%
   );
   --dock-icon-inactive: #5a5e66;
   --dock-icon-active: #ffffff;
@@ -7469,23 +7475,7 @@ html.t2-collapsed #bottomDock {
     rgba(255, 255, 255, 0.006) 36%,
     rgba(0, 0, 0, 0.085) 100%
   );
-  --dock-glass-rim-local: linear-gradient(
-    135deg,
-    rgba(255, 255, 255, 0.27) 0%,
-    rgba(255, 255, 255, 0.068) 20%,
-    rgba(255, 255, 255, 0.016) 50%,
-    rgba(255, 255, 255, 0.056) 80%,
-    rgba(255, 255, 255, 0.18) 100%
-  );
-  --dock-glass-rim: linear-gradient(
-    112deg,
-    rgba(255, 255, 255, 0.08) 0%,
-    rgba(255, 255, 255, 0.036) 26%,
-    rgba(255, 255, 255, 0.022) 52%,
-    rgba(255, 255, 255, 0.036) 78%,
-    rgba(255, 255, 255, 0.065) 100%
-  );
-  --dock-glass-rim-w: 1px;
+  --dock-glass-rim-w: 1.2px;
   --dock-glass-shadow:
     0 6px 20px rgba(0, 0, 0, 0.56),
     0 2px 6px rgba(0, 0, 0, 0.36),
@@ -7506,20 +7496,22 @@ body.kb-chat-open #bottomDock {
   --dock-glass-rim-local: linear-gradient(
     135deg,
     rgba(255, 255, 255, 0.14) 0%,
-    rgba(255, 255, 255, 0.04) 25%,
+    rgba(255, 255, 255, 0.12) 12%,
+    rgba(255, 255, 255, 0.034) 28%,
     rgba(255, 255, 255, 0.01) 50%,
-    rgba(255, 255, 255, 0.038) 75%,
+    rgba(255, 255, 255, 0.03) 72%,
+    rgba(255, 255, 255, 0.09) 88%,
     rgba(255, 255, 255, 0.10) 100%
   );
   --dock-glass-rim: linear-gradient(
     112deg,
-    rgba(255, 255, 255, 0.10) 0%,
-    rgba(255, 255, 255, 0.05) 22%,
-    rgba(255, 255, 255, 0.03) 50%,
-    rgba(255, 255, 255, 0.048) 78%,
-    rgba(255, 255, 255, 0.082) 100%
+    rgba(255, 255, 255, 0.08) 0%,
+    rgba(255, 255, 255, 0.04) 24%,
+    rgba(255, 255, 255, 0.025) 50%,
+    rgba(255, 255, 255, 0.04) 76%,
+    rgba(255, 255, 255, 0.068) 100%
   );
-  --dock-glass-rim-w: 1px;
+  --dock-glass-rim-w: 1.2px;
   --dock-glass-shadow: 0 2px 10px rgba(0, 0, 0, 0.38), inset 0 0.5px 0 rgba(255, 255, 255, 0.06);
 }
 
@@ -7717,12 +7709,36 @@ body.kb-chat-open .scroll-bottom-btn {
 }
 
 #bottomDock .scroll-bottom-btn {
+  isolation: isolate;
+  overflow: hidden;
   background-color: var(--dock-glass-bg);
   background-image: var(--dock-glass-sheen);
   backdrop-filter: var(--dock-glass-blur);
   -webkit-backdrop-filter: var(--dock-glass-blur);
-  box-shadow: var(--dock-glass-shadow), inset 0 0 0 var(--dock-glass-rim-w, 1px) rgba(255, 255, 255, 0.115);
+  box-shadow: var(--dock-glass-shadow);
   color: #f2f4f8;
+}
+
+#bottomDock .scroll-bottom-btn::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  padding: var(--dock-glass-rim-w, 1.2px);
+  pointer-events: none;
+  z-index: 2;
+  background-color: transparent;
+  background-image: var(--dock-glass-rim-local), var(--dock-glass-rim);
+  background-repeat: no-repeat;
+  background-size: 100% 100%, 100% 100%;
+  -webkit-mask:
+    linear-gradient(#fff 0 0) content-box,
+    linear-gradient(#fff 0 0);
+  -webkit-mask-composite: xor;
+  mask:
+    linear-gradient(#fff 0 0) content-box,
+    linear-gradient(#fff 0 0);
+  mask-composite: exclude;
 }
 
 /* Hide legacy full-width pill shell */
@@ -7805,7 +7821,7 @@ html #bottomDock .tier2-row .tier2-btn.t2-handsfree::before {
   position: absolute;
   inset: 0;
   border-radius: inherit;
-  padding: var(--dock-glass-rim-w, 1px);
+  padding: var(--dock-glass-rim-w, 1.2px);
   pointer-events: none;
   z-index: 3;
   background-color: transparent;
@@ -8100,8 +8116,9 @@ body.hands-free-active.hf-input-locked #scrubPlayBtn {
   pointer-events: none !important;
 }
 
-/* Bottom Composer Capsule: identical dark glass material, blur, shadow & 0.75px specular rim in BOTH banner & bannerless modes */
+/* Bottom Composer Capsule: identical dark glass material, clipping, volumetric sheen & 1.2px specular rim in BOTH modes */
 html body:not(.mic-recording):not(.mic-transcribing) #bottomDock .composer-capsule {
+  overflow: hidden;
   background-color: var(--dock-glass-bg);
   background-image: var(--dock-glass-sheen);
   backdrop-filter: var(--dock-glass-blur);
@@ -8115,7 +8132,7 @@ html body:not(.mic-recording):not(.mic-transcribing) #bottomDock .composer-capsu
 
 html body:not(.mic-recording):not(.mic-transcribing) #bottomDock .composer-capsule::before {
   display: block !important;
-  padding: var(--dock-glass-rim-w, 1px);
+  padding: var(--dock-glass-rim-w, 1.2px);
   background: none;
   background-image: var(--dock-glass-rim-local), var(--dock-glass-rim);
   background-repeat: no-repeat;
@@ -8147,19 +8164,6 @@ html body:not(.mic-recording):not(.mic-transcribing) #bottomDock .composer-capsu
 
 html body:not(.mic-recording):not(.mic-transcribing) #bottomDock .composer-capsule .chat-textarea::placeholder {
   color: rgba(235, 238, 244, 0.48);
-}
-
-/* Open-banner bottom dock Tier-2 buttons: remove rim outline completely; keep original specular rim on composer capsule */
-html:not(.t2-collapsed) body:not(.kb-chat-open) #bottomDock .tier2-row .t2-agent-pair,
-html:not(.t2-collapsed) body:not(.kb-chat-open) #bottomDock .tier2-row .t2-playback-pill,
-html:not(.t2-collapsed) body:not(.kb-chat-open) #bottomDock .tier2-row .tier2-btn.t2-mode-pill.t2-handsfree {
-  box-shadow: 0 3px 12px rgba(0, 0, 0, 0.34);
-}
-
-html:not(.t2-collapsed) body:not(.kb-chat-open) #bottomDock .tier2-row .t2-agent-pair::before,
-html:not(.t2-collapsed) body:not(.kb-chat-open) #bottomDock .tier2-row .t2-playback-pill::before,
-html:not(.t2-collapsed) body:not(.kb-chat-open) #bottomDock .tier2-row .tier2-btn.t2-handsfree::before {
-  display: none !important;
 }
 
 /* ==========================================================================
@@ -8370,7 +8374,7 @@ html.cs-override .chat-search-bar:not(.is-preview-search) {
   position: absolute;
   inset: 0;
   border-radius: inherit;
-  padding: var(--dock-glass-rim-w, 1px);
+  padding: var(--dock-glass-rim-w, 1.2px);
   pointer-events: none;
   z-index: 2;
   background-color: transparent;
@@ -8553,7 +8557,7 @@ html.cs-override .chat-search-bar:not(.is-preview-search) {
   position: absolute;
   inset: 0;
   border-radius: inherit;
-  padding: var(--dock-glass-rim-w, 1px);
+  padding: var(--dock-glass-rim-w, 1.2px);
   pointer-events: none;
   z-index: 2;
   background-color: transparent;
@@ -8750,8 +8754,9 @@ html.has-dock-banner-bg:not(.t2-collapsed) #chatFeed .msg-icon-btn.active {
 
 html.has-dock-banner-bg:not(.t2-collapsed) .scroll-bottom-btn {
   background-color: var(--dock-glass-bg);
+  background-image: var(--dock-glass-sheen);
   backdrop-filter: var(--dock-glass-blur);
   -webkit-backdrop-filter: var(--dock-glass-blur);
-  box-shadow: var(--dock-glass-shadow), inset 0 0 0 var(--dock-glass-rim-w, 1px) rgba(255, 255, 255, 0.115);
+  box-shadow: var(--dock-glass-shadow);
   color: #f2f4f8;
 }
