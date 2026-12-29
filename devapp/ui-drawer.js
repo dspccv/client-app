@@ -2719,13 +2719,13 @@
   function syncColorSchemeUI() {
     const scheme = normalizeColorScheme(state.colorScheme);
     state.colorScheme = scheme;
-    const on = Boolean(scheme.override);
-    const isMicLocked = state.micState !== 'idle';
-    const interactive = on && !isMicLocked;
     const activePreset = getActiveColorSchemePresetEntry();
     if (!activePreset && state.activeColorSchemePreset !== 'default') {
       state.activeColorSchemePreset = 'default';
     }
+    const on = Boolean(scheme.override && activePreset);
+    const isMicLocked = state.micState !== 'idle';
+    const interactive = on && !isMicLocked;
 
     if (csPresetLabel) {
       csPresetLabel.textContent = (on && activePreset) ? activePreset.name : 'Default';
@@ -3381,8 +3381,7 @@
 
   function applyColorSchemePresetById(presetId) {
     if (presetId === 'default') {
-      const keepOverride = Boolean(state.colorScheme && state.colorScheme.override);
-      const defScheme = normalizeColorScheme(Object.assign({}, COLOR_SCHEME_DEFAULTS, { override: keepOverride }));
+      const defScheme = normalizeColorScheme(Object.assign({}, COLOR_SCHEME_DEFAULTS, { override: false }));
       state.activeColorSchemePreset = 'default';
       applyColorScheme(defScheme);
       syncColorSchemeUI();
@@ -3446,6 +3445,8 @@
     state.colorSchemePresets = list.filter((p) => p && p.id !== presetId);
     if (state.activeColorSchemePreset === presetId) {
       state.activeColorSchemePreset = 'default';
+      const defScheme = normalizeColorScheme(Object.assign({}, COLOR_SCHEME_DEFAULTS, { override: false }));
+      applyColorScheme(defScheme);
     }
     syncColorSchemeUI();
     persistSettings(true);
@@ -4425,11 +4426,28 @@
   if (colorSchemeOverrideToggle) {
     colorSchemeOverrideToggle.addEventListener('click', () => {
       if (state.micState !== 'idle') return;
+      const activePreset = getActiveColorSchemePresetEntry();
       const next = normalizeColorScheme(state.colorScheme);
-      next.override = !next.override;
-      applyColorScheme(next);
-      syncColorSchemeUI();
-      persistSettings(true);
+      if (next.override && activePreset) {
+        next.override = false;
+        applyColorScheme(next);
+        syncColorSchemeUI();
+        persistSettings(true);
+        return;
+      }
+      if (activePreset) {
+        next.override = true;
+        applyColorScheme(next);
+        syncColorSchemeUI();
+        persistSettings(true);
+        return;
+      }
+      const savedList = normalizeColorSchemePresets(state.colorSchemePresets);
+      if (savedList.length > 0) {
+        applyColorSchemePresetById(savedList[0].id);
+      } else {
+        duplicateCurrentColorSchemePreset();
+      }
     });
   }
 

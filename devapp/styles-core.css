@@ -7405,6 +7405,8 @@ html.cs-override .fab-cluster.is-preview-mode:not([data-fab-dir="static"]) .fab-
     rgba(255, 255, 255, 0.04) 76%,
     rgba(255, 255, 255, 0.10) 100%
   );
+  --dock-glass-rim-w: 0.75px;
+  --dock-glass-sheen: none;
   --dock-icon-inactive: #5a5e66;
   --dock-icon-active: #ffffff;
 }
@@ -7433,10 +7435,49 @@ body.mic-transcribing:not(.hands-free-active) #bottomDock {
   padding-top: 4px;
 }
 
-/* Subtle glass lift over pure black backing when banner is collapsed or keyboard is open */
-html.t2-collapsed #bottomDock,
+/* Live GPU-safe smoked glass in collapsed (bannerless) mode:
+   - Compact 6px blur (~9x less WebKit offscreen tile memory than 18px) prevents Jetsam reloads on long chats
+   - Translucent smoked fill + directional top sheen + Fresnel rim stays crisp over both scrolling chat and pure #000000 */
+html.t2-collapsed #bottomDock {
+  --dock-glass-bg: rgba(24, 26, 32, 0.56);
+  --dock-glass-blur: blur(6px) saturate(140%);
+  --dock-glass-sheen: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.068) 0%,
+    rgba(255, 255, 255, 0.015) 45%,
+    rgba(0, 0, 0, 0.08) 100%
+  );
+  --dock-glass-rim: linear-gradient(
+    135deg,
+    rgba(255, 255, 255, 0.24) 0%,
+    rgba(255, 255, 255, 0.075) 26%,
+    rgba(255, 255, 255, 0.028) 50%,
+    rgba(255, 255, 255, 0.075) 76%,
+    rgba(255, 255, 255, 0.16) 100%
+  );
+  --dock-glass-rim-w: 0.9px;
+  --dock-glass-shadow: 0 4px 16px rgba(0, 0, 0, 0.36), inset 0 0.5px 0 rgba(255, 255, 255, 0.11);
+}
+
+/* Keyboard-lifted dock: drop live backdrop-filter while typing to save GPU bandwidth */
 body.kb-chat-open #bottomDock {
-  --dock-glass-bg: rgba(22, 23, 27, 0.80);
+  --dock-glass-bg: rgba(24, 26, 32, 0.86);
+  --dock-glass-blur: none;
+  --dock-glass-sheen: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.05) 0%,
+    rgba(255, 255, 255, 0.01) 45%,
+    rgba(0, 0, 0, 0.06) 100%
+  );
+  --dock-glass-rim: linear-gradient(
+    135deg,
+    rgba(255, 255, 255, 0.20) 0%,
+    rgba(255, 255, 255, 0.06) 26%,
+    rgba(255, 255, 255, 0.02) 50%,
+    rgba(255, 255, 255, 0.06) 76%,
+    rgba(255, 255, 255, 0.14) 100%
+  );
+  --dock-glass-rim-w: 0.85px;
   --dock-glass-shadow: 0 2px 12px rgba(0, 0, 0, 0.42);
 }
 
@@ -7445,19 +7486,52 @@ html:not(.t2-collapsed) .bottom-dock::before {
   transition: opacity 0.22s ease, top 0.30s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
+/* Translucent bottom veil in collapsed mode (zero opaque black wall, zero full-width backdrop-filter)
+   so messages & bubbles pass softly behind the smoked glass capsules */
 html.t2-collapsed .bottom-dock::before,
-body.kb-chat-open .bottom-dock::before {
-  top: 4px;
+html.cs-override.t2-collapsed .bottom-dock::before {
+  top: -12px;
   opacity: 1;
+  background: linear-gradient(
+    to top,
+    rgba(0, 0, 0, 0.78) 0%,
+    rgba(0, 0, 0, 0.64) 24%,
+    rgba(0, 0, 0, 0.42) 50%,
+    rgba(0, 0, 0, 0.18) 76%,
+    rgba(0, 0, 0, 0) 100%
+  );
 }
 
-/* Scroll feather flush above #dockBanner (edge-to-edge so banner materializes smoothly out of chat) */
+html.cs-override.t2-collapsed .bottom-dock::before {
+  background: linear-gradient(
+    to top,
+    rgba(var(--cs-chat-bg-rgb, 0, 0, 0), 0.78) 0%,
+    rgba(var(--cs-chat-bg-rgb, 0, 0, 0), 0.64) 24%,
+    rgba(var(--cs-chat-bg-rgb, 0, 0, 0), 0.42) 50%,
+    rgba(var(--cs-chat-bg-rgb, 0, 0, 0), 0.18) 76%,
+    rgba(var(--cs-chat-bg-rgb, 0, 0, 0), 0) 100%
+  );
+}
+
+body.kb-chat-open .bottom-dock::before,
+html.cs-override body.kb-chat-open .bottom-dock::before {
+  top: 0;
+  opacity: 1;
+  background: linear-gradient(
+    to top,
+    rgba(0, 0, 0, 0.90) 0%,
+    rgba(0, 0, 0, 0.72) 60%,
+    rgba(0, 0, 0, 0) 100%
+  );
+}
+
+/* Tight text feather above the crisp banner edge (open banner only); disabled in collapsed mode so chat glides under glass */
 html:not(.t2-collapsed) .bottom-dock::after {
   left: 0;
   right: 0;
   top: auto;
   bottom: calc(100% - 1px);
-  height: 22px;
+  height: 12px;
   z-index: -1;
   transition:
     bottom 0.30s cubic-bezier(0.22, 1, 0.36, 1),
@@ -7466,12 +7540,9 @@ html:not(.t2-collapsed) .bottom-dock::after {
 
 html.t2-collapsed .bottom-dock::after,
 body.kb-chat-open .bottom-dock::after {
-  left: 0;
-  right: 0;
-  top: -32px;
-  bottom: auto;
-  height: 38px;
-  z-index: -1;
+  opacity: 0;
+  height: 0;
+  pointer-events: none;
 }
 
 /* Full-bleed background banner anchored to bottom of #bottomDock;
@@ -7496,39 +7567,25 @@ body.kb-chat-open .bottom-dock::after {
     opacity 0.22s ease;
 }
 
-/* Soft top materialization gradient: blends banner upper edge seamlessly out of the chat background
-   while staying 100% opaque at y=0 so scrolled #chatFeed text passing underneath never bleeds through */
+/* Crisp top boundary + ultra-light, long soft shadow cast downward from overhanging chat (~22% of banner height) */
 .dock-banner::after {
   content: "";
   position: absolute;
   top: 0;
   left: 0;
   right: 0;
-  height: 44px;
+  height: 22%;
   z-index: 2;
   pointer-events: none;
   background: linear-gradient(
     to bottom,
-    rgba(0, 0, 0, 1) 0%,
-    rgba(0, 0, 0, 0.88) 14%,
-    rgba(0, 0, 0, 0.64) 32%,
-    rgba(0, 0, 0, 0.36) 52%,
-    rgba(0, 0, 0, 0.16) 72%,
-    rgba(0, 0, 0, 0.04) 88%,
+    rgba(0, 0, 0, 0.28) 0%,
+    rgba(0, 0, 0, 0.21) 14%,
+    rgba(0, 0, 0, 0.14) 30%,
+    rgba(0, 0, 0, 0.08) 50%,
+    rgba(0, 0, 0, 0.035) 72%,
+    rgba(0, 0, 0, 0.01) 88%,
     rgba(0, 0, 0, 0) 100%
-  );
-}
-
-html.cs-override .dock-banner::after {
-  background: linear-gradient(
-    to bottom,
-    rgba(var(--cs-chat-bg-rgb, 0, 0, 0), 1) 0%,
-    rgba(var(--cs-chat-bg-rgb, 0, 0, 0), 0.88) 14%,
-    rgba(var(--cs-chat-bg-rgb, 0, 0, 0), 0.64) 32%,
-    rgba(var(--cs-chat-bg-rgb, 0, 0, 0), 0.36) 52%,
-    rgba(var(--cs-chat-bg-rgb, 0, 0, 0), 0.16) 72%,
-    rgba(var(--cs-chat-bg-rgb, 0, 0, 0), 0.04) 88%,
-    rgba(var(--cs-chat-bg-rgb, 0, 0, 0), 0) 100%
   );
 }
 
@@ -7668,9 +7725,10 @@ body.kb-chat-open .scroll-bottom-btn {
 
 #bottomDock .scroll-bottom-btn {
   background-color: var(--dock-glass-bg);
+  background-image: var(--dock-glass-sheen);
   backdrop-filter: var(--dock-glass-blur);
   -webkit-backdrop-filter: var(--dock-glass-blur);
-  box-shadow: var(--dock-glass-shadow), inset 0 0 0 0.75px rgba(255, 255, 255, 0.12);
+  box-shadow: var(--dock-glass-shadow), inset 0 0 0 var(--dock-glass-rim-w, 0.75px) rgba(255, 255, 255, 0.14);
   color: #f2f4f8;
 }
 
@@ -7720,6 +7778,7 @@ html #bottomDock .tier2-row .t2-playback-pill {
   align-items: center;
   border-radius: 9999px;
   background-color: var(--dock-glass-bg);
+  background-image: var(--dock-glass-sheen);
   backdrop-filter: var(--dock-glass-blur);
   -webkit-backdrop-filter: var(--dock-glass-blur);
   box-shadow: var(--dock-glass-shadow);
@@ -7743,7 +7802,7 @@ html #bottomDock .tier2-row .tier2-btn.t2-handsfree::before {
   position: absolute;
   inset: 0;
   border-radius: inherit;
-  padding: 0.75px;
+  padding: var(--dock-glass-rim-w, 0.75px);
   pointer-events: none;
   z-index: 3;
   background: var(--dock-glass-rim);
@@ -7899,6 +7958,7 @@ html #bottomDock .tier2-row .tier2-btn.t2-mode-pill.t2-handsfree.is-active:activ
   border-radius: 50%;
   overflow: hidden;
   background-color: var(--dock-glass-bg);
+  background-image: var(--dock-glass-sheen);
   backdrop-filter: var(--dock-glass-blur);
   -webkit-backdrop-filter: var(--dock-glass-blur);
   box-shadow: var(--dock-glass-shadow);
@@ -8028,6 +8088,7 @@ body.hands-free-active.hf-input-locked #scrubPlayBtn {
 /* Bottom Composer Capsule: identical dark glass material, blur, shadow & 0.75px specular rim in BOTH banner & bannerless modes */
 html body:not(.mic-recording):not(.mic-transcribing) #bottomDock .composer-capsule {
   background-color: var(--dock-glass-bg);
+  background-image: var(--dock-glass-sheen);
   backdrop-filter: var(--dock-glass-blur);
   -webkit-backdrop-filter: var(--dock-glass-blur);
   box-shadow: var(--dock-glass-shadow);
@@ -8039,7 +8100,7 @@ html body:not(.mic-recording):not(.mic-transcribing) #bottomDock .composer-capsu
 
 html body:not(.mic-recording):not(.mic-transcribing) #bottomDock .composer-capsule::before {
   display: block !important;
-  padding: 0.75px;
+  padding: var(--dock-glass-rim-w, 0.75px);
   background: var(--dock-glass-rim);
 }
 
@@ -8547,19 +8608,6 @@ html.has-dock-banner-bg:not(.t2-collapsed) .top-header::after {
     rgba(var(--dock-banner-chat-bg-rgb, 20, 21, 25), 0.30) 78%,
     rgba(var(--dock-banner-chat-bg-rgb, 20, 21, 25), 0.15) 85%,
     rgba(var(--dock-banner-chat-bg-rgb, 20, 21, 25), 0.05) 92%,
-    rgba(var(--dock-banner-chat-bg-rgb, 20, 21, 25), 0) 100%
-  );
-}
-
-html.has-dock-banner-bg:not(.t2-collapsed) .dock-banner::after {
-  background: linear-gradient(
-    to bottom,
-    rgba(var(--dock-banner-chat-bg-rgb, 20, 21, 25), 1) 0%,
-    rgba(var(--dock-banner-chat-bg-rgb, 20, 21, 25), 0.88) 14%,
-    rgba(var(--dock-banner-chat-bg-rgb, 20, 21, 25), 0.64) 32%,
-    rgba(var(--dock-banner-chat-bg-rgb, 20, 21, 25), 0.36) 52%,
-    rgba(var(--dock-banner-chat-bg-rgb, 20, 21, 25), 0.16) 72%,
-    rgba(var(--dock-banner-chat-bg-rgb, 20, 21, 25), 0.04) 88%,
     rgba(var(--dock-banner-chat-bg-rgb, 20, 21, 25), 0) 100%
   );
 }

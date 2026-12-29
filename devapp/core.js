@@ -1932,8 +1932,12 @@
     }
     const root = typeof document !== 'undefined' ? document.documentElement : null;
     const themeMeta = typeof document !== 'undefined' ? document.querySelector('meta[name="theme-color"]') : null;
+    const activePresetId = typeof state.activeColorSchemePreset === 'string'
+      ? state.activeColorSchemePreset.trim()
+      : 'default';
+    const isDefaultPreset = !activePresetId || activePresetId.toLowerCase() === 'default';
 
-    if (!scheme.override) {
+    if (!scheme.override || isDefaultPreset) {
       if (root) {
         root.classList.remove(
           'cs-override',
@@ -1961,7 +1965,7 @@
           root.style.removeProperty(COLOR_SCHEME_ROOT_VAR_KEYS[i]);
         }
       }
-      if (themeMeta) {
+      if (themeMeta && !(root && root.classList.contains('has-dock-banner-bg') && !root.classList.contains('t2-collapsed'))) {
         themeMeta.setAttribute('content', '#000000');
       }
       if (opts.cache !== false) {
@@ -2029,6 +2033,7 @@
       try {
         if (window.localStorage) {
           window.localStorage.setItem(COLOR_SCHEME_STORAGE_KEY, JSON.stringify({
+            presetId: activePresetId,
             override: true,
             chatBg: scheme.chatBg,
             pillLight,

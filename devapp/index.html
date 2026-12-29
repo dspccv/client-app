@@ -57,7 +57,8 @@
         var csRaw = window.localStorage && window.localStorage.getItem('OpenRouterPWA_ColorScheme_v1');
         if (csRaw) {
           var csData = JSON.parse(csRaw);
-          if (csData && csData.override && csData.vars && typeof csData.vars === 'object') {
+          var csPid = csData && typeof csData.presetId === 'string' ? csData.presetId.trim() : '';
+          if (csData && csData.override && csPid && csPid.toLowerCase() !== 'default' && csData.vars && typeof csData.vars === 'object') {
             var csRoot = document.documentElement;
             var csKeys = Object.keys(csData.vars);
             for (var ci = 0; ci < csKeys.length; ci++) {
@@ -86,6 +87,8 @@
               var tcMeta = document.querySelector('meta[name="theme-color"]');
               if (tcMeta) tcMeta.setAttribute('content', csData.chatBg);
             }
+          } else if (window.localStorage) {
+            window.localStorage.removeItem('OpenRouterPWA_ColorScheme_v1');
           }
         }
       } catch (_) {}
