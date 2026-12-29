@@ -3233,28 +3233,55 @@
 
   let activeBannerChatHex = '';
 
-  function gamutSafeOklabToSrgb(L, hue, C) {
-    const ca = Math.cos(hue);
-    const cb = Math.sin(hue);
-    let cTry = Math.max(0, C);
-    for (let iter = 0; iter < 8; iter++) {
-      const a = ca * cTry;
-      const b = cb * cTry;
-      const l_ = L + 0.3963377774 * a + 0.2158037573 * b;
-      const m_ = L - 0.1055613458 * a - 0.0638541728 * b;
-      const s_ = L - 0.0894841775 * a - 1.2914855480 * b;
-      const l = l_ * l_ * l_;
-      const m = m_ * m_ * m_;
-      const s = s_ * s_ * s_;
-      const rLin = +4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s;
-      const gLin = -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s;
-      const bLin = -0.0041960863 * l - 0.7034186147 * m + 1.7076147010 * s;
-      if (Math.min(rLin, gLin, bLin) >= 0.004 && Math.max(rLin, gLin, bLin) <= 0.99) {
-        break;
+  function oklabToLinearRgb(L, a, b) {
+    const l_ = L + 0.3963377774 * a + 0.2158037573 * b;
+    const m_ = L - 0.1055613458 * a - 0.0638541728 * b;
+    const s_ = L - 0.0894841775 * a - 1.2914855480 * b;
+    const l = l_ * l_ * l_;
+    const m = m_ * m_ * m_;
+    const s = s_ * s_ * s_;
+    return [
+      +4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s,
+      -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s,
+      -0.0041960863 * l - 0.7034186147 * m + 1.7076147010 * s
+    ];
+  }
+
+  function maxSrgbChromaAt(L, hueRad) {
+    const ca = Math.cos(hueRad);
+    const cb = Math.sin(hueRad);
+    let lo = 0;
+    let hi = 0.25;
+    for (let i = 0; i < 14; i++) {
+      const mid = 0.5 * (lo + hi);
+      const lin = oklabToLinearRgb(L, ca * mid, cb * mid);
+      if (Math.min(lin[0], lin[1], lin[2]) >= 0 && Math.max(lin[0], lin[1], lin[2]) <= 1) {
+        lo = mid;
+      } else {
+        hi = mid;
       }
-      cTry *= 0.88;
     }
-    return oklabTripleToSrgb(L, ca * cTry, cb * cTry);
+    return lo;
+  }
+
+  function bannerHuePastelRatio(hueDeg) {
+    const norm = (deg) => {
+      let x = (deg + 180) % 360;
+      if (x < 0) x += 360;
+      return x - 180;
+    };
+    const angDist = (a, b) => Math.abs(norm(a - b));
+    const h = norm(hueDeg);
+    let rel = 0.30;
+    // Indigo / violet tolerates dark chroma smoothly
+    rel += 0.07 * Math.exp(-0.5 * Math.pow(angDist(h, -72) / 28, 2));
+    // Strong pastel damping for yellow / lemon / lime / chartreuse -> dusty warm-tinted dark gray (#252520)
+    rel -= 0.145 * Math.exp(-0.5 * Math.pow(angDist(h, 110) / 36, 2));
+    // Moderate damping for teal / cyan to avoid chlorine-green cast (#1a2121 / #1a2225)
+    rel -= 0.055 * Math.exp(-0.5 * Math.pow(angDist(h, -168) / 28, 2));
+    // Gentle damping for orange / brown to keep earthy neutral warmth
+    rel -= 0.045 * Math.exp(-0.5 * Math.pow(angDist(h, 52) / 24, 2));
+    return Math.max(0.14, Math.min(0.38, rel));
   }
 
   function rgbTupleToHexStr(rgb) {
@@ -3313,7 +3340,6 @@
 
           const N_BINS = 24;
           const bins = new Float64Array(N_BINS);
-          const pxL = new Float32Array(cw * ch);
           const pxA = new Float32Array(cw * ch);
           const pxB = new Float32Array(cw * ch);
           const pxC = new Float32Array(cw * ch);
@@ -3332,7 +3358,6 @@
               const b = lab[2];
               const C = Math.hypot(a, b);
               const H = Math.atan2(b, a);
-              pxL[p] = L;
               pxA[p] = a;
               pxB[p] = b;
               pxC[p] = C;
@@ -3341,7 +3366,7 @@
               sceneCSum += C;
               if (C >= 0.014) {
                 const edgeW = (x < 7 || x >= cw - 7) ? 1.25 : 1.0;
-                const lW = (L >= 0.10 && L <= 0.85) ? 1.0 : 0.5;
+                const lW = (L >= 0.08 && L <= 0.92) ? 1.0 : 0.55;
                 const bi = Math.floor(((H + Math.PI) / (2 * Math.PI)) * N_BINS) % N_BINS;
                 bins[(bi + N_BINS) % N_BINS] += topW * edgeW * lW * Math.pow(C, 0.95);
               }
@@ -3374,7 +3399,7 @@
               const d = Math.abs(Math.atan2(Math.sin(pxH[p] - peakAngle), Math.cos(pxH[p] - peakAngle)));
               if (d <= maxAngDist) {
                 const edgeW = (x < 7 || x >= cw - 7) ? 1.25 : 1.0;
-                const w = topW * edgeW * (0.20 + 4.5 * C) * Math.cos(d * 1.5);
+                const w = topW * edgeW * (0.20 + 4.0 * C) * Math.cos(d * 1.5);
                 aTot += pxA[p] * w;
                 bTot += pxB[p] * w;
                 wTot += w;
@@ -3388,18 +3413,30 @@
             const domA = aTot / wTot;
             const domB = bTot / wTot;
             hue = Math.atan2(domB, domA);
-            effC = Math.min(Math.hypot(domA, domB), meanSceneC * 2.2);
+            effC = Math.min(Math.hypot(domA, domB), meanSceneC * 2.0);
           }
 
-          const botL = 0.222 + 0.048 * avgL;
-          const botCRaw = Math.min(0.058, effC * (1.12 - 0.12 * avgL));
-          const botRgb = gamutSafeOklabToSrgb(botL, hue, botCRaw);
+          const hueDeg = (hue * 180) / Math.PI;
+          // Adaptive pastel-dark reading lightness: dark art ~0.24, bright art rises softly to ~0.27-0.28 (WCAG ~10:1+)
+          const botL = 0.228 + 0.052 * avgL;
+          const cMax = maxSrgbChromaAt(botL, hue);
+          const relCap = bannerHuePastelRatio(hueDeg);
+          const cCap = Math.min(0.039, relCap * cMax);
+          let botC = 0;
+          if (effC > 1e-5) {
+            const softC = cCap * (1 - Math.exp(-effC / Math.max(0.014, cCap * 1.15)));
+            botC = Math.min(softC, effC * 0.72);
+          }
+          const botRgb = oklabTripleToSrgb(botL, Math.cos(hue) * botC, Math.sin(hue) * botC);
 
-          const toneL = Math.min(0.295, botL + 0.022);
-          const toneRgb = gamutSafeOklabToSrgb(toneL, hue, Math.min(0.062, botCRaw * 1.06));
+          const toneL = Math.min(0.31, botL + 0.020);
+          const toneC = Math.min(0.042, botC * 1.08);
+          const toneRgb = oklabTripleToSrgb(toneL, Math.cos(hue) * toneC, Math.sin(hue) * toneC);
 
           const scrubL = 0.375 + 0.035 * avgL;
-          const scrubRgb = gamutSafeOklabToSrgb(scrubL, hue, Math.min(0.072, effC * (1.15 - 0.15 * avgL)));
+          const scrubMax = maxSrgbChromaAt(scrubL, hue);
+          const scrubC = Math.min(0.048, scrubMax * (relCap + 0.08), effC * 0.85);
+          const scrubRgb = oklabTripleToSrgb(scrubL, Math.cos(hue) * scrubC, Math.sin(hue) * scrubC);
 
           const result = {
             toneRgb: `${toneRgb[0]}, ${toneRgb[1]}, ${toneRgb[2]}`,
@@ -3450,7 +3487,7 @@
       syncBannerThemeColor();
       return;
     }
-    const safeUrl = `url("${dataUrl.replace(/"/g, '\"')}")`;
+    const safeUrl = `url("${dataUrl.replace(/"/g, '\\"')}")`;
     if (dockBannerEl.style.getPropertyValue('--dock-banner-img') !== safeUrl) {
       dockBannerEl.style.setProperty('--dock-banner-img', safeUrl);
     }
