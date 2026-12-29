@@ -713,6 +713,7 @@
         if (removedId && APP.lore && typeof APP.lore.deleteTree === 'function') {
           APP.lore.deleteTree(removedId);
         }
+        schedulePruneOrphanBannerCache();
         if (wasActive) {
           const nextIdx = Math.min(Math.max(0, targetIdx), state.personas.length - 1);
           selectPersonaByIndex(nextIdx);
@@ -2377,6 +2378,7 @@
 
     syncPersonaUI();
     persistSettings(true);
+    schedulePruneOrphanBannerCache();
     showToast(`Saved: ${getPersonaDisplayName(idx)}`);
   }
 
@@ -3181,17 +3183,249 @@
 
 
   const MAX_PILL_BG_LIGHT_CACHE = 16;
+  const BANNER_CACHE_VER = 1;
+  const BANNER_CACHE_PREFIX = 'bannerCache:';
+  const BANNER_CACHE_INDEX_KEY = 'bannerCache:index';
+  const BANNER_TAME_MAX_DIM = 960;
+  const BANNER_TAME_JPEG_Q = 0.91;
   const pillBgLightCache = new Map();
   const bannerToneCache = new Map();
+  const bannerInflight = new Map();
   let pillBgLightnessReqId = 0;
   let bannerToneReqId = 0;
+  let activeBannerDataUrl = '';
+  let bannerIndexWriteChain = Promise.resolve();
+  let bannerPruneTimer = null;
+  let bannerFallbackDbPromise = null;
+
+  function openBannerFallbackDb() {
+    if (bannerFallbackDbPromise) return bannerFallbackDbPromise;
+    bannerFallbackDbPromise = new Promise((resolve) => {
+      try {
+        if (typeof indexedDB === 'undefined') {
+          resolve(null);
+          return;
+        }
+        const req = indexedDB.open('OpenRouterPWA_DB');
+        req.onsuccess = () => {
+          const db = req.result;
+          if (!db || !db.objectStoreNames || !db.objectStoreNames.contains('kv')) {
+            try { if (db) db.close(); } catch (_) {}
+            resolve(null);
+            return;
+          }
+          db.onversionchange = () => {
+            try { db.close(); } catch (_) {}
+            bannerFallbackDbPromise = null;
+          };
+          resolve(db);
+        };
+        req.onerror = () => {
+          bannerFallbackDbPromise = null;
+          resolve(null);
+        };
+      } catch (_) {
+        bannerFallbackDbPromise = null;
+        resolve(null);
+      }
+    });
+    return bannerFallbackDbPromise;
+  }
+
+  async function bannerKvGet(key) {
+    try {
+      if (core && typeof core.idbGet === 'function') {
+        const rec = await core.idbGet('kv', key);
+        return rec && typeof rec === 'object' && 'value' in rec ? rec.value : (rec || null);
+      }
+    } catch (_) {}
+    try {
+      const db = await openBannerFallbackDb();
+      if (!db) return null;
+      return await new Promise((resolve) => {
+        try {
+          const tx = db.transaction('kv', 'readonly');
+          const req = tx.objectStore('kv').get(key);
+          req.onsuccess = () => {
+            const rec = req.result;
+            resolve(rec && typeof rec === 'object' && 'value' in rec ? rec.value : (rec || null));
+          };
+          req.onerror = () => resolve(null);
+        } catch (_) {
+          resolve(null);
+        }
+      });
+    } catch (_) {
+      return null;
+    }
+  }
+
+  async function bannerKvPut(key, value) {
+    try {
+      if (core && typeof core.idbPut === 'function') {
+        await core.idbPut('kv', { key, value });
+        return true;
+      }
+    } catch (_) {}
+    try {
+      const db = await openBannerFallbackDb();
+      if (!db) return false;
+      return await new Promise((resolve) => {
+        try {
+          const tx = db.transaction('kv', 'readwrite');
+          tx.objectStore('kv').put({ key, value });
+          tx.oncomplete = () => resolve(true);
+          tx.onerror = () => resolve(false);
+          tx.onabort = () => resolve(false);
+        } catch (_) {
+          resolve(false);
+        }
+      });
+    } catch (_) {
+      return false;
+    }
+  }
+
+  async function bannerKvDelete(key) {
+    try {
+      if (core && typeof core.idbDelete === 'function') {
+        await core.idbDelete('kv', key);
+        return true;
+      }
+      if (core && typeof core.idbDel === 'function') {
+        await core.idbDel('kv', key);
+        return true;
+      }
+    } catch (_) {}
+    try {
+      const db = await openBannerFallbackDb();
+      if (!db) return false;
+      return await new Promise((resolve) => {
+        try {
+          const tx = db.transaction('kv', 'readwrite');
+          tx.objectStore('kv').delete(key);
+          tx.oncomplete = () => resolve(true);
+          tx.onerror = () => resolve(false);
+          tx.onabort = () => resolve(false);
+        } catch (_) {
+          resolve(false);
+        }
+      });
+    } catch (_) {
+      return false;
+    }
+  }
+
+  function computeBannerFingerprint(dataUrl) {
+    const str = typeof dataUrl === 'string' ? dataUrl : '';
+    const len = str.length;
+    if (!len) return '';
+    let h1 = 0x811c9dc5 ^ len;
+    let h2 = 0x01000193 ^ (len >>> 1);
+    const step = Math.max(1, Math.floor(len / 512));
+    for (let i = 0; i < len; i += step) {
+      const c = str.charCodeAt(i);
+      h1 = Math.imul(h1 ^ c, 0x01000193);
+      h2 = Math.imul(h2 ^ ((c + i) & 0xffff), 0x85ebca6b);
+    }
+    const tailStart = Math.max(0, len - 64);
+    for (let i = tailStart; i < len; i++) {
+      const c = str.charCodeAt(i);
+      h1 = Math.imul(h1 ^ c, 0x01000193);
+      h2 = Math.imul(h2 ^ c, 0xc2b2ae35);
+    }
+    return `${len.toString(36)}-${(h1 >>> 0).toString(16).padStart(8, '0')}${(h2 >>> 0).toString(16).padStart(8, '0')}`;
+  }
+
+  function revokeBannerCacheEntry(entry) {
+    if (entry && entry.objectUrl) {
+      try { URL.revokeObjectURL(entry.objectUrl); } catch (_) {}
+      entry.objectUrl = '';
+    }
+  }
+
+  function putBannerRamCache(dataUrl, entry) {
+    if (!dataUrl || !entry) return;
+    const prev = bannerToneCache.get(dataUrl);
+    if (prev && prev !== entry && prev.objectUrl && prev.objectUrl !== entry.objectUrl) {
+      revokeBannerCacheEntry(prev);
+    }
+    bannerToneCache.set(dataUrl, entry);
+    if (bannerToneCache.size > MAX_PILL_BG_LIGHT_CACHE) {
+      for (const [k, v] of bannerToneCache.entries()) {
+        if (bannerToneCache.size <= MAX_PILL_BG_LIGHT_CACHE) break;
+        if (k === activeBannerDataUrl || k === dataUrl) continue;
+        revokeBannerCacheEntry(v);
+        bannerToneCache.delete(k);
+      }
+    }
+  }
+
+  function registerBannerCacheKey(fp) {
+    if (!fp) return;
+    bannerIndexWriteChain = bannerIndexWriteChain.then(async () => {
+      const existing = await bannerKvGet(BANNER_CACHE_INDEX_KEY);
+      const list = Array.isArray(existing) ? existing.filter((k) => typeof k === 'string' && k) : [];
+      if (!list.includes(fp)) {
+        list.push(fp);
+        await bannerKvPut(BANNER_CACHE_INDEX_KEY, list);
+      }
+    }).catch(() => {});
+  }
+
+  function schedulePruneOrphanBannerCache() {
+    if (bannerPruneTimer) clearTimeout(bannerPruneTimer);
+    bannerPruneTimer = setTimeout(() => {
+      bannerPruneTimer = null;
+      bannerIndexWriteChain = bannerIndexWriteChain.then(async () => {
+        const liveFps = new Set();
+        const list = Array.isArray(state.personas) ? state.personas : [];
+        for (let i = 0; i < list.length; i++) {
+          const bg = list[i] && list[i].pillBg;
+          if (bg && typeof bg.dataUrl === 'string' && bg.dataUrl) {
+            const fp = computeBannerFingerprint(bg.dataUrl);
+            if (fp) liveFps.add(fp);
+          }
+        }
+        if (state.personaDraft && state.personaDraft.pillBg && typeof state.personaDraft.pillBg.dataUrl === 'string' && state.personaDraft.pillBg.dataUrl) {
+          const fp = computeBannerFingerprint(state.personaDraft.pillBg.dataUrl);
+          if (fp) liveFps.add(fp);
+        }
+        if (activeBannerDataUrl) {
+          const fp = computeBannerFingerprint(activeBannerDataUrl);
+          if (fp) liveFps.add(fp);
+        }
+        const existing = await bannerKvGet(BANNER_CACHE_INDEX_KEY);
+        if (!Array.isArray(existing) || existing.length === 0) return;
+        const kept = [];
+        let removedAny = false;
+        for (let i = 0; i < existing.length; i++) {
+          const fp = existing[i];
+          if (typeof fp !== 'string' || !fp) continue;
+          if (liveFps.has(fp)) {
+            kept.push(fp);
+          } else {
+            removedAny = true;
+            await bannerKvDelete(BANNER_CACHE_PREFIX + fp);
+          }
+        }
+        if (removedAny || kept.length !== existing.length) {
+          await bannerKvPut(BANNER_CACHE_INDEX_KEY, kept);
+        }
+      }).catch(() => {});
+    }, 1200);
+  }
 
   function trimPillBgCachesForBackground() {
     if (pillBgLightCache.size > 4) {
       pillBgLightCache.clear();
     }
     if (bannerToneCache.size > 4) {
-      bannerToneCache.clear();
+      for (const [k, v] of bannerToneCache.entries()) {
+        if (k === activeBannerDataUrl) continue;
+        revokeBannerCacheEntry(v);
+        bannerToneCache.delete(k);
+      }
     }
   }
 
@@ -3323,170 +3557,423 @@
     bus.on('tier2:collapsed', () => syncBannerThemeColor());
   }
 
-  function computeBannerFadeTone(dataUrl) {
+  function bannerSmoothstep(e0, e1, x) {
+    const t = Math.max(0, Math.min(1, (x - e0) / (e1 - e0)));
+    return t * t * (3 - 2 * t);
+  }
+
+  function extractBannerToneFromImage(img, nw, nh) {
+    const pos = (nw / nh) < 0.95 ? 'center 12%' : 'center 20%';
+    const cw = 36;
+    const ch = 36;
+    const canvas = document.createElement('canvas');
+    canvas.width = cw;
+    canvas.height = ch;
+    const ctx = canvas.getContext('2d', { willReadFrequently: true });
+    ctx.fillStyle = '#141519';
+    ctx.fillRect(0, 0, cw, ch);
+    ctx.drawImage(img, 0, 0, nw, nh, 0, 0, cw, ch);
+    const data = ctx.getImageData(0, 0, cw, ch).data;
+    canvas.width = 0;
+    canvas.height = 0;
+
+    const N_BINS = 24;
+    const bins = new Float64Array(N_BINS);
+    const pxA = new Float32Array(cw * ch);
+    const pxB = new Float32Array(cw * ch);
+    const pxC = new Float32Array(cw * ch);
+    const pxH = new Float32Array(cw * ch);
+    let lSum = 0;
+    let sceneCSum = 0;
+    let sceneASum = 0;
+    let sceneBSum = 0;
+
+    for (let y = 0; y < ch; y++) {
+      const topW = y < 12 ? 1.35 : 1.0;
+      for (let x = 0; x < cw; x++) {
+        const p = y * cw + x;
+        const idx = p * 4;
+        const lab = rgbToOklabTriple(data[idx], data[idx + 1], data[idx + 2]);
+        const L = lab[0];
+        const a = lab[1];
+        const b = lab[2];
+        const C = Math.hypot(a, b);
+        const H = Math.atan2(b, a);
+        pxA[p] = a;
+        pxB[p] = b;
+        pxC[p] = C;
+        pxH[p] = H;
+        lSum += L;
+        sceneCSum += C;
+        sceneASum += a;
+        sceneBSum += b;
+        if (C >= 0.014) {
+          const edgeW = (x < 7 || x >= cw - 7) ? 1.25 : 1.0;
+          const lW = (L >= 0.08 && L <= 0.92) ? 1.0 : 0.55;
+          const bi = Math.floor(((H + Math.PI) / (2 * Math.PI)) * N_BINS) % N_BINS;
+          bins[(bi + N_BINS) % N_BINS] += topW * edgeW * lW * Math.pow(C, 0.95);
+        }
+      }
+    }
+
+    let peakBin = 0;
+    let peakVal = -1;
+    for (let i = 0; i < N_BINS; i++) {
+      const sm = 0.22 * bins[(i - 1 + N_BINS) % N_BINS] + 0.56 * bins[i] + 0.22 * bins[(i + 1) % N_BINS];
+      if (sm > peakVal) {
+        peakVal = sm;
+        peakBin = i;
+      }
+    }
+    const peakAngle = ((peakBin + 0.5) / N_BINS) * 2 * Math.PI - Math.PI;
+    const avgL = Math.max(0, Math.min(1, lSum / (cw * ch)));
+    const meanSceneC = sceneCSum / (cw * ch);
+
+    let wTot = 0;
+    let aTot = 0;
+    let bTot = 0;
+    const maxAngDist = Math.PI / 3;
+    for (let y = 0; y < ch; y++) {
+      const topW = y < 12 ? 1.35 : 1.0;
+      for (let x = 0; x < cw; x++) {
+        const p = y * cw + x;
+        const C = pxC[p];
+        if (C < 0.010) continue;
+        const d = Math.abs(Math.atan2(Math.sin(pxH[p] - peakAngle), Math.cos(pxH[p] - peakAngle)));
+        if (d <= maxAngDist) {
+          const edgeW = (x < 7 || x >= cw - 7) ? 1.25 : 1.0;
+          const w = topW * edgeW * (0.20 + 4.0 * C) * Math.cos(d * 1.5);
+          aTot += pxA[p] * w;
+          bTot += pxB[p] * w;
+          wTot += w;
+        }
+      }
+    }
+
+    let hue = 0;
+    let effC = 0;
+    if (wTot > 1e-6) {
+      const domA = aTot / wTot;
+      const domB = bTot / wTot;
+      hue = Math.atan2(domB, domA);
+      effC = Math.min(Math.hypot(domA, domB), meanSceneC * 2.0);
+    }
+
+    const hueDeg = (hue * 180) / Math.PI;
+    const totalPx = cw * ch;
+    const vecC = Math.hypot(sceneASum / totalPx, sceneBSum / totalPx);
+    const coherence = vecC / Math.max(1e-6, meanSceneC);
+    const rawCohT = Math.max(0, Math.min(1, (coherence - 0.48) / 0.42));
+    const smoothCohT = rawCohT * rawCohT * (3 - 2 * rawCohT);
+    const vecStrength = Math.max(0, Math.min(1, (vecC - 0.014) / 0.028));
+    const monoT = smoothCohT * vecStrength;
+
+    const [splitRel, monoRel] = bannerHueSplitAndMonoRatio(hueDeg);
+    const satTrim = 0.81;
+    const relCap = (splitRel + (monoRel - splitRel) * monoT) * satTrim;
+    const absCap = (0.049 + 0.008 * monoT) * satTrim;
+
+    const botL = 0.252 + 0.030 * avgL;
+    const cMaxRef = maxSrgbChromaAt(0.242, hue);
+    const cMaxBot = maxSrgbChromaAt(botL, hue);
+    const cCap = Math.min(absCap, relCap * cMaxRef);
+    let botC = 0;
+    if (effC > 1e-5) {
+      const softC = cCap * (1 - Math.exp(-effC / Math.max(0.010, cCap * 0.48)));
+      const neutralGate = Math.min(1, Math.max(0, (effC - 0.005) / 0.012));
+      botC = Math.min(softC, effC * (0.98 + 0.18 * monoT) * satTrim, cMaxBot * 0.95) * neutralGate;
+    }
+    const botRgb = oklabTripleToSrgb(botL, Math.cos(hue) * botC, Math.sin(hue) * botC);
+
+    const toneL = Math.min(0.315, botL + 0.018);
+    const toneMax = maxSrgbChromaAt(toneL, hue);
+    const toneC = Math.min(0.060, toneMax * 0.95, botC * 1.04);
+    const toneRgb = oklabTripleToSrgb(toneL, Math.cos(hue) * toneC, Math.sin(hue) * toneC);
+
+    const scrubL = 0.375 + 0.035 * avgL;
+    const scrubMax = maxSrgbChromaAt(scrubL, hue);
+    const scrubC = Math.min(0.064, scrubMax * Math.min(0.68, relCap + 0.06), effC * (0.95 + 0.12 * monoT));
+    const scrubRgb = oklabTripleToSrgb(scrubL, Math.cos(hue) * scrubC, Math.sin(hue) * scrubC);
+
+    return {
+      toneRgb: `${toneRgb[0]}, ${toneRgb[1]}, ${toneRgb[2]}`,
+      botRgb: `${botRgb[0]}, ${botRgb[1]}, ${botRgb[2]}`,
+      chatHex: rgbTupleToHexStr(botRgb),
+      scrubRgb: `${scrubRgb[0]}, ${scrubRgb[1]}, ${scrubRgb[2]}`,
+      pos
+    };
+  }
+
+  function measureBannerAcidArea(img, nw, nh) {
+    const posY = (nw / nh) < 0.95 ? 0.12 : 0.20;
+    const targetAr = 390 / 313;
+    const srcAr = nw / nh;
+    let sx = 0;
+    let sy = 0;
+    let sw = nw;
+    let sh = nh;
+    if (srcAr > targetAr) {
+      sw = nh * targetAr;
+      sx = (nw - sw) * 0.5;
+    } else {
+      sh = nw / targetAr;
+      sy = (nh - sh) * posY;
+    }
+    const cw = 48;
+    const ch = 38;
+    const canvas = document.createElement('canvas');
+    canvas.width = cw;
+    canvas.height = ch;
+    const ctx = canvas.getContext('2d', { willReadFrequently: true });
+    ctx.fillStyle = '#141519';
+    ctx.fillRect(0, 0, cw, ch);
+    ctx.drawImage(img, sx, sy, sw, sh, 0, 0, cw, ch);
+    const data = ctx.getImageData(0, 0, cw, ch).data;
+    canvas.width = 0;
+    canvas.height = 0;
+
+    let acidCount = 0;
+    const total = cw * ch;
+    for (let i = 0; i < data.length; i += 4) {
+      const r = data[i];
+      const g = data[i + 1];
+      const b = data[i + 2];
+      const maxC = r > g ? (r > b ? r : b) : (g > b ? g : b);
+      const minC = r < g ? (r < b ? r : b) : (g < b ? g : b);
+      const cRel = (maxC - minC) / 255;
+      if (cRel <= 0.32) continue;
+      const L = rgbToOklabTriple(r, g, b)[0];
+      if (L <= 0.60) continue;
+      const E = Math.pow(L, 1.4) * cRel;
+      if (E > 0.46) acidCount += 1;
+    }
+    return total > 0 ? acidCount / total : 0;
+  }
+
+  function buildBannerAcidLut(strength) {
+    const N = 17;
+    const lut = new Float32Array(N * N * N * 3);
+    const inv16 = 255 / 16;
+    for (let ri = 0; ri < N; ri++) {
+      const r8 = ri * inv16;
+      for (let gi = 0; gi < N; gi++) {
+        const g8 = gi * inv16;
+        for (let bi = 0; bi < N; bi++) {
+          const b8 = bi * inv16;
+          const base = ((ri * N + gi) * N + bi) * 3;
+          const maxC = r8 > g8 ? (r8 > b8 ? r8 : b8) : (g8 > b8 ? g8 : b8);
+          const minC = r8 < g8 ? (r8 < b8 ? r8 : b8) : (g8 < b8 ? g8 : b8);
+          const cRel = (maxC - minC) / 255;
+          const lab = rgbToOklabTriple(r8, g8, b8);
+          const L = lab[0];
+          const a = lab[1];
+          const b = lab[2];
+          const E = Math.pow(Math.max(0, L), 1.4) * cRel;
+          const w = bannerSmoothstep(0.28, 0.62, E) * bannerSmoothstep(0.54, 0.74, L) * strength;
+          if (w <= 1e-5) {
+            lut[base] = r8;
+            lut[base + 1] = g8;
+            lut[base + 2] = b8;
+            continue;
+          }
+          const C = Math.hypot(a, b);
+          const hDeg = ((Math.atan2(b, a) * 180) / Math.PI + 360) % 360;
+          const dL = 0.19 * w;
+          const dC = 0.25 * w;
+          const angY = ((hDeg - 106 + 540) % 360) - 180;
+          const dhY = -11.5 * Math.exp(-0.5 * (angY / 16) * (angY / 16));
+          const angG = ((hDeg - 142 + 540) % 360) - 180;
+          const dhG = 4.5 * Math.exp(-0.5 * (angG / 13) * (angG / 13));
+          const h2Rad = ((hDeg + (dhY + dhG) * w) * Math.PI) / 180;
+          const L2 = L * (1 - dL);
+          const C2 = C * (1 - dC);
+          const out = oklabTripleToSrgb(L2, Math.cos(h2Rad) * C2, Math.sin(h2Rad) * C2);
+          lut[base] = out[0];
+          lut[base + 1] = out[1];
+          lut[base + 2] = out[2];
+        }
+      }
+    }
+    return lut;
+  }
+
+  function renderTamedBannerBlob(img, nw, nh, strength) {
+    return new Promise((resolve) => {
+      try {
+        const scale = Math.min(1, BANNER_TAME_MAX_DIM / Math.max(nw, nh));
+        const tw = Math.max(1, Math.round(nw * scale));
+        const th = Math.max(1, Math.round(nh * scale));
+        const canvas = document.createElement('canvas');
+        canvas.width = tw;
+        canvas.height = th;
+        const ctx = canvas.getContext('2d', { willReadFrequently: true });
+        ctx.imageSmoothingEnabled = true;
+        ctx.imageSmoothingQuality = 'high';
+        ctx.drawImage(img, 0, 0, nw, nh, 0, 0, tw, th);
+
+        const imgData = ctx.getImageData(0, 0, tw, th);
+        const px = imgData.data;
+        const lut = buildBannerAcidLut(strength);
+        const N = 17;
+        const strideG = N * 3;
+        const strideR = N * N * 3;
+        const kScale = 16 / 255;
+
+        for (let i = 0; i < px.length; i += 4) {
+          if (px[i + 3] === 0) continue;
+          const rf = px[i] * kScale;
+          const gf = px[i + 1] * kScale;
+          const bf = px[i + 2] * kScale;
+          const r0 = rf >= 15 ? 15 : (rf | 0);
+          const g0 = gf >= 15 ? 15 : (gf | 0);
+          const b0 = bf >= 15 ? 15 : (bf | 0);
+          const dr = rf - r0;
+          const dg = gf - g0;
+          const db = bf - b0;
+          const idr = 1 - dr;
+          const idg = 1 - dg;
+          const idb = 1 - db;
+
+          const i000 = r0 * strideR + g0 * strideG + b0 * 3;
+          const i100 = i000 + strideR;
+          const i010 = i000 + strideG;
+          const i110 = i100 + strideG;
+          const i001 = i000 + 3;
+          const i101 = i100 + 3;
+          const i011 = i010 + 3;
+          const i111 = i110 + 3;
+
+          const w000 = idr * idg * idb;
+          const w100 = dr * idg * idb;
+          const w010 = idr * dg * idb;
+          const w110 = dr * dg * idb;
+          const w001 = idr * idg * db;
+          const w101 = dr * idg * db;
+          const w011 = idr * dg * db;
+          const w111 = dr * dg * db;
+
+          px[i] = Math.round(
+            lut[i000] * w000 + lut[i100] * w100 + lut[i010] * w010 + lut[i110] * w110 +
+            lut[i001] * w001 + lut[i101] * w101 + lut[i011] * w011 + lut[i111] * w111
+          );
+          px[i + 1] = Math.round(
+            lut[i000 + 1] * w000 + lut[i100 + 1] * w100 + lut[i010 + 1] * w010 + lut[i110 + 1] * w110 +
+            lut[i001 + 1] * w001 + lut[i101 + 1] * w101 + lut[i011 + 1] * w011 + lut[i111 + 1] * w111
+          );
+          px[i + 2] = Math.round(
+            lut[i000 + 2] * w000 + lut[i100 + 2] * w100 + lut[i010 + 2] * w010 + lut[i110 + 2] * w110 +
+            lut[i001 + 2] * w001 + lut[i101 + 2] * w101 + lut[i011 + 2] * w011 + lut[i111 + 2] * w111
+          );
+        }
+
+        ctx.putImageData(imgData, 0, 0);
+        const finish = (blob) => {
+          canvas.width = 0;
+          canvas.height = 0;
+          resolve(blob || null);
+        };
+        if (typeof canvas.toBlob === 'function') {
+          canvas.toBlob((blob) => finish(blob), 'image/jpeg', BANNER_TAME_JPEG_Q);
+        } else {
+          const url = canvas.toDataURL('image/jpeg', BANNER_TAME_JPEG_Q);
+          const parsed = APP.media && typeof APP.media.dataUrlToBlob === 'function'
+            ? APP.media.dataUrlToBlob(url, 'image/jpeg')
+            : null;
+          finish(parsed && parsed.blob ? parsed.blob : null);
+        }
+      } catch (_) {
+        resolve(null);
+      }
+    });
+  }
+
+  function loadImageElement(src) {
+    return new Promise((resolve) => {
+      const img = new Image();
+      img.onload = () => resolve(img);
+      img.onerror = () => resolve(null);
+      img.src = src;
+    });
+  }
+
+  function resolveBannerAsset(dataUrl) {
     if (!dataUrl) return Promise.resolve(null);
     if (bannerToneCache.has(dataUrl)) {
       return Promise.resolve(bannerToneCache.get(dataUrl));
     }
-    return new Promise((resolve) => {
-      const img = new Image();
-      img.onload = () => {
-        try {
-          const nw = img.naturalWidth || img.width || 1;
-          const nh = img.naturalHeight || img.height || 1;
-          const pos = (nw / nh) < 0.95 ? 'center 12%' : 'center 20%';
-          const cw = 36;
-          const ch = 36;
-          const canvas = document.createElement('canvas');
-          canvas.width = cw;
-          canvas.height = ch;
-          const ctx = canvas.getContext('2d', { willReadFrequently: true });
-          ctx.fillStyle = '#141519';
-          ctx.fillRect(0, 0, cw, ch);
-          ctx.drawImage(img, 0, 0, nw, nh, 0, 0, cw, ch);
-          const data = ctx.getImageData(0, 0, cw, ch).data;
-          canvas.width = 0;
-          canvas.height = 0;
-
-          const N_BINS = 24;
-          const bins = new Float64Array(N_BINS);
-          const pxA = new Float32Array(cw * ch);
-          const pxB = new Float32Array(cw * ch);
-          const pxC = new Float32Array(cw * ch);
-          const pxH = new Float32Array(cw * ch);
-          let lSum = 0;
-          let sceneCSum = 0;
-          let sceneASum = 0;
-          let sceneBSum = 0;
-
-          for (let y = 0; y < ch; y++) {
-            const topW = y < 12 ? 1.35 : 1.0;
-            for (let x = 0; x < cw; x++) {
-              const p = y * cw + x;
-              const idx = p * 4;
-              const lab = rgbToOklabTriple(data[idx], data[idx + 1], data[idx + 2]);
-              const L = lab[0];
-              const a = lab[1];
-              const b = lab[2];
-              const C = Math.hypot(a, b);
-              const H = Math.atan2(b, a);
-              pxA[p] = a;
-              pxB[p] = b;
-              pxC[p] = C;
-              pxH[p] = H;
-              lSum += L;
-              sceneCSum += C;
-              sceneASum += a;
-              sceneBSum += b;
-              if (C >= 0.014) {
-                const edgeW = (x < 7 || x >= cw - 7) ? 1.25 : 1.0;
-                const lW = (L >= 0.08 && L <= 0.92) ? 1.0 : 0.55;
-                const bi = Math.floor(((H + Math.PI) / (2 * Math.PI)) * N_BINS) % N_BINS;
-                bins[(bi + N_BINS) % N_BINS] += topW * edgeW * lW * Math.pow(C, 0.95);
-              }
+    const fp = computeBannerFingerprint(dataUrl);
+    if (fp && bannerInflight.has(fp)) {
+      return bannerInflight.get(fp);
+    }
+    const work = (async () => {
+      try {
+        if (fp) {
+          const cached = await bannerKvGet(BANNER_CACHE_PREFIX + fp);
+          if (cached && cached.ver === BANNER_CACHE_VER && cached.tone && cached.tone.botRgb) {
+            let objectUrl = '';
+            let renderUrl = dataUrl;
+            const isTamedBlob = Boolean(cached.tamed && typeof Blob !== 'undefined' && cached.blob instanceof Blob);
+            if (isTamedBlob) {
+              objectUrl = URL.createObjectURL(cached.blob);
+              renderUrl = objectUrl;
             }
+            const entry = { tone: cached.tone, renderUrl, objectUrl, tamed: isTamedBlob, fp };
+            putBannerRamCache(dataUrl, entry);
+            return entry;
           }
-
-          let peakBin = 0;
-          let peakVal = -1;
-          for (let i = 0; i < N_BINS; i++) {
-            const sm = 0.22 * bins[(i - 1 + N_BINS) % N_BINS] + 0.56 * bins[i] + 0.22 * bins[(i + 1) % N_BINS];
-            if (sm > peakVal) {
-              peakVal = sm;
-              peakBin = i;
-            }
-          }
-          const peakAngle = ((peakBin + 0.5) / N_BINS) * 2 * Math.PI - Math.PI;
-          const avgL = Math.max(0, Math.min(1, lSum / (cw * ch)));
-          const meanSceneC = sceneCSum / (cw * ch);
-
-          let wTot = 0;
-          let aTot = 0;
-          let bTot = 0;
-          const maxAngDist = Math.PI / 3;
-          for (let y = 0; y < ch; y++) {
-            const topW = y < 12 ? 1.35 : 1.0;
-            for (let x = 0; x < cw; x++) {
-              const p = y * cw + x;
-              const C = pxC[p];
-              if (C < 0.010) continue;
-              const d = Math.abs(Math.atan2(Math.sin(pxH[p] - peakAngle), Math.cos(pxH[p] - peakAngle)));
-              if (d <= maxAngDist) {
-                const edgeW = (x < 7 || x >= cw - 7) ? 1.25 : 1.0;
-                const w = topW * edgeW * (0.20 + 4.0 * C) * Math.cos(d * 1.5);
-                aTot += pxA[p] * w;
-                bTot += pxB[p] * w;
-                wTot += w;
-              }
-            }
-          }
-
-          let hue = 0;
-          let effC = 0;
-          if (wTot > 1e-6) {
-            const domA = aTot / wTot;
-            const domB = bTot / wTot;
-            hue = Math.atan2(domB, domA);
-            effC = Math.min(Math.hypot(domA, domB), meanSceneC * 2.0);
-          }
-
-          const hueDeg = (hue * 180) / Math.PI;
-          const totalPx = cw * ch;
-          const vecC = Math.hypot(sceneASum / totalPx, sceneBSum / totalPx);
-          const coherence = vecC / Math.max(1e-6, meanSceneC);
-          const rawCohT = Math.max(0, Math.min(1, (coherence - 0.48) / 0.42));
-          const smoothCohT = rawCohT * rawCohT * (3 - 2 * rawCohT);
-          const vecStrength = Math.max(0, Math.min(1, (vecC - 0.014) / 0.028));
-          const monoT = smoothCohT * vecStrength;
-
-          const [splitRel, monoRel] = bannerHueSplitAndMonoRatio(hueDeg);
-          const satTrim = 0.81;
-          const relCap = (splitRel + (monoRel - splitRel) * monoT) * satTrim;
-          const absCap = (0.049 + 0.008 * monoT) * satTrim;
-
-          const botL = 0.252 + 0.030 * avgL;
-          const cMaxRef = maxSrgbChromaAt(0.242, hue);
-          const cMaxBot = maxSrgbChromaAt(botL, hue);
-          const cCap = Math.min(absCap, relCap * cMaxRef);
-          let botC = 0;
-          if (effC > 1e-5) {
-            const softC = cCap * (1 - Math.exp(-effC / Math.max(0.010, cCap * 0.48)));
-            const neutralGate = Math.min(1, Math.max(0, (effC - 0.005) / 0.012));
-            botC = Math.min(softC, effC * (0.98 + 0.18 * monoT) * satTrim, cMaxBot * 0.95) * neutralGate;
-          }
-          const botRgb = oklabTripleToSrgb(botL, Math.cos(hue) * botC, Math.sin(hue) * botC);
-
-          const toneL = Math.min(0.315, botL + 0.018);
-          const toneMax = maxSrgbChromaAt(toneL, hue);
-          const toneC = Math.min(0.060, toneMax * 0.95, botC * 1.04);
-          const toneRgb = oklabTripleToSrgb(toneL, Math.cos(hue) * toneC, Math.sin(hue) * toneC);
-
-          const scrubL = 0.375 + 0.035 * avgL;
-          const scrubMax = maxSrgbChromaAt(scrubL, hue);
-          const scrubC = Math.min(0.064, scrubMax * Math.min(0.68, relCap + 0.06), effC * (0.95 + 0.12 * monoT));
-          const scrubRgb = oklabTripleToSrgb(scrubL, Math.cos(hue) * scrubC, Math.sin(hue) * scrubC);
-
-          const result = {
-            toneRgb: `${toneRgb[0]}, ${toneRgb[1]}, ${toneRgb[2]}`,
-            botRgb: `${botRgb[0]}, ${botRgb[1]}, ${botRgb[2]}`,
-            chatHex: rgbTupleToHexStr(botRgb),
-            scrubRgb: `${scrubRgb[0]}, ${scrubRgb[1]}, ${scrubRgb[2]}`,
-            pos
-          };
-          while (bannerToneCache.size >= MAX_PILL_BG_LIGHT_CACHE) {
-            const firstKey = bannerToneCache.keys().next().value;
-            if (firstKey === undefined) break;
-            bannerToneCache.delete(firstKey);
-          }
-          bannerToneCache.set(dataUrl, result);
-          resolve(result);
-        } catch (_) {
-          resolve(null);
         }
-      };
-      img.onerror = () => resolve(null);
-      img.src = dataUrl;
-    });
+
+        const img = await loadImageElement(dataUrl);
+        if (!img) return null;
+        const nw = img.naturalWidth || img.width || 1;
+        const nh = img.naturalHeight || img.height || 1;
+
+        // 1. Extract ambient tone strictly from the untouched original image
+        const tone = extractBannerToneFromImage(img, nw, nh);
+
+        // 2. Measure acid coverage strictly on visible banner crop; skip animated GIFs
+        const isGif = /^data:image\/gif/i.test(dataUrl);
+        const acidArea = isGif ? 0 : measureBannerAcidArea(img, nw, nh);
+        const strength = isGif ? 0 : bannerSmoothstep(0.25, 0.48, acidArea);
+
+        let blob = null;
+        let objectUrl = '';
+        let renderUrl = dataUrl;
+        let tamed = false;
+
+        if (strength > 0) {
+          blob = await renderTamedBannerBlob(img, nw, nh, strength);
+          if (blob) {
+            tamed = true;
+            objectUrl = URL.createObjectURL(blob);
+            renderUrl = objectUrl;
+          }
+        }
+
+        const entry = { tone, renderUrl, objectUrl, tamed, fp };
+        putBannerRamCache(dataUrl, entry);
+
+        if (fp) {
+          bannerKvPut(BANNER_CACHE_PREFIX + fp, {
+            ver: BANNER_CACHE_VER,
+            tone,
+            tamed,
+            acidArea: Number(acidArea.toFixed(4)),
+            blob: tamed ? blob : null
+          }).then((ok) => {
+            if (ok) registerBannerCacheKey(fp);
+          }).catch(() => {});
+        }
+        return entry;
+      } catch (_) {
+        return null;
+      } finally {
+        if (fp) bannerInflight.delete(fp);
+      }
+    })();
+
+    if (fp) bannerInflight.set(fp, work);
+    return work;
   }
 
   function applyDockBannerVisual(dataUrl) {
@@ -3496,6 +3983,7 @@
     if (!dockBannerEl) return;
     bannerToneReqId += 1;
     const reqId = bannerToneReqId;
+    activeBannerDataUrl = dataUrl || '';
     if (!dataUrl) {
       activeBannerChatHex = '';
       dockBannerEl.classList.remove('has-banner-img');
@@ -3515,13 +4003,17 @@
       syncBannerThemeColor();
       return;
     }
-    const safeUrl = `url("${dataUrl.replace(/"/g, '\\"')}")`;
-    if (dockBannerEl.style.getPropertyValue('--dock-banner-img') !== safeUrl) {
-      dockBannerEl.style.setProperty('--dock-banner-img', safeUrl);
-    }
-    dockBannerEl.classList.add('has-banner-img');
-    if (bottomDockEl) bottomDockEl.classList.add('has-banner-img');
-    const applyTone = (tone) => {
+
+    const applyBannerEntry = (entry) => {
+      const targetUrl = (entry && entry.renderUrl) ? entry.renderUrl : dataUrl;
+      const safeUrl = `url("${targetUrl.replace(/"/g, '\\"')}")`;
+      if (dockBannerEl.style.getPropertyValue('--dock-banner-img') !== safeUrl) {
+        dockBannerEl.style.setProperty('--dock-banner-img', safeUrl);
+      }
+      dockBannerEl.classList.add('has-banner-img');
+      if (bottomDockEl) bottomDockEl.classList.add('has-banner-img');
+
+      const tone = entry && entry.tone;
       if (!tone) return;
       dockBannerEl.style.setProperty('--dock-banner-tone-rgb', tone.toneRgb);
       dockBannerEl.style.setProperty('--dock-banner-tone-bot-rgb', tone.botRgb);
@@ -3537,13 +4029,15 @@
       activeBannerChatHex = tone.chatHex || '';
       syncBannerThemeColor();
     };
+
     if (bannerToneCache.has(dataUrl)) {
-      applyTone(bannerToneCache.get(dataUrl));
+      applyBannerEntry(bannerToneCache.get(dataUrl));
       return;
     }
-    computeBannerFadeTone(dataUrl).then((tone) => {
+
+    resolveBannerAsset(dataUrl).then((entry) => {
       if (reqId !== bannerToneReqId) return;
-      applyTone(tone);
+      applyBannerEntry(entry);
     });
   }
 
@@ -3678,6 +4172,7 @@
       state.personaDraft[isAvatar ? 'avatar' : 'pillBg'] = normalized;
       syncPersonaUI();
       persistSettings();
+      if (!isAvatar) schedulePruneOrphanBannerCache();
       showToast(isAvatar ? 'Avatar loaded' : 'Background image loaded');
     } catch (_) {
       showToast('Failed to load image');
