@@ -7625,7 +7625,7 @@ html.t2-collapsed body.hands-free-active .bottom-dock::after {
 .dock-banner {
   --dock-banner-tone-rgb: 20, 21, 25;
   --dock-banner-tone-bot-rgb: 14, 15, 18;
-  --dock-banner-blur-h: calc(max(49px, calc(var(--safe-bottom) + 23px)) + 148px);
+  --dock-banner-blur-h: calc(max(49px, calc(var(--safe-bottom) + 23px)) + 172px);
   --banner-drag-y: 0px;
   position: absolute;
   left: 0;
@@ -7759,18 +7759,22 @@ body.is-mic-swiping .dock-banner {
   background: linear-gradient(
     to bottom,
     rgba(var(--dock-banner-tone-bot-rgb), 0) 0%,
-    rgba(var(--dock-banner-tone-bot-rgb), 0.001) 8.3%,
-    rgba(var(--dock-banner-tone-bot-rgb), 0.014) 16.7%,
-    rgba(var(--dock-banner-tone-bot-rgb), 0.052) 25%,
-    rgba(var(--dock-banner-tone-bot-rgb), 0.126) 33.3%,
-    rgba(var(--dock-banner-tone-bot-rgb), 0.237) 41.7%,
-    rgba(var(--dock-banner-tone-bot-rgb), 0.379) 50%,
-    rgba(var(--dock-banner-tone-bot-rgb), 0.538) 58.3%,
-    rgba(var(--dock-banner-tone-bot-rgb), 0.695) 66.7%,
-    rgba(var(--dock-banner-tone-bot-rgb), 0.827) 75%,
-    rgba(var(--dock-banner-tone-bot-rgb), 0.918) 83.3%,
-    rgba(var(--dock-banner-tone-bot-rgb), 0.962) 91.7%,
-    rgba(var(--dock-banner-tone-bot-rgb), 0.970) 100%
+    rgba(var(--dock-banner-tone-bot-rgb), 0.007) 6.2%,
+    rgba(var(--dock-banner-tone-bot-rgb), 0.037) 12.5%,
+    rgba(var(--dock-banner-tone-bot-rgb), 0.093) 18.8%,
+    rgba(var(--dock-banner-tone-bot-rgb), 0.172) 25%,
+    rgba(var(--dock-banner-tone-bot-rgb), 0.268) 31.2%,
+    rgba(var(--dock-banner-tone-bot-rgb), 0.376) 37.5%,
+    rgba(var(--dock-banner-tone-bot-rgb), 0.489) 43.8%,
+    rgba(var(--dock-banner-tone-bot-rgb), 0.599) 50%,
+    rgba(var(--dock-banner-tone-bot-rgb), 0.702) 56.2%,
+    rgba(var(--dock-banner-tone-bot-rgb), 0.792) 62.5%,
+    rgba(var(--dock-banner-tone-bot-rgb), 0.867) 68.8%,
+    rgba(var(--dock-banner-tone-bot-rgb), 0.925) 75%,
+    rgba(var(--dock-banner-tone-bot-rgb), 0.965) 81.2%,
+    rgba(var(--dock-banner-tone-bot-rgb), 0.988) 87.5%,
+    rgba(var(--dock-banner-tone-bot-rgb), 0.998) 93.8%,
+    rgb(var(--dock-banner-tone-bot-rgb)) 100%
   );
 }
 
