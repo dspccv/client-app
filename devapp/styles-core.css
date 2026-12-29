@@ -7722,38 +7722,38 @@ html.t2-collapsed body.hands-free-active .bottom-dock::after {
   transition: none;
 }
 
-/* Clean recessed chat-to-banner drop shadow (1px bevel lip + continuous dual-exponential AO & penumbra) */
+/* Perceptually uniform chat-to-banner overhang shadow:
+   - ::before (mix-blend-mode: darken) compresses bright bokeh/highlights at the seam without over-crushing dark zones
+   - ::after (hidden 14px overhang + visible 1px bevel lip, clipped by overflow: hidden) casts a native Gaussian shadow */
 .dock-banner::before {
   content: "";
   position: absolute;
   top: 0.5px;
   left: 0;
   right: 0;
-  height: 22px;
+  height: 22.5px;
   z-index: 3;
   pointer-events: none;
+  mix-blend-mode: darken;
   background: linear-gradient(
     to bottom,
-    rgba(0, 0, 0, 0.680) 0%,
-    rgba(0, 0, 0, 0.464) 5%,
-    rgba(0, 0, 0, 0.304) 11%,
-    rgba(0, 0, 0, 0.196) 18%,
-    rgba(0, 0, 0, 0.120) 27%,
-    rgba(0, 0, 0, 0.072) 38%,
-    rgba(0, 0, 0, 0.043) 50%,
-    rgba(0, 0, 0, 0.023) 64%,
-    rgba(0, 0, 0, 0.010) 79%,
-    rgba(0, 0, 0, 0) 100%
+    rgba(16, 16, 16, 0.78) 0%,
+    rgba(46, 46, 46, 0.66) 12%,
+    rgba(88, 88, 88, 0.50) 28%,
+    rgba(138, 138, 138, 0.32) 48%,
+    rgba(192, 192, 192, 0.14) 70%,
+    rgba(232, 232, 232, 0.04) 88%,
+    rgba(255, 255, 255, 0) 100%
   );
 }
 
 .dock-banner::after {
   content: "";
   position: absolute;
-  top: 0;
-  left: 0;
-  right: 0;
-  height: 1px;
+  top: -14px;
+  left: -24px;
+  right: -24px;
+  height: 15px;
   z-index: 4;
   pointer-events: none;
   background-color: var(--cs-chat-bg, #000000);
@@ -7765,6 +7765,12 @@ html.t2-collapsed body.hands-free-active .bottom-dock::after {
     rgba(255, 255, 255, 0.055) 86%,
     rgba(255, 255, 255, 0.025) 100%
   );
+  background-size: 100% 1px;
+  background-position: bottom;
+  background-repeat: no-repeat;
+  box-shadow:
+    0 1px 4px rgba(0, 0, 0, 0.52),
+    0 3px 16px rgba(0, 0, 0, 0.56);
 }
 
 html.has-dock-banner-bg:not(.t2-collapsed) .dock-banner::after {
@@ -7833,7 +7839,7 @@ body.is-mic-swiping .dock-banner {
 }
 
 .dock-banner.has-banner-img .dock-banner-fade {
-  display: block;
+  display: none;
   background: linear-gradient(
     to bottom,
     rgba(var(--dock-banner-tone-bot-rgb), 0) 0%,
