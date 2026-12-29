@@ -1027,6 +1027,81 @@
     thinkingBtnLabel.classList.remove('hidden');
   }
 
+  /* =========================================================================
+     1A. FLOATING HEADER BURGER MENU (Search & Settings)
+     ========================================================================= */
+  const headerBurgerBtn = document.getElementById('btn-header-burger');
+  const headerBurgerBackdrop = document.getElementById('headerBurgerBackdrop');
+  const headerBurgerMenu = document.getElementById('headerBurgerMenu');
+
+  function isHeaderBurgerOpen() {
+    return Boolean(headerBurgerMenu && headerBurgerMenu.classList.contains('open'));
+  }
+
+  function closeHeaderBurger() {
+    if (headerBurgerMenu) {
+      headerBurgerMenu.classList.remove('open');
+      headerBurgerMenu.setAttribute('aria-hidden', 'true');
+    }
+    if (headerBurgerBackdrop) {
+      headerBurgerBackdrop.classList.remove('visible');
+      headerBurgerBackdrop.setAttribute('aria-hidden', 'true');
+    }
+    if (headerBurgerBtn) {
+      headerBurgerBtn.classList.remove('is-active');
+      headerBurgerBtn.setAttribute('aria-expanded', 'false');
+    }
+  }
+
+  function openHeaderBurger() {
+    if (!headerBurgerMenu || state.micState !== 'idle' || state.micStarting) return;
+    if (state.openPopover && ui.closePopover) ui.closePopover();
+    if (state.activeBottomPanel) setBottomPanel(null);
+    if (isAnyPickerOpen()) {
+      closePersonaPicker();
+      closeVoicePicker();
+    }
+    if (ui.isVoicePresetContextMenuOpen && ui.isVoicePresetContextMenuOpen()) {
+      ui.closeVoicePresetContextMenu();
+    }
+    if (isEditableTarget(document.activeElement) && typeof document.activeElement.blur === 'function') {
+      document.activeElement.blur();
+    }
+    headerBurgerMenu.classList.add('open');
+    headerBurgerMenu.setAttribute('aria-hidden', 'false');
+    if (headerBurgerBackdrop) {
+      headerBurgerBackdrop.classList.add('visible');
+      headerBurgerBackdrop.setAttribute('aria-hidden', 'false');
+    }
+    if (headerBurgerBtn) {
+      headerBurgerBtn.classList.add('is-active');
+      headerBurgerBtn.setAttribute('aria-expanded', 'true');
+    }
+  }
+
+  if (headerBurgerBtn) {
+    headerBurgerBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (state.micState !== 'idle' || state.micStarting) return;
+      if (isHeaderBurgerOpen()) closeHeaderBurger();
+      else openHeaderBurger();
+    });
+  }
+
+  if (headerBurgerBackdrop) {
+    headerBurgerBackdrop.addEventListener('click', (e) => {
+      e.stopPropagation();
+      closeHeaderBurger();
+    });
+  }
+
+  if (headerBurgerMenu) {
+    headerBurgerMenu.addEventListener('click', (e) => {
+      const item = e.target && e.target.closest ? e.target.closest('.header-burger-item') : null;
+      if (item) closeHeaderBurger();
+    });
+  }
+
   function setBottomPanel(nextPanel) {
     if ((state.micState !== 'idle' || state.micStarting) && nextPanel !== null) return;
     const prevPanel = state.activeBottomPanel;
@@ -1037,6 +1112,9 @@
     if (nextPanel !== null && isAnyPickerOpen()) {
       closePersonaPicker();
       closeVoicePicker();
+    }
+    if (isHeaderBurgerOpen()) {
+      closeHeaderBurger();
     }
     if (state.openPopover && ui.closePopover) {
       ui.closePopover();
@@ -1928,7 +2006,7 @@
     if (state.handsFree) return true;
     if (state.micState !== 'idle' || state.micStarting) return true;
     if (typeof isAudioControlLocked === 'function' && isAudioControlLocked()) return true;
-    if (state.activeBottomPanel || state.openPopover || isAnyPickerOpen()) return true;
+    if (state.activeBottomPanel || state.openPopover || isAnyPickerOpen() || isHeaderBurgerOpen()) return true;
     if (drawer && drawer.classList.contains('open')) return true;
     if (historyDrawerEl && historyDrawerEl.classList.contains('open')) return true;
     if (APP.modal && typeof APP.modal.isOpen === 'function' && APP.modal.isOpen()) return true;
@@ -2574,6 +2652,8 @@
         closeConfirmDialog();
       } else if (ui.isVoicePresetContextMenuOpen && ui.isVoicePresetContextMenuOpen()) {
         ui.closeVoicePresetContextMenu();
+      } else if (isHeaderBurgerOpen()) {
+        closeHeaderBurger();
       } else if (state.openPopover && ui.closePopover) {
         ui.closePopover();
       } else if (isAnyPickerOpen()) {
@@ -2927,6 +3007,7 @@
     if (ui.renderPersonaLoreList) ui.renderPersonaLoreList();
   });
   bus.on('mic:starting', () => {
+    closeHeaderBurger();
     if (typeof cancelActiveMicSwipe === 'function') cancelActiveMicSwipe(false);
     stopAudioDockEqLoop(false);
     if (ui.closeCardExportModal) ui.closeCardExportModal();
@@ -3607,6 +3688,8 @@
     syncFloatingPanelsPosition,
     updateScrollBottomBtn,
     syncHeaderUI,
+    isHeaderBurgerOpen,
+    closeHeaderBurger,
     setBottomPanel,
     toggleBottomPanel,
     isPersonaPickerOpen,

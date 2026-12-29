@@ -3291,9 +3291,14 @@
           const botC = targetC * 0.82;
           const botRgb = oklabTripleToSrgb(botL, Math.cos(hue) * botC, Math.sin(hue) * botC);
 
+          const scrubL = 0.365 + 0.035 * avgL;
+          const scrubC = Math.min(0.055, chroma * (0.95 - 0.20 * avgL));
+          const scrubRgb = oklabTripleToSrgb(scrubL, Math.cos(hue) * scrubC, Math.sin(hue) * scrubC);
+
           const result = {
             toneRgb: `${toneRgb[0]}, ${toneRgb[1]}, ${toneRgb[2]}`,
             botRgb: `${botRgb[0]}, ${botRgb[1]}, ${botRgb[2]}`,
+            scrubRgb: `${scrubRgb[0]}, ${scrubRgb[1]}, ${scrubRgb[2]}`,
             pos
           };
           while (bannerToneCache.size >= MAX_PILL_BG_LIGHT_CACHE) {
@@ -3314,6 +3319,7 @@
 
   function applyDockBannerVisual(dataUrl) {
     const dockBannerEl = document.getElementById('dockBanner');
+    const bottomDockEl = document.getElementById('bottomDock');
     if (!dockBannerEl) return;
     bannerToneReqId += 1;
     const reqId = bannerToneReqId;
@@ -3323,18 +3329,26 @@
       dockBannerEl.style.removeProperty('--dock-banner-tone-rgb');
       dockBannerEl.style.removeProperty('--dock-banner-tone-bot-rgb');
       dockBannerEl.style.removeProperty('--dock-banner-pos');
+      if (bottomDockEl) {
+        bottomDockEl.classList.remove('has-banner-img');
+        bottomDockEl.style.removeProperty('--dock-banner-scrub-rgb');
+      }
       return;
     }
-    const safeUrl = `url("${dataUrl.replace(/"/g, '\"')}")`;
+    const safeUrl = `url("${dataUrl.replace(/"/g, '\\"')}")`;
     if (dockBannerEl.style.getPropertyValue('--dock-banner-img') !== safeUrl) {
       dockBannerEl.style.setProperty('--dock-banner-img', safeUrl);
     }
     dockBannerEl.classList.add('has-banner-img');
+    if (bottomDockEl) bottomDockEl.classList.add('has-banner-img');
     const applyTone = (tone) => {
       if (!tone) return;
       dockBannerEl.style.setProperty('--dock-banner-tone-rgb', tone.toneRgb);
       dockBannerEl.style.setProperty('--dock-banner-tone-bot-rgb', tone.botRgb);
       dockBannerEl.style.setProperty('--dock-banner-pos', tone.pos);
+      if (bottomDockEl && tone.scrubRgb) {
+        bottomDockEl.style.setProperty('--dock-banner-scrub-rgb', tone.scrubRgb);
+      }
     };
     if (bannerToneCache.has(dataUrl)) {
       applyTone(bannerToneCache.get(dataUrl));
