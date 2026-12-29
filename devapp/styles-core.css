@@ -7439,7 +7439,7 @@ html.cs-override .fab-cluster.is-preview-mode:not([data-fab-dir="static"]) .fab-
 
 html.t2-collapsed .chat-feed {
   margin-bottom: 0;
-  padding-bottom: calc(max(49px, calc(var(--safe-bottom) + 23px)) + 132px + var(--feed-composer-extra) + var(--feed-top-snap-pad, 0px));
+  padding-bottom: calc(max(49px, calc(var(--safe-bottom) + 23px)) + 154px + var(--feed-composer-extra) + var(--feed-top-snap-pad, 0px));
 }
 
 /* Expanded dock spans banner height: symmetric pills pinned to bottom above composer; banner fills behind */
@@ -7562,8 +7562,20 @@ html.cs-override body.kb-chat-open .bottom-dock::before {
   );
 }
 
-/* Keep chat bottom edge completely clean (no darkening inside chat; cast shadow falls strictly ONTO #dockBanner) */
-html:not(.t2-collapsed) .bottom-dock::after,
+/* Tight text feather above the crisp banner edge (open banner only); disabled in collapsed mode so chat glides under glass */
+html:not(.t2-collapsed) .bottom-dock::after {
+  left: 0;
+  right: 0;
+  top: auto;
+  bottom: calc(100% - 1px);
+  height: 12px;
+  z-index: -1;
+  opacity: 1;
+  transition:
+    bottom 0.30s cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 0.18s ease;
+}
+
 html.t2-collapsed .bottom-dock::after,
 body.kb-chat-open .bottom-dock::after {
   opacity: 0;
@@ -7593,8 +7605,8 @@ body.kb-chat-open .bottom-dock::after {
     opacity 0.22s ease;
 }
 
-/* Bold, structured cast shadow from the hovering chat sheet onto the top 1/5 (20%) of #dockBanner:
-   Holds dense body across the upper overhang zone (punchy, non-mushy) and rolls smoothly to 0 with zero hard bottom edge */
+/* Clean top-to-bottom linear cast shadow onto the top 1/5 (20%) of #dockBanner:
+   Lighter start from the chat edge + pure linear 2-stop ramp for a straight, non-meandering bottom boundary */
 .dock-banner::after {
   content: "";
   position: absolute;
@@ -7606,13 +7618,7 @@ body.kb-chat-open .bottom-dock::after {
   pointer-events: none;
   background: linear-gradient(
     to bottom,
-    rgba(0, 0, 0, 0.86) 0%,
-    rgba(0, 0, 0, 0.74) 16%,
-    rgba(0, 0, 0, 0.56) 34%,
-    rgba(0, 0, 0, 0.36) 54%,
-    rgba(0, 0, 0, 0.18) 72%,
-    rgba(0, 0, 0, 0.06) 86%,
-    rgba(0, 0, 0, 0.014) 94%,
+    rgba(0, 0, 0, 0.44) 0%,
     rgba(0, 0, 0, 0) 100%
   );
 }
@@ -8193,13 +8199,13 @@ html.cs-override:not(.t2-collapsed) .bottom-dock::before {
 
 /* ==========================================================================
    UNIFIED SINGLE-PLAQUE LIQUID GLASS DOCK (COLLAPSED BANNER MODE)
-   Merges Tier-2 controls + Composer input into one 24px glass card (matching .header-burger-menu),
-   separated by a feathered Liquid Glass optical bevel hairline (1 GPU backdrop layer total)
+   Merges Tier-2 controls + Composer input into one 130px (+30%) 30px-radius glass card
+   (matching the original composer pill corners), split 50/50 (65px / 65px) by a rounded white line
    ========================================================================== */
 html.t2-collapsed #bottomDock .dock-controls-stack {
   isolation: isolate;
   margin: 0 16px;
-  border-radius: 24px;
+  border-radius: 30px;
   background-color: var(--dock-glass-bg);
   background-image: var(--dock-glass-sheen);
   backdrop-filter: var(--dock-glass-blur);
@@ -8216,7 +8222,7 @@ html.t2-collapsed body.hands-free-active #bottomDock .dock-controls-stack {
   -webkit-backdrop-filter: none !important;
 }
 
-/* Continuous 1px diagonal specular rim wrapping the entire unified 24px plaque */
+/* Continuous 1px diagonal specular rim wrapping the entire unified 30px-radius plaque */
 html.t2-collapsed #bottomDock .dock-controls-stack::before {
   content: "";
   position: absolute;
@@ -8243,47 +8249,29 @@ html.t2-collapsed #bottomDock .dock-controls-stack::before {
   mask-composite: exclude;
 }
 
-/* Upper compartment (Tier-2 bar): dissolve separate pill frames into the unified glass sheet */
+/* Upper half (65px = exact 50% of 130px plaque): Tier-2 controls centered vertically */
 html.t2-collapsed #bottomDock .tier2-row {
   --t2-gap: 4px;
   position: relative;
-  height: 46px;
-  min-height: 46px;
+  height: 65px;
+  min-height: 65px;
   margin: 0;
-  padding: 4px 8px 4px;
+  padding: 0 12px;
   pointer-events: auto;
 }
 
-/* Feathered Liquid Glass optical bevel divider (1px recessed dark etch + 1px luminous edge catch) */
+/* Plain white rounded-cap divider line centered exactly on the 50/50 split (y = 65px) */
 html.t2-collapsed #bottomDock .tier2-row::after {
   content: "";
   position: absolute;
-  left: 14px;
-  right: 14px;
-  bottom: 0;
+  left: 16px;
+  right: 16px;
+  bottom: -1px;
   height: 2px;
+  border-radius: 9999px;
+  background: rgba(255, 255, 255, 0.34);
   pointer-events: none;
   z-index: 3;
-  background-repeat: no-repeat;
-  background-size: 100% 1px, 100% 1px;
-  background-position: 0 0, 0 1px;
-  background-image:
-    linear-gradient(
-      90deg,
-      rgba(0, 0, 0, 0) 0%,
-      rgba(0, 0, 0, 0.34) 14%,
-      rgba(0, 0, 0, 0.42) 50%,
-      rgba(0, 0, 0, 0.34) 86%,
-      rgba(0, 0, 0, 0) 100%
-    ),
-    linear-gradient(
-      90deg,
-      rgba(255, 255, 255, 0) 0%,
-      rgba(255, 255, 255, 0.16) 18%,
-      rgba(255, 255, 255, 0.11) 52%,
-      rgba(255, 255, 255, 0.14) 84%,
-      rgba(255, 255, 255, 0) 100%
-    );
 }
 
 html.t2-collapsed #bottomDock .tier2-row .t2-agent-pair,
@@ -8297,8 +8285,8 @@ html.t2-collapsed #bottomDock .tier2-row .tier2-btn.t2-mode-pill.t2-handsfree.is
   backdrop-filter: none;
   -webkit-backdrop-filter: none;
   box-shadow: none;
-  height: 38px;
-  min-height: 38px;
+  height: 42px;
+  min-height: 42px;
 }
 
 html.t2-collapsed #bottomDock .tier2-row .t2-agent-pair,
@@ -8317,8 +8305,8 @@ html.t2-collapsed #bottomDock .tier2-row .t2-modes-pair {
 }
 
 html.t2-collapsed #bottomDock .tier2-row .tier2-btn.t2-mode-pill.t2-handsfree {
-  width: 38px;
-  min-width: 38px;
+  width: 40px;
+  min-width: 40px;
 }
 
 html.t2-collapsed #bottomDock .tier2-row .tier2-btn.t2-mode-pill.t2-handsfree:active {
@@ -8326,17 +8314,17 @@ html.t2-collapsed #bottomDock .tier2-row .tier2-btn.t2-mode-pill.t2-handsfree:ac
 }
 
 html.t2-collapsed #bottomDock .tier2-row .t2-scrub-bar {
-  height: 38px;
-  min-height: 38px;
+  height: 42px;
+  min-height: 42px;
 }
 
-/* Lower compartment (Composer): seamless bottom half of the same 24px Liquid Glass card */
+/* Lower half (65px = exact 50% of 130px plaque): Composer controls centered vertically */
 html.t2-collapsed body:not(.mic-recording):not(.mic-transcribing) #bottomDock .composer-capsule,
 html.t2-collapsed body.hands-free-active #bottomDock .composer-capsule {
   margin: 0;
-  min-height: 54px;
-  border-radius: 0 0 24px 24px;
-  padding: 5px 6px 6px;
+  min-height: 65px;
+  border-radius: 0 0 30px 30px;
+  padding: 10px 10px;
   background-color: transparent;
   background-image: none;
   backdrop-filter: none;
@@ -8346,8 +8334,8 @@ html.t2-collapsed body.hands-free-active #bottomDock .composer-capsule {
 
 html.t2-collapsed body:not(.mic-recording):not(.mic-transcribing) #bottomDock .composer-capsule.is-expanded,
 html.t2-collapsed body.hands-free-active #bottomDock .composer-capsule.is-expanded {
-  padding: 9px 10px 6px;
-  border-radius: 0 0 24px 24px;
+  padding: 12px 10px 10px;
+  border-radius: 0 0 30px 30px;
 }
 
 html.t2-collapsed body:not(.mic-recording):not(.mic-transcribing) #bottomDock .composer-capsule.is-mic-armed {
@@ -8853,6 +8841,17 @@ html.has-dock-banner-bg:not(.t2-collapsed) .top-header::after {
     rgba(var(--dock-banner-chat-bg-rgb, 20, 21, 25), 0.15) 85%,
     rgba(var(--dock-banner-chat-bg-rgb, 20, 21, 25), 0.05) 92%,
     rgba(var(--dock-banner-chat-bg-rgb, 20, 21, 25), 0) 100%
+  );
+}
+
+html.has-dock-banner-bg:not(.t2-collapsed) .bottom-dock::after {
+  background: linear-gradient(
+    to bottom,
+    rgba(var(--dock-banner-chat-bg-rgb, 20, 21, 25), 0) 0%,
+    rgba(var(--dock-banner-chat-bg-rgb, 20, 21, 25), 0.18) 32%,
+    rgba(var(--dock-banner-chat-bg-rgb, 20, 21, 25), 0.56) 66%,
+    rgba(var(--dock-banner-chat-bg-rgb, 20, 21, 25), 0.92) 90%,
+    var(--dock-banner-chat-bg, #141519) 100%
   );
 }
 
