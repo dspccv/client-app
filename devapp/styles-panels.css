@@ -6899,10 +6899,13 @@ html.pin-locked .pin-lock-cancel-btn {
   border-radius: 16px;
 }
 
-.popover-menu,
+.popover-menu {
+  border-radius: 23px;
+}
+
 .popover-menu.gemini-model-menu,
 .popover-menu.info-popover {
-  border-radius: 23px;
+  border-radius: 22px;
 }
 
 .popover-menu .model-opt,
@@ -6910,7 +6913,7 @@ html.pin-locked .pin-lock-cancel-btn {
 .popover-menu .mdd-thinking-group,
 .popover-menu .mdd-thinking-btn,
 .popover-menu .mdd-think-opt {
-  border-radius: 17px;
+  border-radius: 16px;
 }
 
 .popover-menu .mdd-search-input,
@@ -8388,45 +8391,55 @@ html.cs-override .media-mgr-card::before {
   pointer-events: none;
 }
 
-/* Header Multi-Endpoint Model Dropdown Accordions */
+/* Header Multi-Endpoint Model Dropdown Accordions (Apple Liquid Glass) */
 .popover-menu.gemini-model-menu .mdd-ep-group {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 3px;
+  margin-bottom: 2px;
+}
+
+.popover-menu.gemini-model-menu .mdd-ep-group:last-child {
+  margin-bottom: 0;
 }
 
 .popover-menu.gemini-model-menu .mdd-ep-row {
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: 5px;
   width: 100%;
 }
 
 .popover-menu.gemini-model-menu .mdd-ep-trigger {
   flex: 1;
   min-width: 0;
-  min-height: 38px;
+  min-height: 40px;
   padding: 6px 10px 6px 12px;
-  border-radius: 17px;
-  background-color: var(--panel-plaque-bg);
-  color: var(--menu-active-text, #f1f3f6);
+  border-radius: 16px;
+  background-color: rgba(255, 255, 255, 0.055);
+  box-shadow: inset 0 0 0 0.75px rgba(236, 240, 250, 0.08);
+  color: #eef1f8;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
   font-family: var(--font-sans);
-  font-size: 13.5px;
+  font-size: 14px;
   font-weight: 500;
+  letter-spacing: -0.01em;
   text-align: left;
-  transition: background-color 0.12s ease, color 0.12s ease;
+  transition: background-color 0.14s ease, color 0.14s ease, box-shadow 0.14s ease, transform 0.1s ease;
 }
 
 .popover-menu.gemini-model-menu .mdd-ep-trigger:active {
-  background-color: var(--panel-plaque-elevated-bg);
+  background-color: rgba(255, 255, 255, 0.13);
+  transform: scale(0.985);
 }
 
 .popover-menu.gemini-model-menu .mdd-ep-trigger.is-active-ep {
-  background-color: var(--panel-plaque-active-bg);
+  background-color: rgba(255, 255, 255, 0.095);
+  box-shadow: inset 0 0 0 0.75px rgba(236, 240, 250, 0.12);
+  color: #ffffff;
 }
 
 .popover-menu.gemini-model-menu .mdd-ep-title-wrap {
@@ -8445,8 +8458,9 @@ html.cs-override .media-mgr-card::before {
 
 .popover-menu.gemini-model-menu .mdd-ep-count {
   font-size: 11.5px;
-  font-weight: 450;
-  color: var(--text-meta, #8e9196);
+  font-weight: 500;
+  color: rgba(206, 212, 228, 0.56);
+  font-variant-numeric: tabular-nums;
   flex-shrink: 0;
 }
 
@@ -8457,7 +8471,7 @@ html.cs-override .media-mgr-card::before {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  color: var(--text-level, #9a9eae);
+  color: rgba(206, 212, 228, 0.68);
   transition: transform 0.16s ease, color 0.12s ease;
 }
 
@@ -8466,41 +8480,59 @@ html.cs-override .media-mgr-card::before {
   height: 14px;
   stroke: currentColor;
   fill: none;
-  stroke-width: 2.2;
+  stroke-width: 2.1;
   stroke-linecap: round;
   stroke-linejoin: round;
 }
 
 .popover-menu.gemini-model-menu .mdd-ep-trigger.is-open .mdd-ep-plus {
   transform: rotate(45deg);
-  color: var(--menu-active-text, #f1f3f6);
+  color: #ffffff;
 }
 
 .popover-menu.gemini-model-menu .mdd-ep-refresh {
-  width: 32px;
-  height: 32px;
-  min-width: 32px;
+  width: 34px;
+  height: 34px;
+  min-width: 34px;
   flex-shrink: 0;
   border-radius: 50%;
-  background-color: var(--panel-plaque-bg);
-  color: var(--text-level, #9a9eae);
+  background-color: rgba(255, 255, 255, 0.055);
+  box-shadow: inset 0 0 0 0.75px rgba(236, 240, 250, 0.08);
+  color: rgba(226, 232, 246, 0.82);
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  font-size: 13px;
-  transition: background-color 0.12s ease, color 0.12s ease;
+  padding: 0;
+  transition: background-color 0.14s ease, color 0.14s ease, transform 0.1s ease, opacity 0.14s ease;
+}
+
+.popover-menu.gemini-model-menu .mdd-ep-refresh svg {
+  width: 14px;
+  height: 14px;
+  stroke: currentColor;
+  fill: none;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  display: block;
 }
 
 .popover-menu.gemini-model-menu .mdd-ep-refresh:active:not(:disabled) {
-  background-color: var(--panel-plaque-elevated-bg);
+  background-color: rgba(255, 255, 255, 0.14);
   color: #ffffff;
+  transform: scale(0.92);
+}
+
+.popover-menu.gemini-model-menu .mdd-ep-refresh:disabled {
+  opacity: 0.65;
+  pointer-events: none;
 }
 
 .popover-menu.gemini-model-menu .mdd-ep-models {
   display: flex;
   flex-direction: column;
   gap: 2px;
-  padding: 2px 0 4px 6px;
+  padding: 2px 0 4px 4px;
 }
 
 .popover-menu.gemini-model-menu .mdd-ep-models[hidden] {

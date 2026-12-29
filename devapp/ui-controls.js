@@ -2838,6 +2838,8 @@
      ========================================================================= */
   const STOP_SQUARE_SVG =
     '<rect x="5.4" y="5.4" width="13.2" height="13.2" rx="2.8"></rect>';
+  const SEND_ARROW_SVG =
+    '<path d="M12 18.5V6.6"></path><path d="M6.75 11.25L12 6L17.25 11.25"></path>';
 
   function syncSendButton() {
     if (state.generatingMsgId) {
@@ -2857,7 +2859,7 @@
       sendBtn.removeAttribute('aria-disabled');
       sendBtn.classList.add('ready');
       sendBtn.setAttribute('aria-label', 'Stop recording and send');
-      sendIconSvg.innerHTML = '<line x1="12" y1="19" x2="12" y2="5"></line><polyline points="6 11 12 5 18 11"></polyline>';
+      sendIconSvg.innerHTML = SEND_ARROW_SVG;
       return;
     }
 
@@ -2867,7 +2869,7 @@
       (chatInput.value.trim().length > 0 || (state.pendingAttachments && state.pendingAttachments.length > 0));
     sendBtn.classList.toggle('ready', hasPayload);
     sendBtn.setAttribute('aria-label', 'Send');
-    sendIconSvg.innerHTML = '<line x1="12" y1="19" x2="12" y2="5"></line><polyline points="6 11 12 5 18 11"></polyline>';
+    sendIconSvg.innerHTML = SEND_ARROW_SVG;
     if (APP.handsFree && typeof APP.handsFree.syncExternalState === 'function') {
       APP.handsFree.syncExternalState();
     }

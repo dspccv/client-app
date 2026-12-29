@@ -313,6 +313,18 @@
   }
 
   const MDD_PLUS_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg>';
+  const MDD_REFRESH_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 1 0 2 5.3"></path><polyline points="20 4 20 11 13 11"></polyline></svg>';
+  const MDD_SEARCH_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><line x1="16.65" y1="16.65" x2="21" y2="21"></line></svg>';
+
+  function scrollPopoverToEl(targetEl) {
+    const scrollHost = popoverMenu.querySelector('.mdd-scroll-body') || popoverMenu;
+    if (!targetEl || !scrollHost || scrollHost.scrollHeight <= scrollHost.clientHeight) return;
+    const hostRect = scrollHost.getBoundingClientRect();
+    const elRect = targetEl.getBoundingClientRect();
+    const relTop = (elRect.top - hostRect.top) + scrollHost.scrollTop;
+    const targetTop = relTop - Math.floor((scrollHost.clientHeight - targetEl.offsetHeight) / 2);
+    scrollHost.scrollTop = Math.max(0, targetTop);
+  }
 
   function renderModelDropdownContent(preserveSearch = false) {
     const activeEp = APP.chat && typeof APP.chat.getActiveEndpointConfig === 'function'
@@ -397,7 +409,7 @@
                   </span>
                   <span class="mdd-ep-plus" aria-hidden="true">${MDD_PLUS_SVG}</span>
                 </button>
-                <button type="button" class="mdd-ep-refresh" data-refresh-ep-idx="${epIdx}" aria-label="Refresh ${escapeHtml(ep.providerLabel || 'endpoint')}"${isLoading ? ' disabled' : ''}>↻</button>
+                <button type="button" class="mdd-ep-refresh${isLoading ? ' is-loading' : ''}" data-refresh-ep-idx="${epIdx}" aria-label="Refresh ${escapeHtml(ep.providerLabel || 'endpoint')}"${isLoading ? ' disabled' : ''}>${MDD_REFRESH_SVG}</button>
               </div>
               <div class="mdd-ep-models" data-ep-models-idx="${epIdx}"${isOpen ? '' : ' hidden'}>
                 ${modelsHtml}
@@ -440,9 +452,8 @@
                 if (state.openPopover !== 'model') return;
                 const listEl = containerEl.querySelector(`[data-ep-models-idx="${epIdx}"]`);
                 const selEl = listEl ? listEl.querySelector('.model-opt.selected') : null;
-                if (selEl && popoverMenu.scrollHeight > popoverMenu.clientHeight) {
-                  const targetTop = selEl.offsetTop - Math.floor((popoverMenu.clientHeight - selEl.offsetHeight) / 2);
-                  popoverMenu.scrollTop = Math.max(0, targetTop);
+                if (selEl) {
+                  scrollPopoverToEl(selEl);
                 }
               });
             }
@@ -488,12 +499,13 @@
       }
 
       popoverMenu.innerHTML = `
-        <div class="mdd-list">
+        <div class="mdd-head">
           <div class="mdd-search-wrap">
+            <span class="mdd-search-ico" aria-hidden="true">${MDD_SEARCH_SVG}</span>
             <input type="search" class="mdd-search-input" id="mddModelSearchInput" placeholder="Search models…" autocomplete="off" spellcheck="false" value="${escapeHtml(modelSearchQuery)}" />
           </div>
-          <div class="mdd-list" id="mddMultiEpWrap"></div>
-        </div>`;
+        </div>
+        <div class="mdd-scroll-body" id="mddMultiEpWrap"></div>`;
 
       const multiWrap = popoverMenu.querySelector('#mddMultiEpWrap');
       if (multiWrap) renderMultiBody(multiWrap, modelSearchQuery);
@@ -582,24 +594,30 @@
 
     if (existingItemsWrap && existingStatusSpan && (!showSearch || existingSearchInput)) {
       existingStatusSpan.textContent = statusText;
+      const existingRefBtn = popoverMenu.querySelector('#mddRefreshModelsBtn');
+      if (existingRefBtn) {
+        existingRefBtn.disabled = isLoading;
+        existingRefBtn.classList.toggle('is-loading', isLoading);
+      }
       renderItemsInto(existingItemsWrap, modelSearchQuery);
       return;
     }
 
-    let html = '<div class="mdd-list">';
+    let html = '<div class="mdd-head">';
     html += `
       <div class="mdd-status-row">
         <span id="mddModelStatusText">${escapeHtml(statusText)}</span>
-        <button type="button" class="mdd-refresh-btn" id="mddRefreshModelsBtn"${isLoading ? ' disabled' : ''}>↻</button>
+        <button type="button" class="mdd-refresh-btn${isLoading ? ' is-loading' : ''}" id="mddRefreshModelsBtn" aria-label="Refresh models"${isLoading ? ' disabled' : ''}>${MDD_REFRESH_SVG}</button>
       </div>`;
     if (showSearch) {
       html += `
         <div class="mdd-search-wrap">
+          <span class="mdd-search-ico" aria-hidden="true">${MDD_SEARCH_SVG}</span>
           <input type="search" class="mdd-search-input" id="mddModelSearchInput" placeholder="Search models…" autocomplete="off" spellcheck="false" value="${escapeHtml(modelSearchQuery)}" />
         </div>`;
     }
-    html += '<div class="mdd-list" id="mddModelItemsWrap"></div>';
     html += '</div>';
+    html += '<div class="mdd-scroll-body" id="mddModelItemsWrap"></div>';
     popoverMenu.innerHTML = html;
 
     const itemsWrap = popoverMenu.querySelector('#mddModelItemsWrap');
@@ -786,24 +804,30 @@
 
     if (existingItemsWrap && existingStatusSpan && (!showSearch || existingSearchInput)) {
       existingStatusSpan.textContent = statusText;
+      const existingRefBtn = popoverMenu.querySelector('#personaLockModelRefreshBtn');
+      if (existingRefBtn) {
+        existingRefBtn.disabled = isLoading;
+        existingRefBtn.classList.toggle('is-loading', isLoading);
+      }
       renderItemsInto(existingItemsWrap, personaModelSearchQuery);
       return;
     }
 
-    let html = '<div class="mdd-list">';
+    let html = '<div class="mdd-head">';
     html += `
       <div class="mdd-status-row">
         <span id="personaModelStatusText">${escapeHtml(statusText)}</span>
-        <button type="button" class="mdd-refresh-btn" id="personaLockModelRefreshBtn"${isLoading ? ' disabled' : ''}>↻</button>
+        <button type="button" class="mdd-refresh-btn${isLoading ? ' is-loading' : ''}" id="personaLockModelRefreshBtn" aria-label="Refresh models"${isLoading ? ' disabled' : ''}>${MDD_REFRESH_SVG}</button>
       </div>`;
     if (showSearch) {
       html += `
         <div class="mdd-search-wrap">
+          <span class="mdd-search-ico" aria-hidden="true">${MDD_SEARCH_SVG}</span>
           <input type="search" class="mdd-search-input" id="personaModelSearchInput" placeholder="Search models…" autocomplete="off" spellcheck="false" value="${escapeHtml(personaModelSearchQuery)}" />
         </div>`;
     }
-    html += '<div class="mdd-list" id="personaModelItemsWrap"></div>';
     html += '</div>';
+    html += '<div class="mdd-scroll-body" id="personaModelItemsWrap"></div>';
     popoverMenu.innerHTML = html;
 
     const itemsWrap = popoverMenu.querySelector('#personaModelItemsWrap');
@@ -849,12 +873,13 @@
     const flexClass = !flexAvailable ? 'is-disabled' : (flexOn ? 'is-on' : '');
     const flexText = !flexAvailable ? 'Flex : N/A' : (flexOn ? 'Flex : On' : 'Flex : Off');
 
-    let html = '<div class="mdd-list">';
-
-    html += `
-      <div class="mdd-status-row">
-        <span>Thinking level · ${escapeHtml(currentLabel)}</span>
-      </div>`;
+    let html = `
+      <div class="mdd-head">
+        <div class="mdd-status-row">
+          <span>Thinking level · ${escapeHtml(currentLabel)}</span>
+        </div>
+      </div>
+      <div class="mdd-scroll-body">`;
 
     availableLevels.forEach((t) => {
       const sel = (state.thinking === t.id || (!hasThinking && t.id === 'none')) ? 'selected' : '';
@@ -866,6 +891,7 @@
     });
 
     html += `
+      <div class="mdd-sep" role="separator"></div>
       <button class="mdd-flex-item ${flexClass}" id="mddFlexToggle" role="switch" aria-checked="${flexOn}" ${!flexAvailable ? 'aria-disabled="true"' : ''}>
         <span class="mdd-flex-left">
           <span class="mdd-flex-icon" aria-hidden="true">${ICONS.flexBolt}</span>
@@ -2221,10 +2247,11 @@
     popoverMenu.classList.add('open');
 
     popoverMenu.scrollTop = 0;
+    const scrollBodyEl = popoverMenu.querySelector('.mdd-scroll-body');
+    if (scrollBodyEl) scrollBodyEl.scrollTop = 0;
     const selectedEl = popoverMenu.querySelector('.selected');
-    if (selectedEl && popoverMenu.scrollHeight > popoverMenu.clientHeight) {
-      const targetTop = selectedEl.offsetTop - Math.floor((popoverMenu.clientHeight - selectedEl.offsetHeight) / 2);
-      popoverMenu.scrollTop = Math.max(0, targetTop);
+    if (selectedEl) {
+      scrollPopoverToEl(selectedEl);
     }
   }
 
