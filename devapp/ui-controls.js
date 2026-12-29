@@ -2826,12 +2826,19 @@
     });
   }
 
-  document.getElementById('attachBtn').addEventListener('click', () => {
-    if (state.micState !== 'idle') return;
-    if (ui.closePopover) ui.closePopover();
-    setBottomPanel(null);
-    if (APP.feed) APP.feed.openFilePicker();
-  });
+  const attachBtnEl = document.getElementById('attachBtn');
+  if (attachBtnEl) {
+    attachBtnEl.innerHTML =
+      '<svg class="plus-glyph-solid" viewBox="0 0 24 24" shape-rendering="geometricPrecision" aria-hidden="true">' +
+      '<path d="M11.075 5.0A0.925 0.925 0 0 1 12.925 5.0V11.075H19.0A0.925 0.925 0 0 1 19.0 12.925H12.925V19.0A0.925 0.925 0 0 1 11.075 19.0V12.925H5.0A0.925 0.925 0 0 1 5.0 11.075H11.075Z"></path>' +
+      '</svg>';
+    attachBtnEl.addEventListener('click', () => {
+      if (state.micState !== 'idle') return;
+      if (ui.closePopover) ui.closePopover();
+      setBottomPanel(null);
+      if (APP.feed) APP.feed.openFilePicker();
+    });
+  }
 
   /* =========================================================================
      4D. COMPOSER SEND / STOP & MIC RECORDING LOCK FLOW

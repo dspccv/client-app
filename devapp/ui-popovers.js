@@ -313,7 +313,7 @@
   }
 
   const MDD_PLUS_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg>';
-  const MDD_REFRESH_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 1 0 2 5.3"></path><polyline points="20 4 20 11 13 11"></polyline></svg>';
+  const MDD_REFRESH_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18.41 15.70A7.40 7.40 0 1 1 17.50 7.05"></path><path d="M17.50 3.25V7.05H13.70"></path></svg>';
   const MDD_SEARCH_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><line x1="16.65" y1="16.65" x2="21" y2="21"></line></svg>';
 
   function scrollPopoverToEl(targetEl) {
