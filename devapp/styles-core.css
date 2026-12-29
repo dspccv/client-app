@@ -7825,7 +7825,7 @@ body.is-mic-swiping .dock-banner {
   pointer-events: none;
 }
 
-/* Curved ambient color fade anchored to bottom, ending at exact vertical midpoint of upper pills (.tier2-row) */
+/* Linear ambient color fade anchored to bottom (80% max opacity), ending at vertical midpoint of upper pills (.tier2-row) */
 .dock-banner-fade {
   display: none;
   position: absolute;
@@ -7839,21 +7839,11 @@ body.is-mic-swiping .dock-banner {
 }
 
 .dock-banner.has-banner-img .dock-banner-fade {
-  display: none;
+  display: block;
   background: linear-gradient(
     to bottom,
     rgba(var(--dock-banner-tone-bot-rgb), 0) 0%,
-    rgba(var(--dock-banner-tone-bot-rgb), 0.075) 5%,
-    rgba(var(--dock-banner-tone-bot-rgb), 0.210) 12%,
-    rgba(var(--dock-banner-tone-bot-rgb), 0.365) 20%,
-    rgba(var(--dock-banner-tone-bot-rgb), 0.525) 30%,
-    rgba(var(--dock-banner-tone-bot-rgb), 0.675) 42%,
-    rgba(var(--dock-banner-tone-bot-rgb), 0.790) 54%,
-    rgba(var(--dock-banner-tone-bot-rgb), 0.880) 66%,
-    rgba(var(--dock-banner-tone-bot-rgb), 0.942) 77%,
-    rgba(var(--dock-banner-tone-bot-rgb), 0.978) 86%,
-    rgba(var(--dock-banner-tone-bot-rgb), 0.995) 93.5%,
-    rgb(var(--dock-banner-tone-bot-rgb)) 100%
+    rgba(var(--dock-banner-tone-bot-rgb), 0.80) 100%
   );
 }
 
