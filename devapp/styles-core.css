@@ -7410,16 +7410,16 @@ html.cs-override .fab-cluster.is-preview-mode:not([data-fab-dir="static"]) .fab-
 }
 
 .chat-feed {
-  margin-bottom: calc(var(--dock-banner-h) + var(--feed-composer-extra));
-  padding-bottom: calc(12px + var(--feed-top-snap-pad, 0px));
+  margin-bottom: 0;
+  padding-bottom: calc(var(--dock-banner-h) + 12px + var(--feed-composer-extra) + var(--feed-top-snap-pad, 0px));
 }
 
 html.t2-collapsed .chat-feed {
-  margin-bottom: calc(max(49px, calc(var(--safe-bottom) + 23px)) + 122px + var(--feed-composer-extra));
-  padding-bottom: calc(max(32px, 154px - var(--feed-composer-extra)) + var(--feed-top-snap-pad, 0px));
+  margin-bottom: 0;
+  padding-bottom: calc(max(49px, calc(var(--safe-bottom) + 23px)) + 132px + var(--feed-composer-extra) + var(--feed-top-snap-pad, 0px));
 }
 
-/* Expanded dock spans banner height: symmetric pills pinned to top, composer at bottom */
+/* Expanded dock spans banner height: symmetric pills pinned to bottom above composer; banner fills behind */
 html:not(.t2-collapsed) #bottomDock {
   min-height: var(--dock-banner-h);
   padding-top: 12px;
@@ -7433,6 +7433,13 @@ body.mic-transcribing:not(.hands-free-active) #bottomDock {
   padding-top: 4px;
 }
 
+/* Subtle glass lift over pure black backing when banner is collapsed or keyboard is open */
+html.t2-collapsed #bottomDock,
+body.kb-chat-open #bottomDock {
+  --dock-glass-bg: rgba(22, 23, 27, 0.80);
+  --dock-glass-shadow: 0 2px 12px rgba(0, 0, 0, 0.42);
+}
+
 html:not(.t2-collapsed) .bottom-dock::before {
   opacity: 0;
   transition: opacity 0.22s ease, top 0.30s cubic-bezier(0.22, 1, 0.36, 1);
@@ -7440,14 +7447,17 @@ html:not(.t2-collapsed) .bottom-dock::before {
 
 html.t2-collapsed .bottom-dock::before,
 body.kb-chat-open .bottom-dock::before {
+  top: 4px;
   opacity: 1;
 }
 
-/* Tight 18px scroll feather flush right above #dockBanner so resting text sits cleanly at the image boundary */
+/* Scroll feather flush above #dockBanner (edge-to-edge so banner materializes smoothly out of chat) */
 html:not(.t2-collapsed) .bottom-dock::after {
+  left: 0;
+  right: 0;
   top: auto;
-  bottom: calc(var(--dock-banner-h) - 1px);
-  height: 18px;
+  bottom: calc(100% - 1px);
+  height: 22px;
   z-index: -1;
   transition:
     bottom 0.30s cubic-bezier(0.22, 1, 0.36, 1),
@@ -7456,13 +7466,16 @@ html:not(.t2-collapsed) .bottom-dock::after {
 
 html.t2-collapsed .bottom-dock::after,
 body.kb-chat-open .bottom-dock::after {
+  left: 0;
+  right: 0;
   top: -32px;
   bottom: auto;
-  height: 44px;
+  height: 38px;
   z-index: -1;
 }
 
-/* Full-bleed background banner anchored to bottom of #bottomDock */
+/* Full-bleed background banner anchored to bottom of #bottomDock;
+   pointer-events: none passes all touches/swipes straight through to #chatFeed for seamless native scroll */
 .dock-banner {
   --dock-banner-tone-rgb: 20, 21, 25;
   --dock-banner-tone-bot-rgb: 14, 15, 18;
@@ -7475,13 +7488,48 @@ body.kb-chat-open .bottom-dock::after {
   z-index: 0;
   overflow: hidden;
   background-color: rgb(var(--dock-banner-tone-bot-rgb));
-  pointer-events: auto;
-  touch-action: none;
+  pointer-events: none;
   opacity: 1;
   transform: translate3d(0, var(--banner-drag-y), 0);
   transition:
     transform 0.32s cubic-bezier(0.22, 1, 0.36, 1),
     opacity 0.22s ease;
+}
+
+/* Soft top materialization gradient: blends banner upper edge seamlessly out of the chat background
+   while staying 100% opaque at y=0 so scrolled #chatFeed text passing underneath never bleeds through */
+.dock-banner::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 44px;
+  z-index: 2;
+  pointer-events: none;
+  background: linear-gradient(
+    to bottom,
+    rgba(0, 0, 0, 1) 0%,
+    rgba(0, 0, 0, 0.88) 14%,
+    rgba(0, 0, 0, 0.64) 32%,
+    rgba(0, 0, 0, 0.36) 52%,
+    rgba(0, 0, 0, 0.16) 72%,
+    rgba(0, 0, 0, 0.04) 88%,
+    rgba(0, 0, 0, 0) 100%
+  );
+}
+
+html.cs-override .dock-banner::after {
+  background: linear-gradient(
+    to bottom,
+    rgba(var(--cs-chat-bg-rgb, 0, 0, 0), 1) 0%,
+    rgba(var(--cs-chat-bg-rgb, 0, 0, 0), 0.88) 14%,
+    rgba(var(--cs-chat-bg-rgb, 0, 0, 0), 0.64) 32%,
+    rgba(var(--cs-chat-bg-rgb, 0, 0, 0), 0.36) 52%,
+    rgba(var(--cs-chat-bg-rgb, 0, 0, 0), 0.16) 72%,
+    rgba(var(--cs-chat-bg-rgb, 0, 0, 0), 0.04) 88%,
+    rgba(var(--cs-chat-bg-rgb, 0, 0, 0), 0) 100%
+  );
 }
 
 .dock-banner.is-swiping {
@@ -7608,7 +7656,7 @@ body.is-mic-swiping .dock-banner {
   );
 }
 
-/* Scroll-to-bottom button floats cleanly above the 4px edge-to-edge line */
+/* Scroll-to-bottom button floats cleanly above the dock in both banner & bannerless modes */
 html:not(.t2-collapsed) .scroll-bottom-btn {
   bottom: calc(100% + 12px);
 }
@@ -7616,6 +7664,14 @@ html:not(.t2-collapsed) .scroll-bottom-btn {
 html.t2-collapsed .scroll-bottom-btn,
 body.kb-chat-open .scroll-bottom-btn {
   bottom: calc(100% + 10px);
+}
+
+#bottomDock .scroll-bottom-btn {
+  background-color: var(--dock-glass-bg);
+  backdrop-filter: var(--dock-glass-blur);
+  -webkit-backdrop-filter: var(--dock-glass-blur);
+  box-shadow: var(--dock-glass-shadow), inset 0 0 0 0.75px rgba(255, 255, 255, 0.12);
+  color: #f2f4f8;
 }
 
 /* Hide legacy full-width pill shell */
@@ -7626,9 +7682,9 @@ body.kb-chat-open .scroll-bottom-btn {
   display: none !important;
 }
 
-/* Expanded Tier-2 bar seated neatly directly above #composerCapsule, flush with its 16px side margins:
-   [Persona+Voice pill] | [Play + thin scrub line + AutoPlay expanded pill] | [HandsFree circle] */
-html:not(.t2-collapsed) #bottomDock .tier2-row:not(.is-collapsed) {
+/* Unified Tier-2 glass bar in BOTH banner & bannerless (t2-collapsed) modes, flush with #composerCapsule 16px side margins:
+   [Persona+Voice pill] | [Play + thin 4px scrub line + AutoPlay pill] | [HandsFree circle] */
+html #bottomDock .tier2-row {
   --t2-gap: 8px;
   display: flex;
   align-items: center;
@@ -7643,16 +7699,18 @@ html:not(.t2-collapsed) #bottomDock .tier2-row:not(.is-collapsed) {
   pointer-events: none;
 }
 
-body.kb-chat-open #bottomDock .tier2-row:not(.is-collapsed) {
+html.t2-collapsed #bottomDock .tier2-row,
+body.kb-chat-open #bottomDock .tier2-row {
   margin: 0 0 10px;
 }
 
 /* Shared 42px dark glass capsule style: Left [Persona+Voice] & Center [Play + Scrub + AutoPlay] */
-html:not(.t2-collapsed) #bottomDock .tier2-row:not(.is-collapsed) .t2-agent-pair,
-html:not(.t2-collapsed) #bottomDock .tier2-row:not(.is-collapsed) .t2-playback-pill {
+html #bottomDock .tier2-row .t2-agent-pair,
+html #bottomDock .tier2-row .t2-playback-pill {
   position: relative;
   isolation: isolate;
   pointer-events: auto;
+  touch-action: none;
   height: 42px;
   min-height: 42px;
   padding: 0 3px;
@@ -7668,7 +7726,7 @@ html:not(.t2-collapsed) #bottomDock .tier2-row:not(.is-collapsed) .t2-playback-p
   overflow: hidden;
 }
 
-html:not(.t2-collapsed) #bottomDock .tier2-row:not(.is-collapsed) .t2-playback-pill {
+html #bottomDock .tier2-row .t2-playback-pill {
   flex: 1 1 auto;
   min-width: 0;
   gap: 5px;
@@ -7676,12 +7734,12 @@ html:not(.t2-collapsed) #bottomDock .tier2-row:not(.is-collapsed) .t2-playback-p
 }
 
 /* Subtle 0.75px hairline specular rim on both grouped pills and Hands-Free circle */
-html:not(.t2-collapsed) #bottomDock .tier2-row:not(.is-collapsed) .t2-agent-pair::before,
-html:not(.t2-collapsed) #bottomDock .tier2-row:not(.is-collapsed) .t2-playback-pill::before,
-html:not(.t2-collapsed) #bottomDock .tier2-row:not(.is-collapsed) .tier2-btn.t2-handsfree::before {
+html #bottomDock .tier2-row .t2-agent-pair::before,
+html #bottomDock .tier2-row .t2-playback-pill::before,
+html #bottomDock .tier2-row .tier2-btn.t2-handsfree::before {
   content: "";
-  display: block;
-  opacity: 1;
+  display: block !important;
+  opacity: 1 !important;
   position: absolute;
   inset: 0;
   border-radius: inherit;
@@ -7700,8 +7758,8 @@ html:not(.t2-collapsed) #bottomDock .tier2-row:not(.is-collapsed) .tier2-btn.t2-
 }
 
 /* Left Pill: Persona + Voice buttons */
-html:not(.t2-collapsed) #bottomDock .tier2-row:not(.is-collapsed) .t2-persona,
-html:not(.t2-collapsed) #bottomDock .tier2-row:not(.is-collapsed) .t2-audio {
+html #bottomDock .tier2-row .t2-persona,
+html #bottomDock .tier2-row .t2-audio {
   width: 36px;
   min-width: 36px;
   height: 36px;
@@ -7710,46 +7768,53 @@ html:not(.t2-collapsed) #bottomDock .tier2-row:not(.is-collapsed) .t2-audio {
   background-color: transparent;
   color: #f2f4f8;
   box-shadow: none;
+  touch-action: none;
 }
 
-html:not(.t2-collapsed) #bottomDock .tier2-row:not(.is-collapsed) .t2-audio {
+html #bottomDock .tier2-row .t2-audio {
   width: 38px;
   min-width: 38px;
 }
 
-html:not(.t2-collapsed) #bottomDock .tier2-row:not(.is-collapsed) .t2-persona::before,
-html:not(.t2-collapsed) #bottomDock .tier2-row:not(.is-collapsed) .t2-persona::after,
-html:not(.t2-collapsed) #bottomDock .tier2-row:not(.is-collapsed) .t2-audio::before,
-html:not(.t2-collapsed) #bottomDock .tier2-row:not(.is-collapsed) .t2-audio::after {
-  display: none;
+html #bottomDock .tier2-row .t2-persona::before,
+html #bottomDock .tier2-row .t2-persona::after,
+html #bottomDock .tier2-row .t2-audio::before,
+html #bottomDock .tier2-row .t2-audio::after {
+  display: none !important;
 }
 
-html:not(.t2-collapsed) #bottomDock .tier2-row:not(.is-collapsed) .t2-persona:active,
-html:not(.t2-collapsed) #bottomDock .tier2-row:not(.is-collapsed) .t2-audio:active {
+html #bottomDock .tier2-row .t2-persona:active,
+html #bottomDock .tier2-row .t2-audio:active {
   background-color: var(--dock-glass-bg-press);
   color: #ffffff;
 }
 
-html:not(.t2-collapsed) #bottomDock .tier2-row:not(.is-collapsed) .t2-persona.is-active,
-html:not(.t2-collapsed) #bottomDock .tier2-row:not(.is-collapsed) .t2-audio.is-active {
+html #bottomDock .tier2-row .t2-persona.is-active,
+html #bottomDock .tier2-row .t2-audio.is-active {
   background-color: rgba(255, 255, 255, 0.14);
   color: #ffffff;
   box-shadow: none;
 }
 
-html:not(.t2-collapsed) #bottomDock .tier2-row:not(.is-collapsed) .t2-persona.has-avatar {
+html #bottomDock .tier2-row .t2-persona.has-avatar,
+html #bottomDock .tier2-row .t2-persona.has-avatar.is-active {
   background-color: transparent;
   box-shadow: none;
 }
 
-html:not(.t2-collapsed) #bottomDock .tier2-row:not(.is-collapsed) .t2-persona.has-avatar .t2-persona-avatar-img {
+html #bottomDock .tier2-row .t2-persona.has-avatar .t2-persona-avatar-img {
   inset: 0;
   width: 100%;
   height: 100%;
+  opacity: 1;
+}
+
+html #bottomDock .tier2-row .t2-persona.has-avatar svg {
+  opacity: 0;
 }
 
 /* Center + right cluster: expanded [Play + Scrub + AutoPlay] pill + 8px gap + standalone [Hands-Free] 42x42 circle */
-html:not(.t2-collapsed) #bottomDock .tier2-row:not(.is-collapsed) .t2-modes-pair {
+html #bottomDock .tier2-row .t2-modes-pair {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -7758,7 +7823,7 @@ html:not(.t2-collapsed) #bottomDock .tier2-row:not(.is-collapsed) .t2-modes-pair
   pointer-events: none;
 }
 
-html:not(.t2-collapsed) #bottomDock .tier2-row:not(.is-collapsed) .t2-scrub-play {
+html #bottomDock .tier2-row .t2-scrub-play {
   width: 36px;
   min-width: 36px;
   height: 36px;
@@ -7767,28 +7832,29 @@ html:not(.t2-collapsed) #bottomDock .tier2-row:not(.is-collapsed) .t2-scrub-play
   background-color: transparent;
   color: #f2f4f8;
   flex-shrink: 0;
+  touch-action: none;
 }
 
-html:not(.t2-collapsed) #bottomDock .tier2-row:not(.is-collapsed) .t2-scrub-play::before {
-  display: none;
+html #bottomDock .tier2-row .t2-scrub-play::before {
+  display: none !important;
 }
 
-html:not(.t2-collapsed) #bottomDock .tier2-row:not(.is-collapsed) .t2-scrub-play:active {
+html #bottomDock .tier2-row .t2-scrub-play:active {
   background-color: var(--dock-glass-bg-press);
   color: #ffffff;
 }
 
-html:not(.t2-collapsed) #bottomDock .tier2-row:not(.is-collapsed) .t2-scrub-play svg {
+html #bottomDock .tier2-row .t2-scrub-play svg {
   width: 18.4px;
   height: 18.4px;
   filter: none;
 }
 
-/* Auto Play inside right [Play + AutoPlay] pill: opaque gray OFF -> pure white ON, zero plaque change */
-html:not(.t2-collapsed) #bottomDock .tier2-row:not(.is-collapsed) .tier2-btn.t2-mode-pill.t2-autotts,
-html:not(.t2-collapsed) #bottomDock .tier2-row:not(.is-collapsed) .tier2-btn.t2-mode-pill.t2-autotts:active,
-html:not(.t2-collapsed) #bottomDock .tier2-row:not(.is-collapsed) .tier2-btn.t2-mode-pill.t2-autotts.is-active,
-html:not(.t2-collapsed) #bottomDock .tier2-row:not(.is-collapsed) .tier2-btn.t2-mode-pill.t2-autotts.is-active:active {
+/* Auto Play inside [Play + Scrub + AutoPlay] pill: opaque gray OFF -> pure white ON, zero plaque change */
+html #bottomDock .tier2-row .tier2-btn.t2-mode-pill.t2-autotts,
+html #bottomDock .tier2-row .tier2-btn.t2-mode-pill.t2-autotts:active,
+html #bottomDock .tier2-row .tier2-btn.t2-mode-pill.t2-autotts.is-active,
+html #bottomDock .tier2-row .tier2-btn.t2-mode-pill.t2-autotts.is-active:active {
   position: relative;
   width: 36px;
   min-width: 36px;
@@ -7800,28 +7866,29 @@ html:not(.t2-collapsed) #bottomDock .tier2-row:not(.is-collapsed) .tier2-btn.t2-
   -webkit-backdrop-filter: none;
   box-shadow: none;
   overflow: visible;
+  touch-action: none;
 }
 
-html:not(.t2-collapsed) #bottomDock .tier2-row:not(.is-collapsed) .tier2-btn.t2-mode-pill.t2-autotts::before,
-html:not(.t2-collapsed) #bottomDock .tier2-row:not(.is-collapsed) .tier2-btn.t2-mode-pill.t2-autotts::after {
-  display: none;
+html #bottomDock .tier2-row .tier2-btn.t2-mode-pill.t2-autotts::before,
+html #bottomDock .tier2-row .tier2-btn.t2-mode-pill.t2-autotts::after {
+  display: none !important;
 }
 
-html:not(.t2-collapsed) #bottomDock .tier2-row:not(.is-collapsed) .tier2-btn.t2-mode-pill.t2-autotts:not(.is-active),
-html:not(.t2-collapsed) #bottomDock .tier2-row:not(.is-collapsed) .tier2-btn.t2-mode-pill.t2-autotts:not(.is-active):active {
+html #bottomDock .tier2-row .tier2-btn.t2-mode-pill.t2-autotts:not(.is-active),
+html #bottomDock .tier2-row .tier2-btn.t2-mode-pill.t2-autotts:not(.is-active):active {
   color: var(--dock-icon-inactive);
 }
 
-html:not(.t2-collapsed) #bottomDock .tier2-row:not(.is-collapsed) .tier2-btn.t2-mode-pill.t2-autotts.is-active,
-html:not(.t2-collapsed) #bottomDock .tier2-row:not(.is-collapsed) .tier2-btn.t2-mode-pill.t2-autotts.is-active:active {
+html #bottomDock .tier2-row .tier2-btn.t2-mode-pill.t2-autotts.is-active,
+html #bottomDock .tier2-row .tier2-btn.t2-mode-pill.t2-autotts.is-active:active {
   color: var(--dock-icon-active);
 }
 
-/* Standalone 42x42 Hands-Free dark glass circle (top-right corner, symmetrical) */
-html:not(.t2-collapsed) #bottomDock .tier2-row:not(.is-collapsed) .tier2-btn.t2-mode-pill.t2-handsfree,
-html:not(.t2-collapsed) #bottomDock .tier2-row:not(.is-collapsed) .tier2-btn.t2-mode-pill.t2-handsfree:active,
-html:not(.t2-collapsed) #bottomDock .tier2-row:not(.is-collapsed) .tier2-btn.t2-mode-pill.t2-handsfree.is-active,
-html:not(.t2-collapsed) #bottomDock .tier2-row:not(.is-collapsed) .tier2-btn.t2-mode-pill.t2-handsfree.is-active:active {
+/* Standalone 42x42 Hands-Free dark glass circle */
+html #bottomDock .tier2-row .tier2-btn.t2-mode-pill.t2-handsfree,
+html #bottomDock .tier2-row .tier2-btn.t2-mode-pill.t2-handsfree:active,
+html #bottomDock .tier2-row .tier2-btn.t2-mode-pill.t2-handsfree.is-active,
+html #bottomDock .tier2-row .tier2-btn.t2-mode-pill.t2-handsfree.is-active:active {
   position: relative;
   isolation: isolate;
   pointer-events: auto;
@@ -7837,22 +7904,22 @@ html:not(.t2-collapsed) #bottomDock .tier2-row:not(.is-collapsed) .tier2-btn.t2-
   box-shadow: var(--dock-glass-shadow);
 }
 
-html:not(.t2-collapsed) #bottomDock .tier2-row:not(.is-collapsed) .tier2-btn.t2-mode-pill.t2-handsfree::after {
-  display: none;
+html #bottomDock .tier2-row .tier2-btn.t2-mode-pill.t2-handsfree::after {
+  display: none !important;
 }
 
-html:not(.t2-collapsed) #bottomDock .tier2-row:not(.is-collapsed) .tier2-btn.t2-mode-pill.t2-handsfree:not(.is-active),
-html:not(.t2-collapsed) #bottomDock .tier2-row:not(.is-collapsed) .tier2-btn.t2-mode-pill.t2-handsfree:not(.is-active):active {
+html #bottomDock .tier2-row .tier2-btn.t2-mode-pill.t2-handsfree:not(.is-active),
+html #bottomDock .tier2-row .tier2-btn.t2-mode-pill.t2-handsfree:not(.is-active):active {
   color: var(--dock-icon-inactive);
 }
 
-html:not(.t2-collapsed) #bottomDock .tier2-row:not(.is-collapsed) .tier2-btn.t2-mode-pill.t2-handsfree.is-active,
-html:not(.t2-collapsed) #bottomDock .tier2-row:not(.is-collapsed) .tier2-btn.t2-mode-pill.t2-handsfree.is-active:active {
+html #bottomDock .tier2-row .tier2-btn.t2-mode-pill.t2-handsfree.is-active,
+html #bottomDock .tier2-row .tier2-btn.t2-mode-pill.t2-handsfree.is-active:active {
   color: var(--dock-icon-active);
 }
 
-/* Inline thin 4px playback progress bar centered inside the expanded #t2PlaybackPill between Play & AutoPlay */
-html:not(.t2-collapsed) #bottomDock .tier2-row:not(.is-collapsed) .t2-scrub-bar {
+/* Inline thin 4px playback progress bar centered inside #t2PlaybackPill between Play & AutoPlay */
+html #bottomDock .tier2-row .t2-scrub-bar {
   --scrub-pill-h: 4px;
   position: relative;
   left: auto;
@@ -7875,16 +7942,16 @@ html:not(.t2-collapsed) #bottomDock .tier2-row:not(.is-collapsed) .t2-scrub-bar 
   pointer-events: auto;
 }
 
-html:not(.t2-collapsed) body.hands-free-active #bottomDock .tier2-row:not(.is-collapsed) .t2-scrub-bar {
+html body.hands-free-active #bottomDock .tier2-row .t2-scrub-bar {
   margin-left: 0;
   margin-right: 0;
 }
 
-html:not(.t2-collapsed) #bottomDock .tier2-row:not(.is-collapsed) .t2-scrub-bar::before {
+html #bottomDock .tier2-row .t2-scrub-bar::before {
   display: none;
 }
 
-html:not(.t2-collapsed) #bottomDock .tier2-row:not(.is-collapsed) .t2-scrub-track {
+html #bottomDock .tier2-row .t2-scrub-track {
   position: absolute;
   left: 0;
   right: 0;
@@ -7899,99 +7966,56 @@ html:not(.t2-collapsed) #bottomDock .tier2-row:not(.is-collapsed) .t2-scrub-trac
   -webkit-clip-path: inset(0 round 9999px);
 }
 
-html:not(.t2-collapsed) #bottomDock .tier2-row:not(.is-collapsed) .t2-scrub-buffered {
+html #bottomDock .tier2-row .t2-scrub-buffered {
   background-color: rgba(255, 255, 255, 0.28);
   border-radius: 9999px;
 }
 
-html:not(.t2-collapsed) #bottomDock.has-banner-img .tier2-row:not(.is-collapsed) .t2-scrub-buffered {
+html:not(.t2-collapsed) #bottomDock.has-banner-img .tier2-row .t2-scrub-buffered {
   background-color: color-mix(in srgb, rgb(var(--dock-banner-scrub-rgb, 108, 112, 120)) 58%, rgba(255, 255, 255, 0.30));
 }
 
-html:not(.t2-collapsed) #bottomDock .tier2-row:not(.is-collapsed) .t2-scrub-fill {
+html #bottomDock .tier2-row .t2-scrub-fill {
   background-color: rgba(255, 255, 255, 0.92);
   border-radius: 9999px;
 }
 
-html:not(.t2-collapsed) #bottomDock .tier2-row:not(.is-collapsed) .t2-scrub-controls {
+html #bottomDock .tier2-row .t2-scrub-controls {
   display: none;
 }
 
-/* Preserve original icon sizes cleanly inside 42px pills */
-html:not(.t2-collapsed) #bottomDock .tier2-row:not(.is-collapsed) .t2-persona svg,
-html:not(.t2-collapsed) #bottomDock .tier2-row:not(.is-collapsed) .t2-audio-icon-stage,
-html:not(.t2-collapsed) #bottomDock .tier2-row:not(.is-collapsed) .t2-audio svg,
-html:not(.t2-collapsed) #bottomDock .tier2-row:not(.is-collapsed) .t2-audio-speaker,
-html:not(.t2-collapsed) #bottomDock .tier2-row:not(.is-collapsed) .t2-handsfree svg {
+/* Preserve exact icon geometry inside 42px pills across both modes */
+html #bottomDock .tier2-row .t2-persona svg,
+html #bottomDock .tier2-row .t2-audio-icon-stage,
+html #bottomDock .tier2-row .t2-audio svg,
+html #bottomDock .tier2-row .t2-audio-speaker,
+html #bottomDock .tier2-row .t2-handsfree svg {
   width: 23px;
   height: 23px;
   stroke-width: 1.85;
   filter: none;
 }
 
-html:not(.t2-collapsed) #bottomDock .tier2-row:not(.is-collapsed) .t2-autotts svg,
-html:not(.t2-collapsed) #bottomDock .tier2-row:not(.is-collapsed) .t2-autotts:not(.is-active) svg {
+html #bottomDock .tier2-row .t2-autotts svg,
+html #bottomDock .tier2-row .t2-autotts:not(.is-active) svg {
   width: 22.1px;
   height: 22.1px;
   stroke-width: 1.93;
   filter: none;
 }
 
-html:not(.t2-collapsed) #bottomDock .tier2-row:not(.is-collapsed) .t2-autotts:not(.is-active) svg polygon {
+html #bottomDock .tier2-row .t2-autotts:not(.is-active) svg polygon {
   stroke-width: 1.8;
 }
 
-html:not(.t2-collapsed) #bottomDock .tier2-row:not(.is-collapsed) .t2-audio-eq {
+html #bottomDock .tier2-row .t2-audio-eq {
   gap: 2.78px;
   filter: none;
 }
 
-html:not(.t2-collapsed) #bottomDock .tier2-row:not(.is-collapsed) .t2-audio-bar {
+html #bottomDock .tier2-row .t2-audio-bar {
   width: 2.25px;
   height: 18.4px;
-}
-
-/* Collapsed mode layout compatibility */
-html.t2-collapsed .t2-modes-pair,
-.tier2-row.is-collapsed .t2-modes-pair {
-  flex: 1 1 auto;
-  min-width: 0;
-}
-
-html.t2-collapsed .t2-playback-pill,
-.tier2-row.is-collapsed .t2-playback-pill {
-  display: flex;
-  flex: 1 1 auto;
-  min-width: 0;
-  align-items: center;
-  gap: 6px;
-  height: var(--menu-item-h);
-}
-
-html.t2-collapsed .t2-scrub-bar,
-.tier2-row.is-collapsed .t2-scrub-bar {
-  --scrub-pill-h: 4px;
-  flex: 1 1 auto;
-  min-width: 16px;
-  margin-left: 0;
-  margin-right: 0;
-}
-
-html.t2-collapsed body.hands-free-active .t2-scrub-bar,
-body.hands-free-active .tier2-row.is-collapsed .t2-scrub-bar {
-  margin-left: 0;
-  margin-right: 0;
-}
-
-html.t2-collapsed .t2-scrub-track,
-.tier2-row.is-collapsed .t2-scrub-track {
-  height: 4px;
-  background-color: rgba(255, 255, 255, 0.12);
-}
-
-html.t2-collapsed .t2-scrub-controls,
-.tier2-row.is-collapsed .t2-scrub-controls {
-  display: none;
 }
 
 /* Hands-Free input lock covers detached #scrubPlayBtn */
@@ -8001,47 +8025,47 @@ body.hands-free-active.hf-input-locked #scrubPlayBtn {
   pointer-events: none !important;
 }
 
-/* Bottom Composer Capsule: identical dark glass material, blur, shadow & 0.75px specular rim as Voice pill in open banner */
-html:not(.t2-collapsed) body:not(.mic-recording):not(.mic-transcribing) #bottomDock .composer-capsule {
+/* Bottom Composer Capsule: identical dark glass material, blur, shadow & 0.75px specular rim in BOTH banner & bannerless modes */
+html body:not(.mic-recording):not(.mic-transcribing) #bottomDock .composer-capsule {
   background-color: var(--dock-glass-bg);
   backdrop-filter: var(--dock-glass-blur);
   -webkit-backdrop-filter: var(--dock-glass-blur);
   box-shadow: var(--dock-glass-shadow);
 }
 
-html:not(.t2-collapsed) body:not(.mic-recording):not(.mic-transcribing) #bottomDock .composer-capsule.is-mic-armed {
+html body:not(.mic-recording):not(.mic-transcribing) #bottomDock .composer-capsule.is-mic-armed {
   background-color: rgba(28, 30, 36, 0.76);
 }
 
-html:not(.t2-collapsed) body:not(.mic-recording):not(.mic-transcribing) #bottomDock .composer-capsule::before {
+html body:not(.mic-recording):not(.mic-transcribing) #bottomDock .composer-capsule::before {
   display: block !important;
   padding: 0.75px;
   background: var(--dock-glass-rim);
 }
 
-html:not(.t2-collapsed) body:not(.mic-recording):not(.mic-transcribing) #bottomDock .composer-capsule::after {
+html body:not(.mic-recording):not(.mic-transcribing) #bottomDock .composer-capsule::after {
   display: none !important;
 }
 
-html:not(.t2-collapsed) body:not(.mic-recording):not(.mic-transcribing) #bottomDock .composer-capsule .cap-btn {
+html body:not(.mic-recording):not(.mic-transcribing) #bottomDock .composer-capsule .cap-btn {
   color: #f2f4f8;
 }
 
-html:not(.t2-collapsed) body:not(.mic-recording):not(.mic-transcribing) #bottomDock .composer-capsule .cap-btn:active {
+html body:not(.mic-recording):not(.mic-transcribing) #bottomDock .composer-capsule .cap-btn:active {
   background-color: var(--dock-glass-bg-press);
   color: #ffffff;
 }
 
-html:not(.t2-collapsed) body:not(.mic-recording):not(.mic-transcribing) #bottomDock .composer-capsule .cap-btn.send-btn:not(.ready):not(.streaming) {
+html body:not(.mic-recording):not(.mic-transcribing) #bottomDock .composer-capsule .cap-btn.send-btn:not(.ready):not(.streaming) {
   color: var(--dock-icon-inactive);
 }
 
-html:not(.t2-collapsed) body:not(.mic-recording):not(.mic-transcribing) #bottomDock .composer-capsule .chat-textarea {
+html body:not(.mic-recording):not(.mic-transcribing) #bottomDock .composer-capsule .chat-textarea {
   color: #f2f4f8;
   caret-color: #f2f4f8;
 }
 
-html:not(.t2-collapsed) body:not(.mic-recording):not(.mic-transcribing) #bottomDock .composer-capsule .chat-textarea::placeholder {
+html body:not(.mic-recording):not(.mic-transcribing) #bottomDock .composer-capsule .chat-textarea::placeholder {
   color: rgba(235, 238, 244, 0.48);
 }
 
@@ -8050,14 +8074,14 @@ html.cs-override:not(.t2-collapsed) .bottom-dock::before {
 }
 
 @media (max-width: 395px) {
-  html:not(.t2-collapsed) #bottomDock .tier2-row:not(.is-collapsed) {
+  html #bottomDock .tier2-row {
     --t2-gap: 6px;
     padding: 0 16px;
   }
-  html:not(.t2-collapsed) #bottomDock .tier2-row:not(.is-collapsed) .t2-modes-pair {
+  html #bottomDock .tier2-row .t2-modes-pair {
     gap: 6px;
   }
-  html:not(.t2-collapsed) #bottomDock .tier2-row:not(.is-collapsed) .t2-playback-pill {
+  html #bottomDock .tier2-row .t2-playback-pill {
     gap: 4px;
   }
 }
@@ -8523,6 +8547,19 @@ html.has-dock-banner-bg:not(.t2-collapsed) .top-header::after {
     rgba(var(--dock-banner-chat-bg-rgb, 20, 21, 25), 0.30) 78%,
     rgba(var(--dock-banner-chat-bg-rgb, 20, 21, 25), 0.15) 85%,
     rgba(var(--dock-banner-chat-bg-rgb, 20, 21, 25), 0.05) 92%,
+    rgba(var(--dock-banner-chat-bg-rgb, 20, 21, 25), 0) 100%
+  );
+}
+
+html.has-dock-banner-bg:not(.t2-collapsed) .dock-banner::after {
+  background: linear-gradient(
+    to bottom,
+    rgba(var(--dock-banner-chat-bg-rgb, 20, 21, 25), 1) 0%,
+    rgba(var(--dock-banner-chat-bg-rgb, 20, 21, 25), 0.88) 14%,
+    rgba(var(--dock-banner-chat-bg-rgb, 20, 21, 25), 0.64) 32%,
+    rgba(var(--dock-banner-chat-bg-rgb, 20, 21, 25), 0.36) 52%,
+    rgba(var(--dock-banner-chat-bg-rgb, 20, 21, 25), 0.16) 72%,
+    rgba(var(--dock-banner-chat-bg-rgb, 20, 21, 25), 0.04) 88%,
     rgba(var(--dock-banner-chat-bg-rgb, 20, 21, 25), 0) 100%
   );
 }

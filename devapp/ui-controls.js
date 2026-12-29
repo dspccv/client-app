@@ -103,11 +103,20 @@
   let lastPanelsMaxHPx = null;
   let previewNormalBottomPx = null;
 
-  function getFeedDefaultPadBottomPx() {
-    if (document.documentElement.classList.contains('t2-collapsed')) {
-      return Math.max(32, 154 - lastFeedComposerExtraPx);
+  function getBottomSafePadPx() {
+    if (bottomDock) {
+      const pb = parseFloat(window.getComputedStyle(bottomDock).paddingBottom);
+      if (Number.isFinite(pb) && pb >= 40) return Math.round(pb);
     }
-    return 12;
+    return 49;
+  }
+
+  function getFeedDefaultPadBottomPx() {
+    const safeBot = getBottomSafePadPx();
+    if (document.documentElement.classList.contains('t2-collapsed')) {
+      return safeBot + 132 + lastFeedComposerExtraPx;
+    }
+    return safeBot + 276 + lastFeedComposerExtraPx;
   }
 
   function pulseFeedDockTransition(durationMs = 360) {
@@ -269,6 +278,7 @@
   }
 
   chatFeed.addEventListener('touchstart', () => {
+    tier2PinBottomActive = false;
     if (kbOverlayActive || editScrollAnim) {
       userScrolledFeedDuringKb = true;
       cancelEditScrollAnim(false);
@@ -276,6 +286,7 @@
   }, { passive: true });
 
   chatFeed.addEventListener('wheel', () => {
+    tier2PinBottomActive = false;
     if (kbOverlayActive || editScrollAnim) {
       userScrolledFeedDuringKb = true;
       cancelEditScrollAnim(false);
@@ -738,7 +749,9 @@
         const editCard = ae.closest ? ae.closest('.msg-user-card.is-editing, .msg-note-card.is-editing') : null;
         if (!editCard) return;
         const feedRect = chatFeed.getBoundingClientRect();
-        const targetScroll = computeEditRevealTargetScroll(editCard, Math.ceil(feedRect.top) + 8, Math.floor(feedRect.bottom) - 12);
+        const dockTop = bottomDock ? Math.floor(bottomDock.getBoundingClientRect().top) : Math.floor(feedRect.bottom);
+        const visibleFeedBottom = Math.min(Math.floor(feedRect.bottom), dockTop) - 12;
+        const targetScroll = computeEditRevealTargetScroll(editCard, Math.ceil(feedRect.top) + 8, visibleFeedBottom);
         if (targetScroll !== null) animateFeedScrollForEdit(targetScroll);
       }, 220);
     }
@@ -1248,20 +1261,26 @@
 
   let tier2LayoutSyncRaf = null;
   let tier2LayoutSyncUntil = 0;
+  let tier2PinBottomActive = false;
 
-  function scheduleTier2PanelSync(durationMs = 320) {
+  function scheduleTier2PanelSync(durationMs = 320, pinBottom = false) {
     tier2LayoutSyncUntil = Date.now() + durationMs;
+    if (pinBottom) tier2PinBottomActive = true;
     if (tier2LayoutSyncRaf) return;
     const step = () => {
       syncFloatingPanelsPosition();
       if (kbOverlayActive) {
         syncViewport();
       }
+      if (tier2PinBottomActive && chatFeed) {
+        chatFeed.scrollTop = Math.max(0, chatFeed.scrollHeight - chatFeed.clientHeight);
+      }
       updateScrollBottomBtn();
       if (Date.now() < tier2LayoutSyncUntil) {
         tier2LayoutSyncRaf = requestAnimationFrame(step);
       } else {
         tier2LayoutSyncRaf = null;
+        tier2PinBottomActive = false;
       }
     };
     tier2LayoutSyncRaf = requestAnimationFrame(step);
@@ -1892,6 +1911,10 @@
   function setTier2Collapsed(nextCollapsed, opts = {}) {
     const next = Boolean(nextCollapsed);
     const changed = tier2Collapsed !== next;
+    const wasAtFeedBottom = Boolean(
+      changed && !next && chatFeed &&
+      (chatFeed.scrollHeight - chatFeed.scrollTop - chatFeed.clientHeight) <= 36
+    );
 
     tier2Collapsed = next;
 
@@ -1931,7 +1954,7 @@
       try {
         if (navigator.vibrate) navigator.vibrate(10);
       } catch (_) {}
-      scheduleTier2PanelSync(next ? 280 : 320);
+      scheduleTier2PanelSync(next ? 280 : 360, wasAtFeedBottom);
     } else {
       syncFloatingPanelsPosition();
       updateScrollBottomBtn();
@@ -2055,6 +2078,7 @@
     return true;
   }
 
+  const dockBannerEl = document.getElementById('dockBanner');
   if (tier2Row) {
     let t2SwipePointerId = null;
     let t2StartX = 0;
@@ -2074,6 +2098,10 @@
       t2SwipeTriggered = false;
       tier2Row.classList.remove('is-swiping');
       tier2Row.style.setProperty('--t2-nudge', '0px');
+      if (dockBannerEl) {
+        dockBannerEl.classList.remove('is-swiping');
+        dockBannerEl.style.setProperty('--banner-drag-y', '0px');
+      }
     };
 
     tier2Row.addEventListener('pointerdown', (e) => {
@@ -2103,13 +2131,16 @@
           return;
         }
         if (absY < 6 || absY <= absX * 1.15) return;
-        // Upward swipe inside the blind mic zone (outside avatar) yields to mic swipe
+        // Upward swipe inside the blind mic zone (outside persona) yields to mic swipe
         if (dy < 0 && t2StartInMicZone) {
           resetTier2Swipe(false);
           return;
         }
         t2MovedVertically = true;
         tier2Row.classList.add('is-swiping');
+        if (dockBannerEl && !tier2Collapsed && dy > 0) {
+          dockBannerEl.classList.add('is-swiping');
+        }
       }
 
       if (dy < 0 && t2StartInMicZone) {
@@ -2123,12 +2154,20 @@
       const gain = (canCollapse || canExpand) ? 0.28 : 0.12;
       const nudge = Math.max(-maxNudge, Math.min(maxNudge, dy * gain));
       tier2Row.style.setProperty('--t2-nudge', `${nudge.toFixed(1)}px`);
+      if (dockBannerEl && canCollapse) {
+        dockBannerEl.classList.add('is-swiping');
+        dockBannerEl.style.setProperty('--banner-drag-y', `${Math.min(36, dy * 0.45).toFixed(1)}px`);
+      }
 
       if (canCollapse && dy >= TIER2_SWIPE_THRESHOLD_PX) {
         t2SwipeTriggered = true;
         t2SuppressClickUntil = Date.now() + 450;
         tier2Row.classList.remove('is-swiping');
         tier2Row.style.setProperty('--t2-nudge', '0px');
+        if (dockBannerEl) {
+          dockBannerEl.classList.remove('is-swiping');
+          dockBannerEl.style.setProperty('--banner-drag-y', '0px');
+        }
         setTier2Collapsed(true);
       } else if (canExpand && dy <= -TIER2_SWIPE_THRESHOLD_PX) {
         t2SwipeTriggered = true;
@@ -2163,72 +2202,6 @@
       if (kbOverlayActive) syncViewport();
       updateScrollBottomBtn();
     });
-  }
-
-  // Direct vertical swipe-down gesture on the full-bleed #dockBanner area
-  const dockBannerEl = document.getElementById('dockBanner');
-  if (dockBannerEl) {
-    let bnPointerId = null;
-    let bnStartX = 0;
-    let bnStartY = 0;
-    let bnLockedDown = false;
-    let bnTriggered = false;
-
-    const resetBannerSwipe = () => {
-      bnPointerId = null;
-      bnLockedDown = false;
-      bnTriggered = false;
-      dockBannerEl.classList.remove('is-swiping');
-      dockBannerEl.style.setProperty('--banner-drag-y', '0px');
-    };
-
-    dockBannerEl.addEventListener('pointerdown', (e) => {
-      if (tier2Collapsed || state.handsFree || state.micState !== 'idle' || state.micStarting) return;
-      if (e.pointerType === 'mouse' && e.button !== 0) return;
-      bnPointerId = e.pointerId;
-      bnStartX = e.clientX;
-      bnStartY = e.clientY;
-      bnLockedDown = false;
-      bnTriggered = false;
-    }, { passive: true });
-
-    window.addEventListener('pointermove', (e) => {
-      if (bnPointerId === null || e.pointerId !== bnPointerId || bnTriggered) return;
-      const dx = e.clientX - bnStartX;
-      const dy = e.clientY - bnStartY;
-      const absX = Math.abs(dx);
-      const absY = Math.abs(dy);
-
-      if (!bnLockedDown) {
-        if (absX > 10 && absX >= absY) {
-          resetBannerSwipe();
-          return;
-        }
-        if (dy < 6 || absY <= absX * 1.15) return;
-        bnLockedDown = true;
-        dockBannerEl.classList.add('is-swiping');
-      }
-
-      const dragY = Math.max(0, Math.min(120, dy * 0.55));
-      dockBannerEl.style.setProperty('--banner-drag-y', `${dragY.toFixed(1)}px`);
-
-      if (dy >= 34) {
-        bnTriggered = true;
-        dockBannerEl.classList.remove('is-swiping');
-        dockBannerEl.style.setProperty('--banner-drag-y', '0px');
-        setTier2Collapsed(true);
-      }
-    }, { passive: true });
-
-    window.addEventListener('pointerup', (e) => {
-      if (bnPointerId === null || e.pointerId !== bnPointerId) return;
-      resetBannerSwipe();
-    }, { passive: true });
-
-    window.addEventListener('pointercancel', (e) => {
-      if (bnPointerId === null || e.pointerId !== bnPointerId) return;
-      resetBannerSwipe();
-    }, { passive: true });
   }
 
   /* =========================================================================
