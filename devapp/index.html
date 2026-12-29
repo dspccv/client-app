@@ -315,33 +315,7 @@
           </button>
         </div>
 
-        <div class="t2-scrub-bar" id="ttsScrubBar" role="group" aria-label="Audio playback progress">
-          <div class="t2-scrub-track" aria-hidden="true">
-            <div class="t2-scrub-buffered" id="ttsScrubBuffered"></div>
-            <div class="t2-scrub-fill" id="ttsScrubFill"></div>
-          </div>
-          <div class="t2-scrub-controls">
-            <button class="t2-scrub-btn" id="scrubRewindBtn" type="button" aria-label="Rewind">
-              <svg viewBox="0 0 24 24" aria-hidden="true">
-                <polygon points="11 19 2 12 11 5 11 19"></polygon>
-                <polygon points="22 19 13 12 22 5 22 19"></polygon>
-              </svg>
-            </button>
-            <button class="t2-scrub-btn t2-scrub-play" id="scrubPlayBtn" type="button" aria-label="Play / Pause">
-              <svg viewBox="0 0 24 24" aria-hidden="true">
-                <polygon points="6 4 20 12 6 20 6 4"></polygon>
-              </svg>
-            </button>
-            <button class="t2-scrub-btn" id="scrubForwardBtn" type="button" aria-label="Fast forward">
-              <svg viewBox="0 0 24 24" aria-hidden="true">
-                <polygon points="13 19 22 12 13 5 13 19"></polygon>
-                <polygon points="2 19 11 12 2 5 2 19"></polygon>
-              </svg>
-            </button>
-          </div>
-        </div>
-
-        <div class="t2-modes-pair">
+        <div class="t2-playback-pill" id="t2PlaybackPill">
           <button class="tier2-btn t2-mode-pill t2-autotts" id="autoTtsBtn" type="button" aria-pressed="false" aria-label="Auto Play" title="Auto Play">
             <svg viewBox="0 0 24 24" aria-hidden="true">
               <path d="M8.37 4.21A8.6 8.6 0 0 1 18.96 17.05"></path>
@@ -352,6 +326,35 @@
             </svg>
           </button>
 
+          <button class="t2-scrub-btn t2-scrub-play" id="scrubPlayBtn" type="button" aria-label="Play / Pause">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <polygon points="6 4 20 12 6 20 6 4"></polygon>
+            </svg>
+          </button>
+
+          <div class="t2-scrub-bar" id="ttsScrubBar" role="group" aria-label="Audio playback progress">
+            <div class="t2-scrub-track" aria-hidden="true">
+              <div class="t2-scrub-buffered" id="ttsScrubBuffered"></div>
+              <div class="t2-scrub-fill" id="ttsScrubFill"></div>
+            </div>
+            <div class="t2-scrub-controls">
+              <button class="t2-scrub-btn" id="scrubRewindBtn" type="button" aria-label="Rewind">
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <polygon points="11 19 2 12 11 5 11 19"></polygon>
+                  <polygon points="22 19 13 12 22 5 22 19"></polygon>
+                </svg>
+              </button>
+              <button class="t2-scrub-btn" id="scrubForwardBtn" type="button" aria-label="Fast forward">
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <polygon points="13 19 22 12 13 5 13 19"></polygon>
+                  <polygon points="2 19 11 12 2 5 2 19"></polygon>
+                </svg>
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <div class="t2-modes-pair">
           <button class="tier2-btn t2-mode-pill t2-handsfree" id="handsFreeBtn" type="button" aria-pressed="false" aria-label="Hands Free" title="Hands Free">
             <svg viewBox="0 0 24 24" aria-hidden="true">
               <path d="M4.1 13.63v-.83a7.9 7.5 0 0 1 15.8 0v.83"></path>
