@@ -3231,6 +3231,61 @@
     return [toSrgb(rLin), toSrgb(gLin), toSrgb(bLin)];
   }
 
+  let activeBannerChatHex = '';
+
+  function gamutSafeOklabToSrgb(L, hue, C) {
+    const ca = Math.cos(hue);
+    const cb = Math.sin(hue);
+    let cTry = Math.max(0, C);
+    for (let iter = 0; iter < 8; iter++) {
+      const a = ca * cTry;
+      const b = cb * cTry;
+      const l_ = L + 0.3963377774 * a + 0.2158037573 * b;
+      const m_ = L - 0.1055613458 * a - 0.0638541728 * b;
+      const s_ = L - 0.0894841775 * a - 1.2914855480 * b;
+      const l = l_ * l_ * l_;
+      const m = m_ * m_ * m_;
+      const s = s_ * s_ * s_;
+      const rLin = +4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s;
+      const gLin = -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s;
+      const bLin = -0.0041960863 * l - 0.7034186147 * m + 1.7076147010 * s;
+      if (Math.min(rLin, gLin, bLin) >= 0.004 && Math.max(rLin, gLin, bLin) <= 0.99) {
+        break;
+      }
+      cTry *= 0.88;
+    }
+    return oklabTripleToSrgb(L, ca * cTry, cb * cTry);
+  }
+
+  function rgbTupleToHexStr(rgb) {
+    const toH = (v) => Math.max(0, Math.min(255, Math.round(v))).toString(16).padStart(2, '0');
+    return `#${toH(rgb[0])}${toH(rgb[1])}${toH(rgb[2])}`;
+  }
+
+  function syncBannerThemeColor() {
+    const themeMeta = document.querySelector('meta[name="theme-color"]');
+    if (!themeMeta) return;
+    const root = document.documentElement;
+    const bannerActive = Boolean(
+      activeBannerChatHex &&
+      root &&
+      root.classList.contains('has-dock-banner-bg') &&
+      !root.classList.contains('t2-collapsed')
+    );
+    if (bannerActive) {
+      themeMeta.setAttribute('content', activeBannerChatHex);
+      return;
+    }
+    const csChatBg = (state.colorScheme && state.colorScheme.override && state.colorScheme.chatBg)
+      ? state.colorScheme.chatBg
+      : '#000000';
+    themeMeta.setAttribute('content', csChatBg);
+  }
+
+  if (bus && typeof bus.on === 'function') {
+    bus.on('tier2:collapsed', () => syncBannerThemeColor());
+  }
+
   function computeBannerFadeTone(dataUrl) {
     if (!dataUrl) return Promise.resolve(null);
     if (bannerToneCache.has(dataUrl)) {
@@ -3242,9 +3297,9 @@
         try {
           const nw = img.naturalWidth || img.width || 1;
           const nh = img.naturalHeight || img.height || 1;
-          const pos = (nw / nh) < 0.95 ? 'center 14%' : 'center 32%';
-          const cw = 32;
-          const ch = 32;
+          const pos = (nw / nh) < 0.95 ? 'center 12%' : 'center 20%';
+          const cw = 36;
+          const ch = 36;
           const canvas = document.createElement('canvas');
           canvas.width = cw;
           canvas.height = ch;
@@ -3256,48 +3311,100 @@
           canvas.width = 0;
           canvas.height = 0;
 
-          let wSum = 0;
-          let aSum = 0;
-          let bSum = 0;
+          const N_BINS = 24;
+          const bins = new Float64Array(N_BINS);
+          const pxL = new Float32Array(cw * ch);
+          const pxA = new Float32Array(cw * ch);
+          const pxB = new Float32Array(cw * ch);
+          const pxC = new Float32Array(cw * ch);
+          const pxH = new Float32Array(cw * ch);
           let lSum = 0;
-          let lW = 0;
+          let sceneCSum = 0;
+
           for (let y = 0; y < ch; y++) {
-            const yWeight = 0.65 + 0.85 * (y / (ch - 1));
+            const topW = y < 12 ? 1.35 : 1.0;
             for (let x = 0; x < cw; x++) {
-              const idx = (y * cw + x) * 4;
+              const p = y * cw + x;
+              const idx = p * 4;
               const lab = rgbToOklabTriple(data[idx], data[idx + 1], data[idx + 2]);
-              const C = Math.hypot(lab[1], lab[2]);
-              const cwVal = yWeight * (0.25 + 6.0 * C);
-              aSum += lab[1] * cwVal;
-              bSum += lab[2] * cwVal;
-              wSum += cwVal;
-              lSum += lab[0] * yWeight;
-              lW += yWeight;
+              const L = lab[0];
+              const a = lab[1];
+              const b = lab[2];
+              const C = Math.hypot(a, b);
+              const H = Math.atan2(b, a);
+              pxL[p] = L;
+              pxA[p] = a;
+              pxB[p] = b;
+              pxC[p] = C;
+              pxH[p] = H;
+              lSum += L;
+              sceneCSum += C;
+              if (C >= 0.014) {
+                const edgeW = (x < 7 || x >= cw - 7) ? 1.25 : 1.0;
+                const lW = (L >= 0.10 && L <= 0.85) ? 1.0 : 0.5;
+                const bi = Math.floor(((H + Math.PI) / (2 * Math.PI)) * N_BINS) % N_BINS;
+                bins[(bi + N_BINS) % N_BINS] += topW * edgeW * lW * Math.pow(C, 0.95);
+              }
             }
           }
 
-          const avgA = aSum / Math.max(1e-6, wSum);
-          const avgB = bSum / Math.max(1e-6, wSum);
-          const avgL = Math.max(0, Math.min(1, lSum / Math.max(1e-6, lW)));
-          const chroma = Math.hypot(avgA, avgB);
-          const hue = Math.atan2(avgB, avgA);
+          let peakBin = 0;
+          let peakVal = -1;
+          for (let i = 0; i < N_BINS; i++) {
+            const sm = 0.22 * bins[(i - 1 + N_BINS) % N_BINS] + 0.56 * bins[i] + 0.22 * bins[(i + 1) % N_BINS];
+            if (sm > peakVal) {
+              peakVal = sm;
+              peakBin = i;
+            }
+          }
+          const peakAngle = ((peakBin + 0.5) / N_BINS) * 2 * Math.PI - Math.PI;
+          const avgL = Math.max(0, Math.min(1, lSum / (cw * ch)));
+          const meanSceneC = sceneCSum / (cw * ch);
 
-          const targetL = 0.242 + 0.085 * avgL;
-          const chromaDamp = 0.68 - 0.12 * avgL;
-          const targetC = Math.min(0.044, chroma * chromaDamp);
-          const toneRgb = oklabTripleToSrgb(targetL, Math.cos(hue) * targetC, Math.sin(hue) * targetC);
+          let wTot = 0;
+          let aTot = 0;
+          let bTot = 0;
+          const maxAngDist = Math.PI / 3;
+          for (let y = 0; y < ch; y++) {
+            const topW = y < 12 ? 1.35 : 1.0;
+            for (let x = 0; x < cw; x++) {
+              const p = y * cw + x;
+              const C = pxC[p];
+              if (C < 0.010) continue;
+              const d = Math.abs(Math.atan2(Math.sin(pxH[p] - peakAngle), Math.cos(pxH[p] - peakAngle)));
+              if (d <= maxAngDist) {
+                const edgeW = (x < 7 || x >= cw - 7) ? 1.25 : 1.0;
+                const w = topW * edgeW * (0.20 + 4.5 * C) * Math.cos(d * 1.5);
+                aTot += pxA[p] * w;
+                bTot += pxB[p] * w;
+                wTot += w;
+              }
+            }
+          }
 
-          const botL = Math.max(0.185, targetL - 0.028);
-          const botC = targetC * 0.94;
-          const botRgb = oklabTripleToSrgb(botL, Math.cos(hue) * botC, Math.sin(hue) * botC);
+          let hue = 0;
+          let effC = 0;
+          if (wTot > 1e-6) {
+            const domA = aTot / wTot;
+            const domB = bTot / wTot;
+            hue = Math.atan2(domB, domA);
+            effC = Math.min(Math.hypot(domA, domB), meanSceneC * 2.2);
+          }
 
-          const scrubL = 0.365 + 0.035 * avgL;
-          const scrubC = Math.min(0.055, chroma * (0.95 - 0.20 * avgL));
-          const scrubRgb = oklabTripleToSrgb(scrubL, Math.cos(hue) * scrubC, Math.sin(hue) * scrubC);
+          const botL = 0.222 + 0.048 * avgL;
+          const botCRaw = Math.min(0.058, effC * (1.12 - 0.12 * avgL));
+          const botRgb = gamutSafeOklabToSrgb(botL, hue, botCRaw);
+
+          const toneL = Math.min(0.295, botL + 0.022);
+          const toneRgb = gamutSafeOklabToSrgb(toneL, hue, Math.min(0.062, botCRaw * 1.06));
+
+          const scrubL = 0.375 + 0.035 * avgL;
+          const scrubRgb = gamutSafeOklabToSrgb(scrubL, hue, Math.min(0.072, effC * (1.15 - 0.15 * avgL)));
 
           const result = {
             toneRgb: `${toneRgb[0]}, ${toneRgb[1]}, ${toneRgb[2]}`,
             botRgb: `${botRgb[0]}, ${botRgb[1]}, ${botRgb[2]}`,
+            chatHex: rgbTupleToHexStr(botRgb),
             scrubRgb: `${scrubRgb[0]}, ${scrubRgb[1]}, ${scrubRgb[2]}`,
             pos
           };
@@ -3320,10 +3427,12 @@
   function applyDockBannerVisual(dataUrl) {
     const dockBannerEl = document.getElementById('dockBanner');
     const bottomDockEl = document.getElementById('bottomDock');
+    const root = document.documentElement;
     if (!dockBannerEl) return;
     bannerToneReqId += 1;
     const reqId = bannerToneReqId;
     if (!dataUrl) {
+      activeBannerChatHex = '';
       dockBannerEl.classList.remove('has-banner-img');
       dockBannerEl.style.removeProperty('--dock-banner-img');
       dockBannerEl.style.removeProperty('--dock-banner-tone-rgb');
@@ -3333,9 +3442,15 @@
         bottomDockEl.classList.remove('has-banner-img');
         bottomDockEl.style.removeProperty('--dock-banner-scrub-rgb');
       }
+      if (root) {
+        root.classList.remove('has-dock-banner-bg');
+        root.style.removeProperty('--dock-banner-chat-bg');
+        root.style.removeProperty('--dock-banner-chat-bg-rgb');
+      }
+      syncBannerThemeColor();
       return;
     }
-    const safeUrl = `url("${dataUrl.replace(/"/g, '\\"')}")`;
+    const safeUrl = `url("${dataUrl.replace(/"/g, '\"')}")`;
     if (dockBannerEl.style.getPropertyValue('--dock-banner-img') !== safeUrl) {
       dockBannerEl.style.setProperty('--dock-banner-img', safeUrl);
     }
@@ -3349,6 +3464,13 @@
       if (bottomDockEl && tone.scrubRgb) {
         bottomDockEl.style.setProperty('--dock-banner-scrub-rgb', tone.scrubRgb);
       }
+      if (root) {
+        root.style.setProperty('--dock-banner-chat-bg', `rgb(${tone.botRgb})`);
+        root.style.setProperty('--dock-banner-chat-bg-rgb', tone.botRgb);
+        root.classList.add('has-dock-banner-bg');
+      }
+      activeBannerChatHex = tone.chatHex || '';
+      syncBannerThemeColor();
     };
     if (bannerToneCache.has(dataUrl)) {
       applyTone(bannerToneCache.get(dataUrl));

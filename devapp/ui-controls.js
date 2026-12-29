@@ -107,7 +107,7 @@
     if (document.documentElement.classList.contains('t2-collapsed')) {
       return Math.max(32, 154 - lastFeedComposerExtraPx);
     }
-    return Math.max(32, 56 - lastFeedComposerExtraPx);
+    return 12;
   }
 
   function pulseFeedDockTransition(durationMs = 360) {
@@ -128,7 +128,7 @@
     const rawExtra = Math.max(0, (capH - 60) + attachH);
     const extra = document.documentElement.classList.contains('t2-collapsed')
       ? rawExtra
-      : Math.max(0, rawExtra - 142);
+      : Math.max(0, rawExtra - 140);
     if (extra === lastFeedComposerExtraPx) return;
     lastFeedComposerExtraPx = extra;
     if (animate) pulseFeedDockTransition(340);
@@ -1918,6 +1918,7 @@
     }
 
     applyTier2CollapsedState(next);
+    syncFeedComposerExtra(false);
     if (!next) {
       syncT2PillG2Contour(false, true);
     }
