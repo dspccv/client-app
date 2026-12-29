@@ -7466,9 +7466,9 @@ html:not(.t2-collapsed) #bottomDock {
     180deg,
     rgba(255, 255, 255, 0.058) 0%,
     rgba(255, 255, 255, 0.013) 18%,
-    rgba(0, 0, 0, 0.12) 44%,
-    rgba(0, 0, 0, 0.25) 64%,
-    rgba(0, 0, 0, 0.13) 86%,
+    rgba(0, 0, 0, 0.125) 44%,
+    rgba(0, 0, 0, 0.255) 64%,
+    rgba(0, 0, 0, 0.135) 86%,
     rgba(255, 255, 255, 0.024) 100%
   );
   --dock-glass-shadow:
@@ -7665,25 +7665,26 @@ html.t2-collapsed body.hands-free-active .bottom-dock::after {
   transition: none;
 }
 
-/* Recessed matte hardware chamfer (1px chat-backed bevel lip + smooth 28px multiply contact occlusion) */
+/* Recessed matte hardware chamfer (1px chat-backed bevel lip + continuous pure-2D contact occlusion, zero hard 1px cliff) */
 .dock-banner::before {
   content: "";
   position: absolute;
-  top: 1px;
+  top: 0;
   left: 0;
   right: 0;
-  height: 28px;
+  height: 17px;
   z-index: 3;
   pointer-events: none;
-  mix-blend-mode: multiply;
   background: linear-gradient(
     to bottom,
-    rgba(0, 0, 0, 0.56) 0%,
-    rgba(0, 0, 0, 0.38) 14%,
-    rgba(0, 0, 0, 0.24) 30%,
-    rgba(0, 0, 0, 0.13) 48%,
-    rgba(0, 0, 0, 0.058) 66%,
-    rgba(0, 0, 0, 0.018) 84%,
+    rgba(0, 0, 0, 0.86) 0%,
+    rgba(0, 0, 0, 0.86) 5.9%,
+    rgba(0, 0, 0, 0.60) 11.8%,
+    rgba(0, 0, 0, 0.39) 18.8%,
+    rgba(0, 0, 0, 0.23) 28.2%,
+    rgba(0, 0, 0, 0.12) 41.2%,
+    rgba(0, 0, 0, 0.048) 58.8%,
+    rgba(0, 0, 0, 0.014) 79.4%,
     rgba(0, 0, 0, 0) 100%
   );
 }
@@ -7706,7 +7707,6 @@ html.t2-collapsed body.hands-free-active .bottom-dock::after {
     rgba(255, 255, 255, 0.055) 86%,
     rgba(255, 255, 255, 0.025) 100%
   );
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.48);
 }
 
 html.has-dock-banner-bg:not(.t2-collapsed) .dock-banner::after {
