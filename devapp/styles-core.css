@@ -7625,7 +7625,7 @@ html.t2-collapsed body.hands-free-active .bottom-dock::after {
 .dock-banner {
   --dock-banner-tone-rgb: 20, 21, 25;
   --dock-banner-tone-bot-rgb: 14, 15, 18;
-  --dock-banner-blur-h: calc(max(49px, calc(var(--safe-bottom) + 23px)) + 68px);
+  --dock-banner-blur-h: calc(max(49px, calc(var(--safe-bottom) + 23px)) + 148px);
   --banner-drag-y: 0px;
   position: absolute;
   left: 0;
@@ -7758,15 +7758,19 @@ body.is-mic-swiping .dock-banner {
   display: block;
   background: linear-gradient(
     to bottom,
-    rgba(var(--dock-banner-tone-rgb), 0) 0%,
-    rgba(var(--dock-banner-tone-rgb), 0.08) 12%,
-    rgba(var(--dock-banner-tone-rgb), 0.22) 24%,
-    rgba(var(--dock-banner-tone-rgb), 0.39) 36%,
-    rgba(var(--dock-banner-tone-rgb), 0.56) 48%,
-    rgba(var(--dock-banner-tone-rgb), 0.72) 60%,
-    rgba(var(--dock-banner-tone-bot-rgb), 0.85) 74%,
-    rgba(var(--dock-banner-tone-bot-rgb), 0.92) 88%,
-    rgba(var(--dock-banner-tone-bot-rgb), 0.95) 100%
+    rgba(var(--dock-banner-tone-bot-rgb), 0) 0%,
+    rgba(var(--dock-banner-tone-bot-rgb), 0.001) 8.3%,
+    rgba(var(--dock-banner-tone-bot-rgb), 0.014) 16.7%,
+    rgba(var(--dock-banner-tone-bot-rgb), 0.052) 25%,
+    rgba(var(--dock-banner-tone-bot-rgb), 0.126) 33.3%,
+    rgba(var(--dock-banner-tone-bot-rgb), 0.237) 41.7%,
+    rgba(var(--dock-banner-tone-bot-rgb), 0.379) 50%,
+    rgba(var(--dock-banner-tone-bot-rgb), 0.538) 58.3%,
+    rgba(var(--dock-banner-tone-bot-rgb), 0.695) 66.7%,
+    rgba(var(--dock-banner-tone-bot-rgb), 0.827) 75%,
+    rgba(var(--dock-banner-tone-bot-rgb), 0.918) 83.3%,
+    rgba(var(--dock-banner-tone-bot-rgb), 0.962) 91.7%,
+    rgba(var(--dock-banner-tone-bot-rgb), 0.970) 100%
   );
 }
 

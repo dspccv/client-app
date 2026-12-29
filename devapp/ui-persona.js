@@ -3183,11 +3183,11 @@
 
 
   const MAX_PILL_BG_LIGHT_CACHE = 16;
-  const BANNER_CACHE_VER = 1;
+  const BANNER_CACHE_VER = 2;
   const BANNER_CACHE_PREFIX = 'bannerCache:';
   const BANNER_CACHE_INDEX_KEY = 'bannerCache:index';
   const BANNER_TAME_MAX_DIM = 960;
-  const BANNER_TAME_JPEG_Q = 0.91;
+  const BANNER_TAME_JPEG_Q = 0.94;
   const pillBgLightCache = new Map();
   const bannerToneCache = new Map();
   const bannerInflight = new Map();
@@ -3761,32 +3761,35 @@
         for (let bi = 0; bi < N; bi++) {
           const b8 = bi * inv16;
           const base = ((ri * N + gi) * N + bi) * 3;
-          const maxC = r8 > g8 ? (r8 > b8 ? r8 : b8) : (g8 > b8 ? g8 : b8);
-          const minC = r8 < g8 ? (r8 < b8 ? r8 : b8) : (g8 < b8 ? g8 : b8);
-          const cRel = (maxC - minC) / 255;
           const lab = rgbToOklabTriple(r8, g8, b8);
           const L = lab[0];
           const a = lab[1];
           const b = lab[2];
-          const E = Math.pow(Math.max(0, L), 1.4) * cRel;
-          const w = bannerSmoothstep(0.28, 0.62, E) * bannerSmoothstep(0.54, 0.74, L) * strength;
-          if (w <= 1e-5) {
+          const C = Math.hypot(a, b);
+          if (L <= 0.35 && C <= 1e-5) {
             lut[base] = r8;
             lut[base + 1] = g8;
             lut[base + 2] = b8;
             continue;
           }
-          const C = Math.hypot(a, b);
+          // 1. Strictly monotonic filmic highlight shoulder on L alone (zero cRel cliff -> zero halo on color seams)
+          let L2 = L;
+          if (L > 0.35) {
+            const tL = Math.min(1, (L - 0.35) / 0.65);
+            L2 = L - strength * 0.172 * Math.pow(tL, 1.55);
+          }
+          // 2. Smooth filmic chroma compression (strictly monotonic in C, stronger in highlights, preserves shadows)
+          const brightW = bannerSmoothstep(0.42, 0.92, L);
+          const cTrim = strength * (0.06 + 0.22 * brightW) * (C / (C + 0.075));
+          const C2 = C * (1 - cTrim);
+          // 3. Wide-sigma hue warmth (acid yellow -> golden ochre, radioactive lime -> grassy green)
           const hDeg = ((Math.atan2(b, a) * 180) / Math.PI + 360) % 360;
-          const dL = 0.19 * w;
-          const dC = 0.25 * w;
-          const angY = ((hDeg - 106 + 540) % 360) - 180;
-          const dhY = -11.5 * Math.exp(-0.5 * (angY / 16) * (angY / 16));
-          const angG = ((hDeg - 142 + 540) % 360) - 180;
-          const dhG = 4.5 * Math.exp(-0.5 * (angG / 13) * (angG / 13));
-          const h2Rad = ((hDeg + (dhY + dhG) * w) * Math.PI) / 180;
-          const L2 = L * (1 - dL);
-          const C2 = C * (1 - dC);
+          const hueW = strength * bannerSmoothstep(0.50, 0.86, L) * (C / (C + 0.055));
+          const angY = ((hDeg - 104 + 540) % 360) - 180;
+          const dhY = -10.5 * Math.exp(-0.5 * (angY / 24) * (angY / 24));
+          const angG = ((hDeg - 144 + 540) % 360) - 180;
+          const dhG = 4.0 * Math.exp(-0.5 * (angG / 18) * (angG / 18));
+          const h2Rad = ((hDeg + (dhY + dhG) * hueW) * Math.PI) / 180;
           const out = oklabTripleToSrgb(L2, Math.cos(h2Rad) * C2, Math.sin(h2Rad) * C2);
           lut[base] = out[0];
           lut[base + 1] = out[1];
