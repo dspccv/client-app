@@ -791,16 +791,22 @@
   let lastScrollBtnVisible = null;
   let scrollBtnRafId = null;
 
+  function getScrollBottomThresholdPx() {
+    const screenH = chatFeed.clientHeight || window.innerHeight || 600;
+    return Math.max(120, Math.round(screenH * 0.5));
+  }
+
   function updateScrollBottomBtn() {
     const distFromBottom = chatFeed.scrollHeight - chatFeed.scrollTop - chatFeed.clientHeight;
     const shouldShow =
-      distFromBottom > 70 &&
+      distFromBottom >= getScrollBottomThresholdPx() &&
       !state.activeBottomPanel &&
       !isAnyPickerOpen();
     if (shouldShow !== lastScrollBtnVisible) {
       lastScrollBtnVisible = shouldShow;
       scrollBottomBtn.classList.toggle('visible', shouldShow);
     }
+    return shouldShow;
   }
 
   chatFeed.addEventListener('scroll', () => {

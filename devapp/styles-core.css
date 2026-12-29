@@ -7434,7 +7434,7 @@ html.cs-override .fab-cluster.is-preview-mode:not([data-fab-dir="static"]) .fab-
 
 .chat-feed {
   margin-bottom: 0;
-  padding-bottom: calc(var(--dock-banner-h) + 38px + var(--feed-composer-extra) + var(--feed-top-snap-pad, 0px));
+  padding-bottom: calc(var(--dock-banner-h) + 17px + var(--feed-composer-extra) + var(--feed-top-snap-pad, 0px));
 }
 
 html.t2-collapsed .chat-feed {
@@ -7518,55 +7518,16 @@ body.kb-chat-open #bottomDock {
   --dock-glass-shadow: 0 2px 10px rgba(0, 0, 0, 0.38), inset 0 0.5px 0 rgba(255, 255, 255, 0.06);
 }
 
-html:not(.t2-collapsed) .bottom-dock::before,
-html.cs-override:not(.t2-collapsed) .bottom-dock::before {
-  opacity: 0;
-  transition: opacity 0.22s ease, top 0.30s cubic-bezier(0.22, 1, 0.36, 1);
-}
-
-/* Translucent bottom veil in collapsed mode (zero opaque black wall, zero full-width backdrop-filter)
-   so messages & bubbles pass softly behind the smoked glass capsules */
+/* Disable all bottom-dock chat darkening gradients (keep header scrim & .bottom-dock::after text fade) */
+.bottom-dock::before,
+html.cs-override .bottom-dock::before,
 html.t2-collapsed .bottom-dock::before,
-html.cs-override.t2-collapsed .bottom-dock::before {
-  top: -12px;
-  bottom: 0;
-  height: auto;
-  z-index: -1;
-  opacity: 1;
-  background: linear-gradient(
-    to top,
-    rgba(0, 0, 0, 0.84) 0%,
-    rgba(0, 0, 0, 0.68) 26%,
-    rgba(0, 0, 0, 0.46) 52%,
-    rgba(0, 0, 0, 0.20) 78%,
-    rgba(0, 0, 0, 0) 100%
-  );
-}
-
-html.cs-override.t2-collapsed .bottom-dock::before {
-  background: linear-gradient(
-    to top,
-    rgba(var(--cs-chat-bg-rgb, 0, 0, 0), 0.84) 0%,
-    rgba(var(--cs-chat-bg-rgb, 0, 0, 0), 0.68) 26%,
-    rgba(var(--cs-chat-bg-rgb, 0, 0, 0), 0.46) 52%,
-    rgba(var(--cs-chat-bg-rgb, 0, 0, 0), 0.20) 78%,
-    rgba(var(--cs-chat-bg-rgb, 0, 0, 0), 0) 100%
-  );
-}
-
+html.cs-override.t2-collapsed .bottom-dock::before,
 html body.kb-chat-open .bottom-dock::before,
 html.cs-override body.kb-chat-open .bottom-dock::before {
-  top: 0;
-  bottom: 0;
-  height: auto;
-  z-index: -1;
-  opacity: 1;
-  background: linear-gradient(
-    to top,
-    rgba(0, 0, 0, 0.90) 0%,
-    rgba(0, 0, 0, 0.72) 60%,
-    rgba(0, 0, 0, 0) 100%
-  );
+  display: none !important;
+  opacity: 0 !important;
+  background: none !important;
 }
 
 /* Full original silky 44px 13-stop chat text fade into chat background above the open banner edge;
@@ -7739,28 +7700,6 @@ body.is-mic-swiping .dock-banner {
   );
 }
 
-/* Subtle bottom darkening gradient aligned pixel-for-pixel with .dock-banner-blur bounds */
-.dock-banner::after {
-  content: "";
-  position: absolute;
-  left: 0;
-  right: 0;
-  top: auto;
-  bottom: 0;
-  height: var(--dock-banner-blur-h);
-  z-index: 3;
-  pointer-events: none;
-  background: linear-gradient(
-    to bottom,
-    rgba(0, 0, 0, 0) 0%,
-    rgba(0, 0, 0, 0.025) 14%,
-    rgba(0, 0, 0, 0.075) 30%,
-    rgba(0, 0, 0, 0.145) 48%,
-    rgba(0, 0, 0, 0.225) 66%,
-    rgba(0, 0, 0, 0.300) 84%,
-    rgba(0, 0, 0, 0.360) 100%
-  );
-}
 
 /* Scroll-to-bottom button floats cleanly above the dock in both banner & bannerless modes */
 html:not(.t2-collapsed) .scroll-bottom-btn {
@@ -8206,6 +8145,19 @@ html body:not(.mic-recording):not(.mic-transcribing) #bottomDock .composer-capsu
 
 html body:not(.mic-recording):not(.mic-transcribing) #bottomDock .composer-capsule .chat-textarea::placeholder {
   color: rgba(235, 238, 244, 0.48);
+}
+
+/* Open-banner bottom dock buttons: rim matched to plaque fill color (no white specular outline) */
+html:not(.t2-collapsed) body:not(.kb-chat-open) #bottomDock {
+  --dock-glass-shadow: 0 3px 12px rgba(0, 0, 0, 0.34);
+}
+
+html:not(.t2-collapsed) body:not(.kb-chat-open) #bottomDock .tier2-row .t2-agent-pair::before,
+html:not(.t2-collapsed) body:not(.kb-chat-open) #bottomDock .tier2-row .t2-playback-pill::before,
+html:not(.t2-collapsed) body:not(.kb-chat-open) #bottomDock .tier2-row .tier2-btn.t2-handsfree::before,
+html:not(.t2-collapsed) body:not(.kb-chat-open):not(.mic-recording):not(.mic-transcribing) #bottomDock .composer-capsule::before {
+  background-image: none;
+  background-color: var(--dock-glass-bg);
 }
 
 /* ==========================================================================

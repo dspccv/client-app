@@ -4376,8 +4376,16 @@ ${cleanEx}`;
     state.editingMsgId = null;
     state.editingMsgDraft = '';
 
+    const scrollArrowVisible = Boolean(
+      APP.ui && typeof APP.ui.updateScrollBottomBtn === 'function'
+        ? APP.ui.updateScrollBottomBtn()
+        : (dom.scrollBottomBtn && dom.scrollBottomBtn.classList.contains('visible'))
+    );
+
+    let createdNewChat = false;
     let chat = getActiveChat();
     if (!chat) {
+      createdNewChat = true;
       chat = createNewChatObject();
       state.chats.unshift(chat);
       sortChatsPinnedFirst();
@@ -4387,7 +4395,9 @@ ${cleanEx}`;
       ensureStarterGreeting(chat);
     }
 
-    if (typeof hasLoadedArchiveInRam === 'function' && hasLoadedArchiveInRam(chat) && typeof trimChatToTail === 'function') {
+    const autoScrollOnSend = createdNewChat || !scrollArrowVisible;
+
+    if (autoScrollOnSend && typeof hasLoadedArchiveInRam === 'function' && hasLoadedArchiveInRam(chat) && typeof trimChatToTail === 'function') {
       trimChatToTail(chat);
     }
     const unloadedOnSend = typeof getChatUnloadedCount === 'function' ? getChatUnloadedCount(chat) : 0;
@@ -4455,7 +4465,7 @@ ${cleanEx}`;
     if (APP.ui) APP.ui.updateComposerLayout();
 
     try {
-      await runAssistantCompletion(chat, sendRecovery);
+      await runAssistantCompletion(chat, sendRecovery, null, { autoScroll: autoScrollOnSend });
     } catch (err) {
       if (!sendRecovery.restored && !sendRecovery.aborted && state.activeChatId === chat.id) {
         restoreFailedSendToComposer(chat, sendRecovery.aiMsgId, sendRecovery);
@@ -4470,8 +4480,15 @@ ${cleanEx}`;
     return getPersonaDisplayNameByIndex(idx);
   }
 
-  async function runAssistantCompletion(chat, sendRecovery = null, handoffOpts = null) {
+  async function runAssistantCompletion(chat, sendRecovery = null, handoffOpts = null, runOpts = null) {
     if (!chat) return;
+    const shouldAutoScrollOnStart = (runOpts && typeof runOpts.autoScroll === 'boolean')
+      ? runOpts.autoScroll
+      : !Boolean(
+          APP.ui && typeof APP.ui.updateScrollBottomBtn === 'function'
+            ? APP.ui.updateScrollBottomBtn()
+            : (dom.scrollBottomBtn && dom.scrollBottomBtn.classList.contains('visible'))
+        );
     const _ct = APP.chatTools || null;
     const {
       AI_CHAT_MEMORY_TOOL_MASTER, AI_CHAT_MEMORY_TOOL_STANDARD, AI_SWITCH_LLM_TOOL, AI_WEB_SEARCH_TOOL,
@@ -4662,16 +4679,16 @@ ${cleanEx}`;
     if (!capturedModelId) {
       failCompletion('No model selected. Pick a model in the header or Persona Settings.');
       if (APP.ui) APP.ui.syncSendButton();
-      if (APP.feed && typeof APP.feed.setAutoScroll === 'function') APP.feed.setAutoScroll(true);
-      APP.feed.render(true);
+      if (APP.feed && typeof APP.feed.setAutoScroll === 'function') APP.feed.setAutoScroll(shouldAutoScrollOnStart);
+      APP.feed.render(shouldAutoScrollOnStart);
       return;
     }
 
     if (endpoint.error) {
       failCompletion(endpoint.error);
       if (APP.ui) APP.ui.syncSendButton();
-      if (APP.feed && typeof APP.feed.setAutoScroll === 'function') APP.feed.setAutoScroll(true);
-      APP.feed.render(true);
+      if (APP.feed && typeof APP.feed.setAutoScroll === 'function') APP.feed.setAutoScroll(shouldAutoScrollOnStart);
+      APP.feed.render(shouldAutoScrollOnStart);
       return;
     }
 
@@ -4739,8 +4756,8 @@ ${cleanEx}`;
     }
 
     if (APP.ui) APP.ui.syncSendButton();
-    if (APP.feed && typeof APP.feed.setAutoScroll === 'function') APP.feed.setAutoScroll(true);
-    APP.feed.render(true);
+    if (APP.feed && typeof APP.feed.setAutoScroll === 'function') APP.feed.setAutoScroll(shouldAutoScrollOnStart);
+    APP.feed.render(shouldAutoScrollOnStart);
 
     // Explicit Prompt Caching (OpenRouter & Anthropic Direct)
     const usePromptCaching = Boolean(endpoint.isOpenRouter || endpoint.protocol === 'anthropic') && (!curModel || curModel.supportsPromptCaching !== false);
