@@ -164,7 +164,7 @@
   --chat-icon-mid: color-mix(in srgb, var(--panel-plaque-bg) 30%, #ffffff);
   --chat-header-icon: #d1d1d1;
   --brand-logo-color: #d1d1d1;
-  --chat-icon-dim: color-mix(in srgb, color-mix(in srgb, var(--panel-plaque-bg) 80%, #ffffff) 60%, #4e5978);
+  --chat-icon-dim: color-mix(in srgb, color-mix(in srgb, var(--panel-plaque-bg) 80%, #ffffff) 64%, #525359);
   --panel-sep-subtle: color-mix(in srgb, var(--panel-divider-color) 41%, transparent);
   --panel-sep-popover: color-mix(in srgb, var(--panel-divider-color) 80%, transparent);
   --panel-checkbox-off-bg: var(--panel-plaque-bg);
@@ -7397,12 +7397,12 @@ html.cs-override .fab-cluster.is-preview-mode:not([data-fab-dir="static"]) .fab-
      playback progress line (gray buffered chunks + bright white active playback)
    ========================================================================== */
 :root {
-  --dock-glass-bg: rgba(10, 11, 15, 0.68);
-  --dock-glass-composer-bg: rgba(10, 11, 15, 0.68);
-  --dock-glass-bg-press: rgba(255, 255, 255, 0.10);
-  --dock-glass-blur: blur(6px) saturate(122%);
+  --dock-glass-bg: rgba(25, 25, 28, 0.56);
+  --dock-glass-composer-bg: rgba(25, 25, 28, 0.56);
+  --dock-glass-bg-press: rgba(255, 255, 255, 0.12);
+  --dock-glass-blur: blur(8px) saturate(114%);
   --dock-glass-rim-w: 0.75px;
-  --dock-glass-rim-color: rgba(236, 240, 250, 0.095);
+  --dock-glass-rim-color: rgba(241, 242, 246, 0.118);
   --dock-glass-shadow:
     0 2px 8px rgba(0, 0, 0, 0.24),
     inset 0 0 0 var(--dock-glass-rim-w) var(--dock-glass-rim-color);
@@ -7427,9 +7427,12 @@ html.cs-override .fab-cluster.is-preview-mode:not([data-fab-dir="static"]) .fab-
   );
   --dock-glass-sheen: linear-gradient(
     180deg,
-    rgba(255, 255, 255, 0.052) 0%,
-    rgba(255, 255, 255, 0.010) 36%,
-    rgba(0, 0, 0, 0.075) 100%
+    rgba(255, 255, 255, 0.058) 0%,
+    rgba(255, 255, 255, 0.013) 18%,
+    rgba(0, 0, 0, 0.10) 44%,
+    rgba(0, 0, 0, 0.21) 64%,
+    rgba(0, 0, 0, 0.11) 86%,
+    rgba(255, 255, 255, 0.024) 100%
   );
   --dock-icon-inactive: #5a5e66;
   --dock-icon-active: #ffffff;
@@ -7455,14 +7458,18 @@ html.t2-collapsed .chat-feed {
 html:not(.t2-collapsed) #bottomDock {
   min-height: var(--dock-banner-h);
   padding-top: 12px;
-  --dock-glass-bg: rgba(7, 8, 12, 0.72);
-  --dock-glass-composer-bg: rgba(7, 8, 12, 0.72);
-  --dock-glass-rim-color: rgba(236, 240, 250, 0.185);
+  --dock-glass-bg: rgba(25, 25, 28, 0.62);
+  --dock-glass-composer-bg: rgba(25, 25, 28, 0.62);
+  --dock-glass-blur: blur(8px) saturate(114%);
+  --dock-glass-rim-color: rgba(241, 242, 246, 0.155);
   --dock-glass-sheen: linear-gradient(
     180deg,
-    rgba(255, 255, 255, 0.062) 0%,
-    rgba(255, 255, 255, 0.014) 36%,
-    rgba(0, 0, 0, 0.088) 100%
+    rgba(255, 255, 255, 0.058) 0%,
+    rgba(255, 255, 255, 0.013) 18%,
+    rgba(0, 0, 0, 0.10) 44%,
+    rgba(0, 0, 0, 0.21) 64%,
+    rgba(0, 0, 0, 0.11) 86%,
+    rgba(255, 255, 255, 0.024) 100%
   );
   --dock-glass-shadow:
     0 2px 8px rgba(0, 0, 0, 0.24),
@@ -8371,7 +8378,7 @@ html.cs-override .chat-search-bar:not(.is-preview-search) {
 .top-header .header-left,
 .top-header .header-right {
   gap: 8px;
-  min-height: 40px;
+  min-height: 42px;
   flex-shrink: 0;
   pointer-events: auto;
 }
@@ -8379,31 +8386,31 @@ html.cs-override .chat-search-bar:not(.is-preview-search) {
 .top-header .header-center {
   flex: 1 1 auto;
   min-width: 0;
-  min-height: 40px;
+  min-height: 42px;
   padding-left: 4px;
   justify-content: flex-start;
   pointer-events: auto;
 }
 
-/* 40x40 Circular Dark Glass Header Buttons (matched to expanded-banner dock glass plaques) */
+/* 42x42 Circular Dark Glass Header Buttons (matched in size & cool-graphite tone to Chat History & Dock) */
 .top-header .hdr-ico-btn {
   position: relative;
   isolation: isolate;
-  width: 40px;
-  height: 40px;
-  min-width: 40px;
-  min-height: 40px;
-  flex: 0 0 40px;
+  width: 42px;
+  height: 42px;
+  min-width: 42px;
+  min-height: 42px;
+  flex: 0 0 42px;
   border-radius: 50%;
   overflow: hidden;
-  background-color: rgba(12, 13, 18, 0.66);
+  background-color: rgba(25, 25, 28, 0.56);
   background-image: var(--dock-glass-sheen);
   backdrop-filter: var(--dock-glass-blur);
   -webkit-backdrop-filter: var(--dock-glass-blur);
   box-shadow:
     0 2px 8px rgba(0, 0, 0, 0.28),
-    inset 0 0.5px 0 rgba(255, 255, 255, 0.11);
-  color: #f2f4f8;
+    inset 0 0.5px 0 rgba(241, 242, 246, 0.11);
+  color: #f1f2f6;
   transition: background-color 0.14s ease, color 0.14s ease, transform 0.1s ease;
 }
 
@@ -8431,7 +8438,7 @@ html.cs-override .chat-search-bar:not(.is-preview-search) {
 
 .top-header .hdr-ico-btn:active,
 .top-header .hdr-ico-btn.is-active {
-  background-color: rgba(28, 30, 36, 0.74);
+  background-color: rgba(34, 34, 38, 0.70);
   color: #ffffff;
 }
 
@@ -8793,22 +8800,118 @@ html.has-dock-banner-bg:not(.t2-collapsed) .scroll-bottom-btn {
   color: #f2f4f8;
 }
 
-/* Monochrome translucent frosted user & note bubbles in bannerless / no-banner mode (mirrors open-banner style in pure B&W) */
+/* Cool-graphite translucent frosted user & note bubbles + neutral post footer icons in bannerless / no-banner mode */
 html.t2-collapsed #chatFeed .msg-user-card,
 html:not(.has-dock-banner-bg) #chatFeed .msg-user-card {
-  background-color: rgba(255, 255, 255, 0.035);
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.14);
+  background-color: rgba(25, 25, 28, 0.44);
+  box-shadow: inset 0 0 0 1px rgba(241, 242, 246, 0.125);
 }
 
 html.t2-collapsed #chatFeed .msg-note-card,
 html:not(.has-dock-banner-bg) #chatFeed .msg-note-card {
-  background-color: rgba(255, 255, 255, 0.035);
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.11);
+  background-color: rgba(25, 25, 28, 0.44);
+  box-shadow: inset 0 0 0 1px rgba(241, 242, 246, 0.105);
 }
 
 html.t2-collapsed #chatFeed .msg-note-card::before,
 html:not(.has-dock-banner-bg) #chatFeed .msg-note-card::before {
-  background-color: rgba(255, 255, 255, 0.24);
+  background-color: rgba(241, 242, 246, 0.22);
+}
+
+/* Muted cool-graphite post footer icons in bannerless / no-banner mode (zero blue cast) */
+html.t2-collapsed #chatFeed .msg-icon-btn,
+html:not(.has-dock-banner-bg) #chatFeed .msg-icon-btn {
+  color: rgba(241, 242, 246, 0.38);
+}
+
+html.t2-collapsed #chatFeed .msg-icon-btn:active,
+html.t2-collapsed #chatFeed .msg-icon-btn.active,
+html.t2-collapsed #chatFeed .msg-icon-btn.speaking,
+html:not(.has-dock-banner-bg) #chatFeed .msg-icon-btn:active,
+html:not(.has-dock-banner-bg) #chatFeed .msg-icon-btn.active,
+html:not(.has-dock-banner-bg) #chatFeed .msg-icon-btn.speaking {
+  background-color: rgba(241, 242, 246, 0.085);
+  color: #f1f2f6;
+}
+
+html.cs-chat-light.t2-collapsed #chatFeed .msg-icon-btn,
+html.cs-chat-light:not(.has-dock-banner-bg) #chatFeed .msg-icon-btn {
+  color: rgba(25, 25, 28, 0.42);
+}
+
+html.cs-chat-light.t2-collapsed #chatFeed .msg-icon-btn:active,
+html.cs-chat-light.t2-collapsed #chatFeed .msg-icon-btn.active,
+html.cs-chat-light.t2-collapsed #chatFeed .msg-icon-btn.speaking,
+html.cs-chat-light:not(.has-dock-banner-bg) #chatFeed .msg-icon-btn:active,
+html.cs-chat-light:not(.has-dock-banner-bg) #chatFeed .msg-icon-btn.active,
+html.cs-chat-light:not(.has-dock-banner-bg) #chatFeed .msg-icon-btn.speaking {
+  background-color: rgba(25, 25, 28, 0.09);
+  color: #19191c;
+}
+
+/* Palette-adaptive inline code & markdown code blocks in #chatFeed (legible on OLED black, banner mood & light/dark CS) */
+#chatFeed .msg-body code {
+  background-color: rgba(241, 242, 246, 0.085);
+  box-shadow: inset 0 0 0 0.75px rgba(241, 242, 246, 0.11);
+  color: rgba(241, 242, 246, 0.92);
+}
+
+#chatFeed .code-block-wrap {
+  background-color: rgba(25, 25, 28, 0.56);
+  box-shadow: inset 0 0 0 0.75px rgba(241, 242, 246, 0.11);
+}
+
+#chatFeed .code-block-head {
+  background-color: rgba(0, 0, 0, 0.26);
+  color: rgba(241, 242, 246, 0.64);
+}
+
+#chatFeed .code-copy-btn {
+  background-color: rgba(241, 242, 246, 0.09);
+  color: rgba(241, 242, 246, 0.88);
+}
+
+#chatFeed .code-copy-btn:active {
+  background-color: rgba(241, 242, 246, 0.16);
+  color: #ffffff;
+}
+
+#chatFeed .ai-content pre code {
+  background-color: transparent;
+  box-shadow: none;
+  color: rgba(241, 242, 246, 0.90);
+}
+
+html.cs-chat-light #chatFeed .msg-body code {
+  background-color: rgba(25, 25, 28, 0.08);
+  box-shadow: inset 0 0 0 0.75px rgba(25, 25, 28, 0.13);
+  color: #19191c;
+}
+
+html.cs-chat-light #chatFeed .code-block-wrap {
+  background-color: rgba(25, 25, 28, 0.055);
+  box-shadow: inset 0 0 0 0.75px rgba(25, 25, 28, 0.12);
+}
+
+html.cs-chat-light #chatFeed .code-block-head {
+  background-color: rgba(25, 25, 28, 0.065);
+  color: rgba(25, 25, 28, 0.66);
+}
+
+html.cs-chat-light #chatFeed .code-copy-btn {
+  background-color: rgba(25, 25, 28, 0.09);
+  color: #19191c;
+}
+
+html.cs-chat-light #chatFeed .code-copy-btn:active {
+  background-color: rgba(25, 25, 28, 0.16);
+  color: #0e0e11;
+}
+
+html.cs-chat-light #chatFeed .ai-content pre code {
+  background-color: transparent;
+  box-shadow: none;
+  color: #19191c;
 }
 
 html.t2-collapsed #chatFeed .msg-user-card .msg-collapsible::after,

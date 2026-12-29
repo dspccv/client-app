@@ -9322,22 +9322,29 @@ html.cs-override .media-mgr-card::before {
   }
 }
 
-/* Master Mode assistant badge in chat feed (neutral grey ACTIVE style derived from --panel-plaque-bg) */
+/* Master Mode assistant badge in chat feed (1:1 matched to Chat History ACTIVE pill badge) */
 .msg-master-badge {
   display: inline-flex;
   align-items: center;
-  padding: 2px 6px;
-  border-radius: 6px;
-  background-color: color-mix(in srgb, var(--panel-plaque-bg) 70%, #000000);
-  color: color-mix(in srgb, var(--panel-plaque-bg) 22%, #ffffff);
+  padding: 2.5px 8px;
+  border-radius: var(--radius-pill);
+  background-color: rgba(241, 242, 246, 0.09);
+  box-shadow: inset 0 0 0 0.75px rgba(241, 242, 246, 0.14);
+  color: rgba(241, 242, 246, 0.92);
   font-size: 9.5px;
   font-weight: 600;
   line-height: 1.2;
-  letter-spacing: 0.04em;
+  letter-spacing: 0.05em;
   text-transform: uppercase;
   white-space: nowrap;
   pointer-events: none;
   margin-bottom: 6px;
+}
+
+html.cs-chat-light #chatFeed .msg-master-badge {
+  background-color: rgba(25, 25, 28, 0.09);
+  box-shadow: inset 0 0 0 0.75px rgba(25, 25, 28, 0.16);
+  color: #19191c;
 }
 
 .chat-preview-feed .msg-master-badge {
@@ -10040,23 +10047,39 @@ html.cs-override #historyDrawer {
   background-color: transparent;
 }
 
-/* Airy achromatic Liquid Glass selection highlight */
+/* Cool-graphite Liquid Glass selection highlight with subtle horizontal mirror sheen */
 #historyDrawer .chat-item::before,
 #historyDrawer .chat-item.is-folder::before,
 #historyDrawer .chat-item.is-folder.has-color::before,
 #historyDrawer .chat-item.is-folder.has-color.is-dark-color::before {
-  background-color: rgba(255, 255, 255, 0.068);
+  background-color: rgba(25, 25, 28, 0.62);
+  background-image: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.052) 0%,
+    rgba(255, 255, 255, 0.012) 18%,
+    rgba(0, 0, 0, 0.09) 46%,
+    rgba(0, 0, 0, 0.18) 66%,
+    rgba(0, 0, 0, 0.09) 86%,
+    rgba(255, 255, 255, 0.022) 100%
+  );
 }
 
 #historyDrawer .chat-item.has-color:not(.is-folder)::before {
-  background-color: rgba(255, 255, 255, 0.14);
+  background-color: rgba(241, 242, 246, 0.13);
+  background-image: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.06) 0%,
+    rgba(255, 255, 255, 0.01) 20%,
+    rgba(0, 0, 0, 0.06) 56%,
+    rgba(255, 255, 255, 0.02) 100%
+  );
 }
 
 #historyDrawer .chat-item.selected:not(.is-hidden),
 #historyDrawer .chat-item.is-folder.selected:not(.is-hidden),
 #historyDrawer .chat-item.is-folder.has-color.selected:not(.is-hidden),
 #historyDrawer .chat-item.is-folder.has-color.is-dark-color.selected:not(.is-hidden) {
-  box-shadow: inset 0 0 0 0.75px rgba(255, 255, 255, 0.15);
+  box-shadow: inset 0 0 0 0.75px rgba(241, 242, 246, 0.135);
 }
 
 #historyDrawer .chat-item.has-color:not(.is-folder):not(.is-dark-color).selected:not(.is-hidden) {
@@ -10192,8 +10215,8 @@ html.cs-override #historyDrawer .chat-item.is-folder.has-color.selected:not(.is-
   width: 20px;
   height: 20px;
   border-radius: 50%;
-  background-color: rgba(255, 255, 255, 0.03);
-  box-shadow: inset 0 0 0 1.5px rgba(255, 255, 255, 0.24);
+  background-color: rgba(25, 25, 28, 0.44);
+  box-shadow: inset 0 0 0 1.5px rgba(241, 242, 246, 0.24);
   transition:
     background-color 160ms cubic-bezier(0.22, 1, 0.36, 1),
     box-shadow 160ms cubic-bezier(0.22, 1, 0.36, 1),
@@ -10203,7 +10226,7 @@ html.cs-override #historyDrawer .chat-item.is-folder.has-color.selected:not(.is-
 #historyDrawer .ios-checkbox svg {
   width: 11px;
   height: 11px;
-  stroke: #0c0d12;
+  stroke: #16161a;
   stroke-width: 2.75;
 }
 
@@ -10211,7 +10234,7 @@ html.cs-override #historyDrawer .chat-item.is-folder.has-color.selected:not(.is-
 #historyDrawer .chat-item.is-folder.has-color.selected .ios-checkbox,
 #historyDrawer .chat-item.has-color.is-dark-color.selected .ios-checkbox,
 #historyDrawer .chat-item.is-hidden.selected .ios-checkbox {
-  background-color: #f2f4f8;
+  background-color: #f1f2f6;
   box-shadow: 0 2px 6px rgba(0, 0, 0, 0.38);
   transform: scale(1.04);
 }
@@ -10220,7 +10243,7 @@ html.cs-override #historyDrawer .chat-item.is-folder.has-color.selected:not(.is-
 #historyDrawer .chat-item.is-folder.has-color.selected .ios-checkbox svg,
 #historyDrawer .chat-item.has-color.is-dark-color.selected .ios-checkbox svg,
 #historyDrawer .chat-item.is-hidden.selected .ios-checkbox svg {
-  stroke: #0c0d12;
+  stroke: #16161a;
 }
 
 #historyDrawer .chat-item.has-color:not(.is-folder):not(.is-dark-color) .ios-checkbox {
