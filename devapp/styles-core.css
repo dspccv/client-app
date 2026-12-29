@@ -7455,6 +7455,12 @@ html.t2-collapsed .chat-feed {
 }
 
 /* Expanded dock spans banner height: symmetric pills pinned to bottom above composer; banner fills behind */
+html #bottomDock {
+  transition:
+    min-height 0.32s cubic-bezier(0.22, 1, 0.36, 1),
+    padding-top 0.32s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
 html:not(.t2-collapsed) #bottomDock {
   min-height: var(--dock-banner-h);
   padding-top: 12px;
@@ -7491,12 +7497,17 @@ html:not(.t2-collapsed) #bottomDock {
     inset 0 0 0 var(--dock-glass-rim-w) rgba(241, 242, 246, 0.145);
 }
 
-html.t2-collapsed #bottomDock,
+html.t2-collapsed #bottomDock {
+  min-height: calc(max(49px, calc(var(--safe-bottom) + 23px)) + 116px);
+  padding-top: 4px;
+}
+
 body.kb-chat-open #bottomDock,
 body.mic-recording:not(.hands-free-active) #bottomDock,
 body.mic-transcribing:not(.hands-free-active) #bottomDock {
   min-height: 0;
   padding-top: 4px;
+  transition: none;
 }
 
 /* Dedicated Liquid Glass material for collapsed (bannerless) separate floating capsules:
@@ -7592,6 +7603,11 @@ html:not(.t2-collapsed) .bottom-dock::after {
     opacity 0.18s ease;
 }
 
+@keyframes dockCollapsedScrimIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
 /* Bannerless mode (collapsed): subtle soft blur (::before) + darkening gradient (::after)
    rising just above the top edge of #tier2Row (Persona/Voice/Hands-Free) with pixel-locked stops */
 html.t2-collapsed body:not(.kb-chat-open):not(.mic-recording):not(.mic-transcribing):not(.hands-free-active) .bottom-dock::before {
@@ -7606,6 +7622,7 @@ html.t2-collapsed body:not(.kb-chat-open):not(.mic-recording):not(.mic-transcrib
   z-index: 0;
   pointer-events: none;
   opacity: 1;
+  animation: dockCollapsedScrimIn 0.26s ease 0.08s both;
   background: transparent;
   backdrop-filter: blur(3.5px);
   -webkit-backdrop-filter: blur(3.5px);
@@ -7641,6 +7658,7 @@ html.t2-collapsed body:not(.kb-chat-open):not(.mic-recording):not(.mic-transcrib
   z-index: 1;
   pointer-events: none;
   opacity: 1;
+  animation: dockCollapsedScrimIn 0.26s ease 0.08s both;
   background: linear-gradient(
     to bottom,
     rgba(0, 0, 0, 0) 0px,
@@ -7682,7 +7700,7 @@ html.t2-collapsed body.hands-free-active .bottom-dock::after {
 .dock-banner {
   --dock-banner-tone-rgb: 20, 21, 25;
   --dock-banner-tone-bot-rgb: 14, 15, 18;
-  --dock-banner-blur-h: calc(max(49px, calc(var(--safe-bottom) + 23px)) + 172px);
+  --dock-banner-blur-h: calc(max(49px, calc(var(--safe-bottom) + 23px)) + 91px);
   --banner-drag-y: 0px;
   position: absolute;
   left: 0;
@@ -7704,33 +7722,29 @@ html.t2-collapsed body.hands-free-active .bottom-dock::after {
   transition: none;
 }
 
-/* Recessed matte hardware chamfer (1px bevel lip + 1px contact groove + sculpted soft falloff) */
+/* Clean recessed chat-to-banner drop shadow (1px bevel lip + continuous dual-exponential AO & penumbra) */
 .dock-banner::before {
   content: "";
   position: absolute;
-  top: 1px;
+  top: 0.5px;
   left: 0;
   right: 0;
-  height: 16px;
+  height: 22px;
   z-index: 3;
   pointer-events: none;
-  background-image:
-    radial-gradient(
-      ellipse 78% 100% at 50% 0%,
-      rgba(0, 0, 0, 0.16) 0%,
-      rgba(0, 0, 0, 0.08) 42%,
-      rgba(0, 0, 0, 0.02) 76%,
-      rgba(0, 0, 0, 0) 100%
-    ),
-    linear-gradient(
-      to bottom,
-      rgba(0, 0, 0, 0.36) 0%,
-      rgba(0, 0, 0, 0.22) 20%,
-      rgba(0, 0, 0, 0.115) 42%,
-      rgba(0, 0, 0, 0.048) 64%,
-      rgba(0, 0, 0, 0.015) 84%,
-      rgba(0, 0, 0, 0) 100%
-    );
+  background: linear-gradient(
+    to bottom,
+    rgba(0, 0, 0, 0.680) 0%,
+    rgba(0, 0, 0, 0.464) 5%,
+    rgba(0, 0, 0, 0.304) 11%,
+    rgba(0, 0, 0, 0.196) 18%,
+    rgba(0, 0, 0, 0.120) 27%,
+    rgba(0, 0, 0, 0.072) 38%,
+    rgba(0, 0, 0, 0.043) 50%,
+    rgba(0, 0, 0, 0.023) 64%,
+    rgba(0, 0, 0, 0.010) 79%,
+    rgba(0, 0, 0, 0) 100%
+  );
 }
 
 .dock-banner::after {
@@ -7751,7 +7765,6 @@ html.t2-collapsed body.hands-free-active .bottom-dock::after {
     rgba(255, 255, 255, 0.055) 86%,
     rgba(255, 255, 255, 0.025) 100%
   );
-  box-shadow: 0 1px 0 rgba(0, 0, 0, 0.62);
 }
 
 html.has-dock-banner-bg:not(.t2-collapsed) .dock-banner::after {
@@ -7764,8 +7777,8 @@ html.t2-collapsed .dock-banner {
   opacity: 0;
   pointer-events: none;
   transition:
-    transform 0.26s cubic-bezier(0.32, 0.72, 0, 1),
-    opacity 0.18s ease;
+    transform 0.32s cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 0.24s ease 0.08s;
 }
 
 body.kb-chat-open .dock-banner,
@@ -7806,7 +7819,7 @@ body.is-mic-swiping .dock-banner {
   pointer-events: none;
 }
 
-/* Calibrated downward ambient fade anchored to bottom, top boundary aligned to ~top edge of #composerCapsule */
+/* Curved ambient color fade anchored to bottom, ending at exact vertical midpoint of upper pills (.tier2-row) */
 .dock-banner-fade {
   display: none;
   position: absolute;
@@ -7824,21 +7837,16 @@ body.is-mic-swiping .dock-banner {
   background: linear-gradient(
     to bottom,
     rgba(var(--dock-banner-tone-bot-rgb), 0) 0%,
-    rgba(var(--dock-banner-tone-bot-rgb), 0.007) 6.2%,
-    rgba(var(--dock-banner-tone-bot-rgb), 0.037) 12.5%,
-    rgba(var(--dock-banner-tone-bot-rgb), 0.093) 18.8%,
-    rgba(var(--dock-banner-tone-bot-rgb), 0.172) 25%,
-    rgba(var(--dock-banner-tone-bot-rgb), 0.268) 31.2%,
-    rgba(var(--dock-banner-tone-bot-rgb), 0.376) 37.5%,
-    rgba(var(--dock-banner-tone-bot-rgb), 0.489) 43.8%,
-    rgba(var(--dock-banner-tone-bot-rgb), 0.599) 50%,
-    rgba(var(--dock-banner-tone-bot-rgb), 0.702) 56.2%,
-    rgba(var(--dock-banner-tone-bot-rgb), 0.792) 62.5%,
-    rgba(var(--dock-banner-tone-bot-rgb), 0.867) 68.8%,
-    rgba(var(--dock-banner-tone-bot-rgb), 0.925) 75%,
-    rgba(var(--dock-banner-tone-bot-rgb), 0.965) 81.2%,
-    rgba(var(--dock-banner-tone-bot-rgb), 0.988) 87.5%,
-    rgba(var(--dock-banner-tone-bot-rgb), 0.998) 93.8%,
+    rgba(var(--dock-banner-tone-bot-rgb), 0.075) 5%,
+    rgba(var(--dock-banner-tone-bot-rgb), 0.210) 12%,
+    rgba(var(--dock-banner-tone-bot-rgb), 0.365) 20%,
+    rgba(var(--dock-banner-tone-bot-rgb), 0.525) 30%,
+    rgba(var(--dock-banner-tone-bot-rgb), 0.675) 42%,
+    rgba(var(--dock-banner-tone-bot-rgb), 0.790) 54%,
+    rgba(var(--dock-banner-tone-bot-rgb), 0.880) 66%,
+    rgba(var(--dock-banner-tone-bot-rgb), 0.942) 77%,
+    rgba(var(--dock-banner-tone-bot-rgb), 0.978) 86%,
+    rgba(var(--dock-banner-tone-bot-rgb), 0.995) 93.5%,
     rgb(var(--dock-banner-tone-bot-rgb)) 100%
   );
 }
@@ -7930,6 +7938,7 @@ html #bottomDock .tier2-row .t2-playback-pill {
   -webkit-backdrop-filter: var(--dock-glass-blur);
   box-shadow: var(--dock-glass-pill-shadow, var(--dock-glass-shadow));
   overflow: hidden;
+  transition: background-color 0.28s ease, box-shadow 0.28s ease;
 }
 
 html #bottomDock .tier2-row .t2-playback-pill {
@@ -8450,10 +8459,10 @@ html.cs-override .chat-search-bar:not(.is-preview-search) {
   flex: 0 0 42px;
   border-radius: 50%;
   overflow: hidden;
-  background-color: rgba(25, 25, 28, 0.56);
+  background-color: rgba(12, 12, 15, 0.62);
   background-image: var(--dock-glass-sheen);
-  backdrop-filter: var(--dock-glass-blur);
-  -webkit-backdrop-filter: var(--dock-glass-blur);
+  backdrop-filter: blur(7px) brightness(0.86) saturate(116%);
+  -webkit-backdrop-filter: blur(7px) brightness(0.86) saturate(116%);
   box-shadow:
     0 2px 8px rgba(0, 0, 0, 0.28),
     inset 0 0.5px 0 rgba(241, 242, 246, 0.11);
@@ -8485,7 +8494,7 @@ html.cs-override .chat-search-bar:not(.is-preview-search) {
 
 .top-header .hdr-ico-btn:active,
 .top-header .hdr-ico-btn.is-active {
-  background-color: rgba(34, 34, 38, 0.70);
+  background-color: rgba(24, 24, 28, 0.74);
   color: #ffffff;
 }
 
@@ -8723,12 +8732,18 @@ body.mic-starting:not(.hands-free-active) .header-burger-menu {
    Matches chat canvas, header scrim, bottom feather & collapsed fades to the
    saturated OKLab dominant mood color extracted from the active banner image.
    ========================================================================== */
+html.has-dock-banner-bg,
+html.has-dock-banner-bg body,
+html.has-dock-banner-bg .app-shell,
+html.has-dock-banner-bg .chat-feed {
+  transition: background-color 0.32s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
 html.has-dock-banner-bg:not(.t2-collapsed),
 html.has-dock-banner-bg:not(.t2-collapsed) body,
 html.has-dock-banner-bg:not(.t2-collapsed) .app-shell,
 html.has-dock-banner-bg:not(.t2-collapsed) .chat-feed {
   background-color: var(--dock-banner-chat-bg, #141519);
-  transition: background-color 0.24s ease;
 }
 
 html.has-dock-banner-bg:not(.t2-collapsed) .top-header::after {
