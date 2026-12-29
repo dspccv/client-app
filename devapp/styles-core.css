@@ -7458,18 +7458,18 @@ html.t2-collapsed .chat-feed {
 html:not(.t2-collapsed) #bottomDock {
   min-height: var(--dock-banner-h);
   padding-top: 12px;
-  --dock-glass-bg: rgba(25, 25, 28, 0.55);
-  --dock-glass-composer-bg: rgba(25, 25, 28, 0.55);
-  --dock-glass-blur: blur(8px) saturate(114%);
-  --dock-glass-rim-color: rgba(241, 242, 246, 0.155);
+  --dock-glass-bg: rgba(25, 25, 28, 0.43);
+  --dock-glass-composer-bg: rgba(25, 25, 28, 0.43);
+  --dock-glass-blur: blur(5px) saturate(118%);
+  --dock-glass-rim-color: rgba(241, 242, 246, 0.16);
   --dock-glass-sheen: linear-gradient(
     180deg,
-    rgba(255, 255, 255, 0.058) 0%,
-    rgba(255, 255, 255, 0.013) 18%,
-    rgba(0, 0, 0, 0.125) 44%,
-    rgba(0, 0, 0, 0.255) 64%,
-    rgba(0, 0, 0, 0.135) 86%,
-    rgba(255, 255, 255, 0.024) 100%
+    rgba(255, 255, 255, 0.088) 0%,
+    rgba(255, 255, 255, 0.018) 18%,
+    rgba(0, 0, 0, 0.165) 44%,
+    rgba(0, 0, 0, 0.340) 64%,
+    rgba(0, 0, 0, 0.175) 86%,
+    rgba(255, 255, 255, 0.036) 100%
   );
   --dock-glass-shadow:
     0 2px 8px rgba(0, 0, 0, 0.24),
