@@ -7392,11 +7392,11 @@ html.cs-override .fab-cluster.is-preview-mode:not([data-fab-dir="static"]) .fab-
      playback progress line (gray buffered chunks + bright white active playback)
    ========================================================================== */
 :root {
-  --dock-glass-bg: rgba(18, 19, 24, 0.70);
-  --dock-glass-composer-bg: rgba(18, 19, 24, 0.70);
+  --dock-glass-bg: rgba(11, 12, 16, 0.82);
+  --dock-glass-composer-bg: rgba(11, 12, 16, 0.82);
   --dock-glass-bg-press: rgba(255, 255, 255, 0.10);
-  --dock-glass-blur: blur(5px) saturate(125%);
-  --dock-glass-shadow: 0 3px 12px rgba(0, 0, 0, 0.28), inset 0 0.5px 0 rgba(255, 255, 255, 0.11);
+  --dock-glass-blur: blur(5px) saturate(115%);
+  --dock-glass-shadow: 0 3px 12px rgba(0, 0, 0, 0.34), inset 0 0.5px 0 rgba(255, 255, 255, 0.09);
   /* Dual-layer specular rim: crisp local 135deg bevel on every capsule (matching Persona+Voice) + subtle global 112deg field */
   --dock-rim-span-w: calc(100vw - 32px);
   --dock-glass-rim-local: linear-gradient(
@@ -7418,9 +7418,9 @@ html.cs-override .fab-cluster.is-preview-mode:not([data-fab-dir="static"]) .fab-
   --dock-glass-rim-w: 1px;
   --dock-glass-sheen: linear-gradient(
     180deg,
-    rgba(255, 255, 255, 0.038) 0%,
-    rgba(255, 255, 255, 0.006) 46%,
-    rgba(0, 0, 0, 0.048) 100%
+    rgba(255, 255, 255, 0.026) 0%,
+    rgba(255, 255, 255, 0.004) 46%,
+    rgba(0, 0, 0, 0.06) 100%
   );
   --dock-icon-inactive: #5a5e66;
   --dock-icon-active: #ffffff;
@@ -7597,6 +7597,7 @@ body.kb-chat-open .bottom-dock::after {
 .dock-banner {
   --dock-banner-tone-rgb: 20, 21, 25;
   --dock-banner-tone-bot-rgb: 14, 15, 18;
+  --dock-banner-blur-h: calc(max(49px, calc(var(--safe-bottom) + 23px)) + 68px);
   --banner-drag-y: 0px;
   position: absolute;
   left: 0;
@@ -7668,7 +7669,7 @@ body.is-mic-swiping .dock-banner {
   right: 0;
   top: auto;
   bottom: 0;
-  height: calc(max(49px, calc(var(--safe-bottom) + 23px)) + 68px);
+  height: var(--dock-banner-blur-h);
   z-index: 1;
   pointer-events: none;
 }
@@ -7717,7 +7718,7 @@ body.is-mic-swiping .dock-banner {
   right: 0;
   top: auto;
   bottom: 0;
-  height: calc(max(49px, calc(var(--safe-bottom) + 23px)) + 68px);
+  height: var(--dock-banner-blur-h);
   z-index: 2;
   pointer-events: none;
 }
@@ -7735,6 +7736,29 @@ body.is-mic-swiping .dock-banner {
     rgba(var(--dock-banner-tone-bot-rgb), 0.85) 74%,
     rgba(var(--dock-banner-tone-bot-rgb), 0.92) 88%,
     rgba(var(--dock-banner-tone-bot-rgb), 0.95) 100%
+  );
+}
+
+/* Subtle bottom darkening gradient aligned pixel-for-pixel with .dock-banner-blur bounds */
+.dock-banner::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: auto;
+  bottom: 0;
+  height: var(--dock-banner-blur-h);
+  z-index: 3;
+  pointer-events: none;
+  background: linear-gradient(
+    to bottom,
+    rgba(0, 0, 0, 0) 0%,
+    rgba(0, 0, 0, 0.025) 14%,
+    rgba(0, 0, 0, 0.075) 30%,
+    rgba(0, 0, 0, 0.145) 48%,
+    rgba(0, 0, 0, 0.225) 66%,
+    rgba(0, 0, 0, 0.300) 84%,
+    rgba(0, 0, 0, 0.360) 100%
   );
 }
 
@@ -8145,7 +8169,7 @@ html body:not(.mic-recording):not(.mic-transcribing) #bottomDock .composer-capsu
 }
 
 html body:not(.mic-recording):not(.mic-transcribing) #bottomDock .composer-capsule.is-mic-armed {
-  background-color: rgba(28, 30, 36, 0.76);
+  background-color: rgba(22, 24, 30, 0.86);
 }
 
 html body:not(.mic-recording):not(.mic-transcribing) #bottomDock .composer-capsule::before {
@@ -8489,7 +8513,7 @@ html.cs-override .chat-search-bar:not(.is-preview-search) {
   pointer-events: auto;
 }
 
-/* 40x40 Circular Dark Glass Header Buttons (1:1 match with Gemini burger/action circles) */
+/* 40x40 Circular Dark Glass Header Buttons (matched to expanded-banner dock glass plaques) */
 .top-header .hdr-ico-btn {
   position: relative;
   isolation: isolate;
@@ -8500,11 +8524,12 @@ html.cs-override .chat-search-bar:not(.is-preview-search) {
   flex: 0 0 40px;
   border-radius: 50%;
   overflow: hidden;
-  background-color: rgba(20, 20, 22, 0.80);
-  backdrop-filter: blur(12px) saturate(115%);
-  -webkit-backdrop-filter: blur(12px) saturate(115%);
-  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.34);
-  color: #f2f3f6;
+  background-color: var(--dock-glass-bg);
+  background-image: var(--dock-glass-sheen);
+  backdrop-filter: var(--dock-glass-blur);
+  -webkit-backdrop-filter: var(--dock-glass-blur);
+  box-shadow: var(--dock-glass-shadow);
+  color: #f2f4f8;
   transition: background-color 0.14s ease, color 0.14s ease, transform 0.1s ease;
 }
 
@@ -8513,16 +8538,13 @@ html.cs-override .chat-search-bar:not(.is-preview-search) {
   position: absolute;
   inset: 0;
   border-radius: inherit;
-  padding: 1px;
+  padding: var(--dock-glass-rim-w, 1px);
   pointer-events: none;
   z-index: 2;
-  background: linear-gradient(
-    180deg,
-    rgba(255, 255, 255, 0.11) 0%,
-    rgba(255, 255, 255, 0.042) 45%,
-    rgba(255, 255, 255, 0.095) 82%,
-    rgba(255, 255, 255, 0.21) 100%
-  );
+  background-color: transparent;
+  background-image: var(--dock-glass-rim-local), var(--dock-glass-rim);
+  background-repeat: no-repeat;
+  background-size: 100% 100%, 100% 100%;
   -webkit-mask:
     linear-gradient(#fff 0 0) content-box,
     linear-gradient(#fff 0 0);
@@ -8535,7 +8557,7 @@ html.cs-override .chat-search-bar:not(.is-preview-search) {
 
 .top-header .hdr-ico-btn:active,
 .top-header .hdr-ico-btn.is-active {
-  background-color: rgba(40, 42, 48, 0.88);
+  background-color: rgba(28, 30, 36, 0.88);
   color: #ffffff;
 }
 
