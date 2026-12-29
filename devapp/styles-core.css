@@ -7458,21 +7458,42 @@ html.t2-collapsed .chat-feed {
 html:not(.t2-collapsed) #bottomDock {
   min-height: var(--dock-banner-h);
   padding-top: 12px;
-  --dock-glass-bg: rgba(25, 25, 28, 0.43);
-  --dock-glass-composer-bg: rgba(25, 25, 28, 0.43);
-  --dock-glass-blur: blur(5px) saturate(118%);
-  --dock-glass-rim-color: rgba(241, 242, 246, 0.16);
+  --dock-glass-bg: rgba(25, 25, 28, 0.34);
+  --dock-glass-composer-bg: rgba(25, 25, 28, 0.34);
+  --dock-glass-pill-bg: rgba(25, 25, 28, 0.30);
+  --dock-glass-blur: blur(3.5px) saturate(120%);
+  --dock-glass-rim-color: rgba(241, 242, 246, 0.165);
   --dock-glass-sheen: linear-gradient(
     180deg,
-    rgba(255, 255, 255, 0.088) 0%,
-    rgba(255, 255, 255, 0.018) 18%,
-    rgba(0, 0, 0, 0.165) 44%,
-    rgba(0, 0, 0, 0.340) 64%,
-    rgba(0, 0, 0, 0.175) 86%,
-    rgba(255, 255, 255, 0.036) 100%
+    rgba(255, 255, 255, 0.145) 0%,
+    rgba(255, 255, 255, 0.055) 11%,
+    rgba(255, 255, 255, 0.008) 22%,
+    rgba(0, 0, 0, 0.200) 42%,
+    rgba(0, 0, 0, 0.430) 60%,
+    rgba(0, 0, 0, 0.210) 80%,
+    rgba(255, 255, 255, 0.022) 93%,
+    rgba(255, 255, 255, 0.078) 100%
+  );
+  --dock-glass-pill-sheen: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.210) 0%,
+    rgba(255, 255, 255, 0.095) 10%,
+    rgba(255, 255, 255, 0.012) 22%,
+    rgba(0, 0, 0, 0.250) 40%,
+    rgba(0, 0, 0, 0.520) 58%,
+    rgba(0, 0, 0, 0.260) 77%,
+    rgba(255, 255, 255, 0.035) 91%,
+    rgba(255, 255, 255, 0.125) 100%
   );
   --dock-glass-shadow:
-    0 2px 8px rgba(0, 0, 0, 0.24),
+    0 2px 8px rgba(0, 0, 0, 0.26),
+    inset 0 0.75px 0 rgba(255, 255, 255, 0.14),
+    inset 0 -0.75px 0 rgba(255, 255, 255, 0.06),
+    inset 0 0 0 var(--dock-glass-rim-w) var(--dock-glass-rim-color);
+  --dock-glass-pill-shadow:
+    0 2px 8px rgba(0, 0, 0, 0.28),
+    inset 0 1px 0 rgba(255, 255, 255, 0.22),
+    inset 0 -0.75px 0 rgba(255, 255, 255, 0.10),
     inset 0 0 0 var(--dock-glass-rim-w) var(--dock-glass-rim-color);
 }
 
@@ -7511,6 +7532,9 @@ html.t2-collapsed #bottomDock {
 /* Keyboard-lifted dock: drop live backdrop-filter while typing to save GPU bandwidth */
 body.kb-chat-open #bottomDock {
   --dock-glass-bg: rgba(30, 32, 37, 0.88);
+  --dock-glass-pill-bg: initial;
+  --dock-glass-pill-sheen: initial;
+  --dock-glass-pill-shadow: initial;
   --dock-glass-blur: none;
   --dock-glass-sheen: linear-gradient(
     180deg,
@@ -7812,11 +7836,11 @@ body.kb-chat-open .scroll-bottom-btn {
 #bottomDock .scroll-bottom-btn {
   isolation: isolate;
   overflow: hidden;
-  background-color: var(--dock-glass-bg);
-  background-image: var(--dock-glass-sheen);
+  background-color: var(--dock-glass-pill-bg, var(--dock-glass-bg));
+  background-image: var(--dock-glass-pill-sheen, var(--dock-glass-sheen));
   backdrop-filter: var(--dock-glass-blur);
   -webkit-backdrop-filter: var(--dock-glass-blur);
-  box-shadow: var(--dock-glass-shadow);
+  box-shadow: var(--dock-glass-pill-shadow, var(--dock-glass-shadow));
   color: #f2f4f8;
 }
 
@@ -7879,11 +7903,11 @@ html #bottomDock .tier2-row .t2-playback-pill {
   display: inline-flex;
   align-items: center;
   border-radius: 9999px;
-  background-color: var(--dock-glass-bg);
-  background-image: var(--dock-glass-sheen);
+  background-color: var(--dock-glass-pill-bg, var(--dock-glass-bg));
+  background-image: var(--dock-glass-pill-sheen, var(--dock-glass-sheen));
   backdrop-filter: var(--dock-glass-blur);
   -webkit-backdrop-filter: var(--dock-glass-blur);
-  box-shadow: var(--dock-glass-shadow);
+  box-shadow: var(--dock-glass-pill-shadow, var(--dock-glass-shadow));
   overflow: hidden;
 }
 
@@ -8042,11 +8066,11 @@ html #bottomDock .tier2-row .tier2-btn.t2-mode-pill.t2-handsfree.is-active:activ
   min-height: 42px;
   border-radius: 50%;
   overflow: hidden;
-  background-color: var(--dock-glass-bg);
-  background-image: var(--dock-glass-sheen);
+  background-color: var(--dock-glass-pill-bg, var(--dock-glass-bg));
+  background-image: var(--dock-glass-pill-sheen, var(--dock-glass-sheen));
   backdrop-filter: var(--dock-glass-blur);
   -webkit-backdrop-filter: var(--dock-glass-blur);
-  box-shadow: var(--dock-glass-shadow);
+  box-shadow: var(--dock-glass-pill-shadow, var(--dock-glass-shadow));
   color: #f2f4f8;
 }
 
@@ -8794,11 +8818,11 @@ html.has-dock-banner-bg:not(.t2-collapsed) #chatFeed .msg-icon-btn.speaking svg 
 }
 
 html.has-dock-banner-bg:not(.t2-collapsed) .scroll-bottom-btn {
-  background-color: var(--dock-glass-bg);
-  background-image: var(--dock-glass-sheen);
+  background-color: var(--dock-glass-pill-bg, var(--dock-glass-bg));
+  background-image: var(--dock-glass-pill-sheen, var(--dock-glass-sheen));
   backdrop-filter: var(--dock-glass-blur);
   -webkit-backdrop-filter: var(--dock-glass-blur);
-  box-shadow: var(--dock-glass-shadow);
+  box-shadow: var(--dock-glass-pill-shadow, var(--dock-glass-shadow));
   color: #f2f4f8;
 }
 
