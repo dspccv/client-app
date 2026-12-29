@@ -7392,23 +7392,28 @@ html.cs-override .fab-cluster.is-preview-mode:not([data-fab-dir="static"]) .fab-
      playback progress line (gray buffered chunks + bright white active playback)
    ========================================================================== */
 :root {
-  --dock-glass-bg: rgba(14, 15, 17, 0.68);
-  --dock-glass-composer-bg: rgba(18, 20, 24, 0.70);
+  --dock-glass-bg: rgba(20, 21, 25, 0.68);
+  --dock-glass-composer-bg: rgba(22, 24, 29, 0.70);
   --dock-glass-bg-press: rgba(255, 255, 255, 0.10);
-  --dock-glass-blur: blur(3.5px) saturate(105%);
-  --dock-glass-shadow: 0 2px 10px rgba(0, 0, 0, 0.24);
+  --dock-glass-blur: blur(3.5px) saturate(108%);
+  --dock-glass-shadow: 0 2px 11px rgba(0, 0, 0, 0.26);
   /* Unified global specular field spanning the entire dock cluster (W x 112px) */
   --dock-rim-span-w: calc(100vw - 32px);
   --dock-glass-rim: linear-gradient(
     112deg,
-    rgba(255, 255, 255, 0.105) 0%,
-    rgba(255, 255, 255, 0.040) 22%,
-    rgba(255, 255, 255, 0.015) 50%,
-    rgba(255, 255, 255, 0.038) 78%,
-    rgba(255, 255, 255, 0.085) 100%
+    rgba(255, 255, 255, 0.165) 0%,
+    rgba(255, 255, 255, 0.082) 22%,
+    rgba(255, 255, 255, 0.052) 50%,
+    rgba(255, 255, 255, 0.078) 78%,
+    rgba(255, 255, 255, 0.135) 100%
   );
-  --dock-glass-rim-w: 0.75px;
-  --dock-glass-sheen: none;
+  --dock-glass-rim-w: 1px;
+  --dock-glass-sheen: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.018) 0%,
+    rgba(255, 255, 255, 0) 50%,
+    rgba(0, 0, 0, 0.022) 100%
+  );
   --dock-icon-inactive: #5a5e66;
   --dock-icon-active: #ffffff;
 }
@@ -7443,39 +7448,49 @@ body.mic-transcribing:not(.hands-free-active) #bottomDock {
   padding-top: 4px;
 }
 
-/* Quiet GPU-safe smoked obsidian glass in collapsed (bannerless) mode:
-   - Compact 6px blur + restrained 110% saturation keeps GPU tile budget tiny and avoids colorful blotches
-   - Deep obsidian tint + muted global specular hairline matches the calm restraint of banner mode on black */
+/* Balanced GPU-safe dark-charcoal smoked glass in collapsed (bannerless) mode:
+   - Deep charcoal tint (rgba 34,36,42 @ 0.64 -> ~#16171B over pure OLED black) lifts cleanly off #000000 while keeping 36% glass translucency
+   - Compact 7px blur + subtle vertical sheen + crisp 1px global specular rim (floor 0.068 stays visible in the center) */
 html.t2-collapsed #bottomDock {
-  --dock-glass-bg: rgba(16, 17, 20, 0.68);
-  --dock-glass-blur: blur(6px) saturate(110%);
-  --dock-glass-sheen: none;
+  --dock-glass-bg: rgba(34, 36, 42, 0.64);
+  --dock-glass-blur: blur(7px) saturate(118%);
+  --dock-glass-sheen: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.026) 0%,
+    rgba(255, 255, 255, 0.004) 48%,
+    rgba(0, 0, 0, 0.028) 100%
+  );
   --dock-glass-rim: linear-gradient(
     112deg,
-    rgba(255, 255, 255, 0.135) 0%,
-    rgba(255, 255, 255, 0.050) 22%,
-    rgba(255, 255, 255, 0.022) 50%,
-    rgba(255, 255, 255, 0.048) 78%,
-    rgba(255, 255, 255, 0.105) 100%
+    rgba(255, 255, 255, 0.20) 0%,
+    rgba(255, 255, 255, 0.10) 22%,
+    rgba(255, 255, 255, 0.068) 50%,
+    rgba(255, 255, 255, 0.098) 78%,
+    rgba(255, 255, 255, 0.16) 100%
   );
-  --dock-glass-rim-w: 0.75px;
-  --dock-glass-shadow: 0 3px 12px rgba(0, 0, 0, 0.32);
+  --dock-glass-rim-w: 1px;
+  --dock-glass-shadow: 0 3px 14px rgba(0, 0, 0, 0.34);
 }
 
 /* Keyboard-lifted dock: drop live backdrop-filter while typing to save GPU bandwidth */
 body.kb-chat-open #bottomDock {
-  --dock-glass-bg: rgba(18, 19, 22, 0.86);
+  --dock-glass-bg: rgba(30, 32, 37, 0.88);
   --dock-glass-blur: none;
-  --dock-glass-sheen: none;
+  --dock-glass-sheen: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.022) 0%,
+    rgba(255, 255, 255, 0.003) 48%,
+    rgba(0, 0, 0, 0.024) 100%
+  );
   --dock-glass-rim: linear-gradient(
     112deg,
-    rgba(255, 255, 255, 0.125) 0%,
-    rgba(255, 255, 255, 0.046) 22%,
-    rgba(255, 255, 255, 0.020) 50%,
-    rgba(255, 255, 255, 0.044) 78%,
-    rgba(255, 255, 255, 0.095) 100%
+    rgba(255, 255, 255, 0.185) 0%,
+    rgba(255, 255, 255, 0.092) 22%,
+    rgba(255, 255, 255, 0.060) 50%,
+    rgba(255, 255, 255, 0.088) 78%,
+    rgba(255, 255, 255, 0.145) 100%
   );
-  --dock-glass-rim-w: 0.75px;
+  --dock-glass-rim-w: 1px;
   --dock-glass-shadow: 0 2px 10px rgba(0, 0, 0, 0.38);
 }
 
@@ -7726,7 +7741,7 @@ body.kb-chat-open .scroll-bottom-btn {
   background-image: var(--dock-glass-sheen);
   backdrop-filter: var(--dock-glass-blur);
   -webkit-backdrop-filter: var(--dock-glass-blur);
-  box-shadow: var(--dock-glass-shadow), inset 0 0 0 var(--dock-glass-rim-w, 0.75px) rgba(255, 255, 255, 0.085);
+  box-shadow: var(--dock-glass-shadow), inset 0 0 0 var(--dock-glass-rim-w, 1px) rgba(255, 255, 255, 0.115);
   color: #f2f4f8;
 }
 
@@ -8704,6 +8719,6 @@ html.has-dock-banner-bg:not(.t2-collapsed) .scroll-bottom-btn {
   background-color: var(--dock-glass-bg);
   backdrop-filter: var(--dock-glass-blur);
   -webkit-backdrop-filter: var(--dock-glass-blur);
-  box-shadow: var(--dock-glass-shadow), inset 0 0 0 var(--dock-glass-rim-w, 0.75px) rgba(255, 255, 255, 0.085);
+  box-shadow: var(--dock-glass-shadow), inset 0 0 0 var(--dock-glass-rim-w, 1px) rgba(255, 255, 255, 0.115);
   color: #f2f4f8;
 }
