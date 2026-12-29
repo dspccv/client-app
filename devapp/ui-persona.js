@@ -3419,11 +3419,12 @@
           }
 
           const hueDeg = (hue * 180) / Math.PI;
-          // Matte pastel-dark reading lightness anchored at L ~ 0.244..0.268 (WCAG ~10.5-11:1, never dark-coal acid)
-          const botL = 0.238 + 0.032 * avgL;
-          const cMax = maxSrgbChromaAt(botL, hue);
+          // Pure achromatic lightness lift (L ~ 0.258..0.280) with chroma gamut anchored at fixed L_ref=0.238
+          // so lifting brightness adds matte airiness without widening chroma or popping colors
+          const botL = 0.252 + 0.030 * avgL;
+          const cMaxRef = maxSrgbChromaAt(0.238, hue);
           const relCap = bannerHuePastelRatio(hueDeg);
-          const cCap = Math.min(0.050, relCap * cMax);
+          const cCap = Math.min(0.048, relCap * cMaxRef);
           let botC = 0;
           if (effC > 1e-5) {
             const softC = cCap * (1 - Math.exp(-effC / Math.max(0.010, cCap * 0.48)));
@@ -3432,9 +3433,8 @@
           }
           const botRgb = oklabTripleToSrgb(botL, Math.cos(hue) * botC, Math.sin(hue) * botC);
 
-          const toneL = Math.min(0.305, botL + 0.018);
-          const toneMax = maxSrgbChromaAt(toneL, hue);
-          const toneC = Math.min(0.054, toneMax * Math.min(0.45, relCap + 0.03), botC * 1.08);
+          const toneL = Math.min(0.315, botL + 0.018);
+          const toneC = Math.min(0.050, botC * 1.04);
           const toneRgb = oklabTripleToSrgb(toneL, Math.cos(hue) * toneC, Math.sin(hue) * toneC);
 
           const scrubL = 0.375 + 0.035 * avgL;
