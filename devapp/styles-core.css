@@ -7455,7 +7455,15 @@ html.t2-collapsed .chat-feed {
 html:not(.t2-collapsed) #bottomDock {
   min-height: var(--dock-banner-h);
   padding-top: 12px;
-  --dock-glass-rim-color: rgba(236, 240, 250, 0.155);
+  --dock-glass-bg: rgba(7, 8, 12, 0.72);
+  --dock-glass-composer-bg: rgba(7, 8, 12, 0.72);
+  --dock-glass-rim-color: rgba(236, 240, 250, 0.185);
+  --dock-glass-sheen: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.062) 0%,
+    rgba(255, 255, 255, 0.014) 36%,
+    rgba(0, 0, 0, 0.088) 100%
+  );
   --dock-glass-shadow:
     0 2px 8px rgba(0, 0, 0, 0.24),
     inset 0 0 0 var(--dock-glass-rim-w) var(--dock-glass-rim-color);
@@ -7637,6 +7645,48 @@ html.t2-collapsed body.hands-free-active .bottom-dock::after {
 
 .dock-banner.is-swiping {
   transition: none;
+}
+
+/* Test: recessed 22px C2-eased inner top shadow + 1px tapered specular glass lip */
+.dock-banner::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 22px;
+  z-index: 3;
+  pointer-events: none;
+  background: linear-gradient(
+    to bottom,
+    rgba(0, 0, 0, 0.50) 0%,
+    rgba(0, 0, 0, 0.36) 16%,
+    rgba(0, 0, 0, 0.22) 34%,
+    rgba(0, 0, 0, 0.11) 54%,
+    rgba(0, 0, 0, 0.042) 74%,
+    rgba(0, 0, 0, 0.012) 88%,
+    rgba(0, 0, 0, 0) 100%
+  );
+}
+
+.dock-banner::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 1px;
+  z-index: 4;
+  pointer-events: none;
+  background: linear-gradient(
+    90deg,
+    rgba(255, 255, 255, 0.03) 0%,
+    rgba(255, 255, 255, 0.12) 14%,
+    rgba(255, 255, 255, 0.15) 50%,
+    rgba(255, 255, 255, 0.12) 86%,
+    rgba(255, 255, 255, 0.03) 100%
+  );
+  box-shadow: 0 1px 0 rgba(0, 0, 0, 0.34);
 }
 
 html.t2-collapsed .dock-banner {
