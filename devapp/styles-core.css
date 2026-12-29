@@ -7387,19 +7387,20 @@ html.cs-override .fab-cluster.is-preview-mode:not([data-fab-dir="static"]) .fab-
 
 
 /* ==========================================================================
-   MAIN PAGE DOCK BANNER & 1:1 DARK GLASS FLOATING CONTROLS
+   MAIN PAGE DOCK BANNER & SPLIT DARK GLASS FLOATING CONTROLS
    - Full-bleed banner from screen bottom up to #recDeck height (--dock-banner-h)
-   - Softer OKLab dominant-tone downward fade keeping faint artwork detail at bottom
-   - Tier-2 control row sits ABOVE #dockBanner over the existing chat-text fade:
-     [Persona + Voice pill]  [AutoPlay + Play + thin cylinder scrub pill]  [Hands-Free circle]
-   - 1:1 reference glass material: low blur, dark translucent fill, razor 0.75px subtle rim,
-     opaque inactive gray (#5a5e66) -> pure white (#ffffff) active (zero stroke-joint seams)
+   - Non-linear ease-in downward fade: clear top/mid artwork, dense solid floor
+   - Split Tier-2 layout inside banner:
+       * Top-left of banner: Persona + Voice pill (42px, 21px radius)
+       * Directly above #composerCapsule: Playback pill (AutoPlay + Play + thin
+         cylinder scrub track) + standalone Hands-Free circle (42px)
+   - Minimal frost blur (3.5px) preserving background detail + razor 0.75px rim
    ========================================================================== */
 :root {
-  --dock-glass-bg: rgba(14, 15, 17, 0.72);
-  --dock-glass-composer-bg: rgba(20, 22, 26, 0.72);
+  --dock-glass-bg: rgba(14, 15, 17, 0.68);
+  --dock-glass-composer-bg: rgba(18, 20, 24, 0.70);
   --dock-glass-bg-press: rgba(255, 255, 255, 0.10);
-  --dock-glass-blur: blur(10px) saturate(120%);
+  --dock-glass-blur: blur(3.5px) saturate(105%);
   --dock-glass-shadow: 0 2px 10px rgba(0, 0, 0, 0.24);
   --dock-glass-rim: linear-gradient(
     135deg,
@@ -7415,7 +7416,7 @@ html.cs-override .fab-cluster.is-preview-mode:not([data-fab-dir="static"]) .fab-
 
 .chat-feed {
   margin-bottom: calc(var(--dock-banner-h) + var(--feed-composer-extra));
-  padding-bottom: calc(max(52px, 64px - var(--feed-composer-extra)) + var(--feed-top-snap-pad, 0px));
+  padding-bottom: calc(max(32px, 56px - var(--feed-composer-extra)) + var(--feed-top-snap-pad, 0px));
 }
 
 html.t2-collapsed .chat-feed {
@@ -7423,10 +7424,10 @@ html.t2-collapsed .chat-feed {
   padding-bottom: calc(max(32px, 154px - var(--feed-composer-extra)) + var(--feed-top-snap-pad, 0px));
 }
 
-/* Expanded dock extends 46px above #dockBanner so #tier2Row sits cleanly above the banner */
+/* Expanded dock spans banner height: Persona/Voice at top-left, Playback+HandsFree above composer */
 html:not(.t2-collapsed) #bottomDock {
-  min-height: calc(var(--dock-banner-h) + 46px);
-  padding-top: 0;
+  min-height: var(--dock-banner-h);
+  padding-top: 12px;
 }
 
 html.t2-collapsed #bottomDock,
@@ -7447,12 +7448,12 @@ body.kb-chat-open .bottom-dock::before {
   opacity: 1;
 }
 
-/* Chat text fade remains directly above banner, lying beneath #tier2Row */
+/* Chat text fade sits flush above #dockBanner */
 html:not(.t2-collapsed) .bottom-dock::after {
   top: auto;
   bottom: calc(var(--dock-banner-h) - 2px);
-  height: 46px;
-  z-index: 1;
+  height: 42px;
+  z-index: -1;
   transition:
     bottom 0.30s cubic-bezier(0.22, 1, 0.36, 1),
     opacity 0.18s ease;
@@ -7466,7 +7467,7 @@ body.kb-chat-open .bottom-dock::after {
   z-index: -1;
 }
 
-/* Full-bleed background banner anchored strictly to bottom of screen up to #recDeck height */
+/* Full-bleed background banner anchored to bottom of #bottomDock */
 .dock-banner {
   --dock-banner-tone-rgb: 20, 21, 25;
   --dock-banner-tone-bot-rgb: 14, 15, 18;
@@ -7475,7 +7476,7 @@ body.kb-chat-open .bottom-dock::after {
   left: 0;
   right: 0;
   bottom: 0;
-  height: var(--dock-banner-h);
+  height: max(var(--dock-banner-h), 100%);
   z-index: 0;
   overflow: hidden;
   background-color: rgb(var(--dock-banner-tone-bot-rgb));
@@ -7493,6 +7494,7 @@ body.kb-chat-open .bottom-dock::after {
 }
 
 html.t2-collapsed .dock-banner {
+  height: var(--dock-banner-h);
   transform: translate3d(0, 100%, 0);
   opacity: 0;
   pointer-events: none;
@@ -7530,7 +7532,7 @@ body.is-mic-swiping .dock-banner {
   background-repeat: no-repeat;
 }
 
-/* Softer eased downward fade into OKLab dominant tone (~14% artwork detail retained at bottom) */
+/* Non-linear ease-in fade: stays crystal clear in top/mid, plunges aggressively to dense solid floor */
 .dock-banner-fade {
   position: absolute;
   inset: 0;
@@ -7544,18 +7546,20 @@ body.is-mic-swiping .dock-banner {
   background: linear-gradient(
     to bottom,
     rgba(var(--dock-banner-tone-rgb), 0) 0%,
-    rgba(var(--dock-banner-tone-rgb), 0) 32%,
-    rgba(var(--dock-banner-tone-rgb), 0.05) 42%,
-    rgba(var(--dock-banner-tone-rgb), 0.16) 52%,
-    rgba(var(--dock-banner-tone-rgb), 0.34) 62%,
-    rgba(var(--dock-banner-tone-rgb), 0.54) 72%,
-    rgba(var(--dock-banner-tone-rgb), 0.70) 82%,
-    rgba(var(--dock-banner-tone-bot-rgb), 0.80) 91%,
-    rgba(var(--dock-banner-tone-bot-rgb), 0.86) 100%
+    rgba(var(--dock-banner-tone-rgb), 0) 34%,
+    rgba(var(--dock-banner-tone-rgb), 0.03) 46%,
+    rgba(var(--dock-banner-tone-rgb), 0.11) 56%,
+    rgba(var(--dock-banner-tone-rgb), 0.26) 64%,
+    rgba(var(--dock-banner-tone-rgb), 0.47) 71%,
+    rgba(var(--dock-banner-tone-rgb), 0.70) 78%,
+    rgba(var(--dock-banner-tone-rgb), 0.87) 84%,
+    rgba(var(--dock-banner-tone-bot-rgb), 0.96) 90%,
+    rgba(var(--dock-banner-tone-bot-rgb), 0.992) 95%,
+    rgb(var(--dock-banner-tone-bot-rgb)) 100%
   );
 }
 
-/* Scroll-to-bottom button floats cleanly above #bottomDock (#tier2Row top) */
+/* Scroll-to-bottom button floats cleanly above #bottomDock / #dockBanner */
 html:not(.t2-collapsed) .scroll-bottom-btn,
 html.t2-collapsed .scroll-bottom-btn,
 body.kb-chat-open .scroll-bottom-btn {
@@ -7570,30 +7574,49 @@ body.kb-chat-open .scroll-bottom-btn {
   display: none !important;
 }
 
-/* Above-banner Tier-2 row: 3 compact 38px dark glass clusters */
+/* Expanded Tier-2 split grid over banner:
+   Row 1 (top-left of banner): Persona + Voice pill
+   Row 2 (directly above #composerCapsule): Playback pill + Hands-Free circle */
 html:not(.t2-collapsed) #bottomDock .tier2-row:not(.is-collapsed) {
   --t2-gap: 8px;
-  height: 38px;
-  min-height: 38px;
-  margin: 0 14px auto;
+  flex: 1 1 auto;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-rows: auto auto;
+  align-content: space-between;
+  align-items: center;
+  column-gap: 8px;
+  row-gap: 10px;
+  height: auto;
+  min-height: 0;
+  margin: 0 14px 10px;
   padding: 0;
   border-radius: 0;
-  justify-content: space-between;
   background-color: transparent;
+  pointer-events: none;
 }
 
+/* When keyboard is open (banner hidden), fold Tier-2 back into one compact horizontal row */
 body.kb-chat-open #bottomDock .tier2-row:not(.is-collapsed) {
-  margin-bottom: 10px;
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  height: 42px;
+  min-height: 42px;
+  margin: 0 14px 10px;
+  pointer-events: auto;
 }
 
-/* Shared 1:1 dark glass pill container for Pill 1 (Persona+Voice), Pill 2 (Playback), Pill 3 (Hands-Free) */
+/* Shared dark glass pill containers (42px height -> 21px corner radius) */
 html:not(.t2-collapsed) #bottomDock .tier2-row:not(.is-collapsed) .t2-agent-pair,
 html:not(.t2-collapsed) #bottomDock .tier2-row:not(.is-collapsed) .t2-playback-pill {
   position: relative;
   isolation: isolate;
   pointer-events: auto;
-  height: 38px;
-  min-height: 38px;
+  height: 42px;
+  min-height: 42px;
   display: inline-flex;
   align-items: center;
   border-radius: 9999px;
@@ -7605,19 +7628,31 @@ html:not(.t2-collapsed) #bottomDock .tier2-row:not(.is-collapsed) .t2-playback-p
 }
 
 html:not(.t2-collapsed) #bottomDock .tier2-row:not(.is-collapsed) .t2-agent-pair {
+  grid-column: 1 / -1;
+  grid-row: 1;
+  justify-self: start;
+  align-self: start;
   padding: 0 3px;
-  gap: 2px;
+  gap: 3px;
   flex: 0 0 auto;
 }
 
 html:not(.t2-collapsed) #bottomDock .tier2-row:not(.is-collapsed) .t2-playback-pill {
+  grid-column: 1;
+  grid-row: 2;
+  align-self: end;
+  width: 100%;
   flex: 1 1 auto;
   min-width: 0;
-  padding: 0 10px 0 4px;
-  gap: 2px;
+  padding: 0 12px 0 5px;
+  gap: 3px;
 }
 
-/* Subtle 0.75px hairline specular rim matching reference Undo/Redo & Back buttons 1:1 */
+body.kb-chat-open #bottomDock .tier2-row:not(.is-collapsed) .t2-playback-pill {
+  width: auto;
+}
+
+/* Subtle 0.75px hairline specular rim */
 html:not(.t2-collapsed) #bottomDock .tier2-row:not(.is-collapsed) .t2-agent-pair::before,
 html:not(.t2-collapsed) #bottomDock .tier2-row:not(.is-collapsed) .t2-playback-pill::before,
 html:not(.t2-collapsed) #bottomDock .tier2-row:not(.is-collapsed) .tier2-btn.t2-handsfree::before {
@@ -7641,13 +7676,13 @@ html:not(.t2-collapsed) #bottomDock .tier2-row:not(.is-collapsed) .tier2-btn.t2-
   mask-composite: exclude;
 }
 
-/* Pill 1: Persona + Voice buttons tight inside 38px glass pill */
+/* Pill 1 (top-left of banner): Persona + Voice buttons concentric inside 42px glass pill */
 html:not(.t2-collapsed) #bottomDock .tier2-row:not(.is-collapsed) .t2-persona,
 html:not(.t2-collapsed) #bottomDock .tier2-row:not(.is-collapsed) .t2-audio {
-  width: 34px;
-  min-width: 34px;
-  height: 34px;
-  min-height: 34px;
+  width: 36px;
+  min-width: 36px;
+  height: 36px;
+  min-height: 36px;
   border-radius: 50%;
   background-color: transparent;
   color: #f2f4f8;
@@ -7655,8 +7690,8 @@ html:not(.t2-collapsed) #bottomDock .tier2-row:not(.is-collapsed) .t2-audio {
 }
 
 html:not(.t2-collapsed) #bottomDock .tier2-row:not(.is-collapsed) .t2-audio {
-  width: 36px;
-  min-width: 36px;
+  width: 38px;
+  min-width: 38px;
 }
 
 html:not(.t2-collapsed) #bottomDock .tier2-row:not(.is-collapsed) .t2-persona::before,
@@ -7685,21 +7720,21 @@ html:not(.t2-collapsed) #bottomDock .tier2-row:not(.is-collapsed) .t2-persona.ha
 }
 
 html:not(.t2-collapsed) #bottomDock .tier2-row:not(.is-collapsed) .t2-persona.has-avatar .t2-persona-avatar-img {
-  inset: 1px;
-  width: calc(100% - 2px);
-  height: calc(100% - 2px);
+  inset: 0;
+  width: 100%;
+  height: 100%;
 }
 
-/* Pill 2: Auto Play (opaque gray -> white, zero plaque changes, zero stroke-joint seams) + Play + Thin Cylinder Scrub Bar */
+/* Pill 2 (above composer): Auto Play (opaque gray -> white) + Play + Thin Cylinder Scrub Bar */
 html:not(.t2-collapsed) #bottomDock .tier2-row:not(.is-collapsed) .tier2-btn.t2-mode-pill.t2-autotts,
 html:not(.t2-collapsed) #bottomDock .tier2-row:not(.is-collapsed) .tier2-btn.t2-mode-pill.t2-autotts:active,
 html:not(.t2-collapsed) #bottomDock .tier2-row:not(.is-collapsed) .tier2-btn.t2-mode-pill.t2-autotts.is-active,
 html:not(.t2-collapsed) #bottomDock .tier2-row:not(.is-collapsed) .tier2-btn.t2-mode-pill.t2-autotts.is-active:active {
   position: relative;
-  width: 34px;
-  min-width: 34px;
-  height: 34px;
-  min-height: 34px;
+  width: 36px;
+  min-width: 36px;
+  height: 36px;
+  min-height: 36px;
   border-radius: 50%;
   background-color: transparent;
   backdrop-filter: none;
@@ -7724,10 +7759,10 @@ html:not(.t2-collapsed) #bottomDock .tier2-row:not(.is-collapsed) .tier2-btn.t2-
 }
 
 html:not(.t2-collapsed) #bottomDock .tier2-row:not(.is-collapsed) .t2-scrub-play {
-  width: 32px;
-  min-width: 32px;
-  height: 34px;
-  min-height: 34px;
+  width: 34px;
+  min-width: 34px;
+  height: 36px;
+  min-height: 36px;
   color: #f2f4f8;
   flex-shrink: 0;
 }
@@ -7751,9 +7786,9 @@ html:not(.t2-collapsed) #bottomDock .tier2-row:not(.is-collapsed) .t2-scrub-bar 
   --scrub-pill-h: 4px;
   position: relative;
   flex: 1 1 auto;
-  min-width: 28px;
-  height: 38px;
-  min-height: 38px;
+  min-width: 36px;
+  height: 42px;
+  min-height: 42px;
   margin: 0 0 0 4px;
   border-radius: 0;
   background-color: transparent;
@@ -7794,10 +7829,14 @@ html:not(.t2-collapsed) #bottomDock .tier2-row:not(.is-collapsed) .t2-scrub-cont
   display: none;
 }
 
-/* Pill 3: Standalone 38x38 Hands-Free dark glass circle (opaque gray inactive -> white active, zero plaque change) */
+/* Pill 3 (above right side of composer): Standalone 42x42 Hands-Free dark glass circle */
 html:not(.t2-collapsed) #bottomDock .tier2-row:not(.is-collapsed) .t2-modes-pair {
+  grid-column: 2;
+  grid-row: 2;
+  align-self: end;
   gap: 0;
   flex: 0 0 auto;
+  pointer-events: auto;
 }
 
 html:not(.t2-collapsed) #bottomDock .tier2-row:not(.is-collapsed) .tier2-btn.t2-mode-pill.t2-handsfree,
@@ -7806,10 +7845,10 @@ html:not(.t2-collapsed) #bottomDock .tier2-row:not(.is-collapsed) .tier2-btn.t2-
 html:not(.t2-collapsed) #bottomDock .tier2-row:not(.is-collapsed) .tier2-btn.t2-mode-pill.t2-handsfree.is-active:active {
   position: relative;
   isolation: isolate;
-  width: 38px;
-  min-width: 38px;
-  height: 38px;
-  min-height: 38px;
+  width: 42px;
+  min-width: 42px;
+  height: 42px;
+  min-height: 42px;
   border-radius: 50%;
   overflow: hidden;
   background-color: var(--dock-glass-bg);
@@ -7832,7 +7871,7 @@ html:not(.t2-collapsed) #bottomDock .tier2-row:not(.is-collapsed) .tier2-btn.t2-
   color: var(--dock-icon-active);
 }
 
-/* Preserve original icon sizes cleanly inside 38px pills */
+/* Preserve original icon sizes cleanly inside 42px pills */
 html:not(.t2-collapsed) #bottomDock .tier2-row:not(.is-collapsed) .t2-persona svg,
 html:not(.t2-collapsed) #bottomDock .tier2-row:not(.is-collapsed) .t2-audio-icon-stage,
 html:not(.t2-collapsed) #bottomDock .tier2-row:not(.is-collapsed) .t2-audio svg,
@@ -7910,7 +7949,7 @@ body.hands-free-active.hf-input-locked #scrubPlayBtn {
   pointer-events: none !important;
 }
 
-/* Bottom Composer Capsule: matching 1:1 dark glass + razor 0.75px specular rim */
+/* Bottom Composer Capsule: matching low-blur dark glass + razor 0.75px specular rim */
 body:not(.mic-recording):not(.mic-transcribing) #bottomDock .composer-capsule {
   background-color: var(--dock-glass-composer-bg);
   backdrop-filter: var(--dock-glass-blur);
@@ -7957,6 +7996,7 @@ html.cs-override:not(.t2-collapsed) .bottom-dock::before {
 @media (max-width: 395px) {
   html:not(.t2-collapsed) #bottomDock .tier2-row:not(.is-collapsed) {
     --t2-gap: 6px;
-    margin: 0 12px auto;
+    column-gap: 6px;
+    margin: 0 12px 10px;
   }
 }
