@@ -3440,7 +3440,7 @@
           const monoT = smoothCohT * vecStrength;
 
           const [splitRel, monoRel] = bannerHueSplitAndMonoRatio(hueDeg);
-          const satTrim = 0.90;
+          const satTrim = 0.81;
           const relCap = (splitRel + (monoRel - splitRel) * monoT) * satTrim;
           const absCap = (0.049 + 0.008 * monoT) * satTrim;
 
