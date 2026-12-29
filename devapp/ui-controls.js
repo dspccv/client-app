@@ -107,16 +107,7 @@
     if (document.documentElement.classList.contains('t2-collapsed')) {
       return Math.max(32, 154 - lastFeedComposerExtraPx);
     }
-    const vw = window.innerWidth || 390;
-    let pillH = 88;
-    if (vw < 520) {
-      const rawH = ((vw - 32) * 88) / 358;
-      const supportsRound = typeof CSS !== 'undefined' && typeof CSS.supports === 'function' && CSS.supports('height', 'round(nearest, 10px, 2px)');
-      const snappedH = supportsRound ? (Math.round(rawH / 2) * 2) : rawH;
-      pillH = Math.max(84, Math.min(104, snappedH));
-    }
-    const pillExtra = pillH - 88;
-    return Math.max(32, Math.round(116 - pillExtra - lastFeedComposerExtraPx));
+    return Math.max(32, 56 - lastFeedComposerExtraPx);
   }
 
   function pulseFeedDockTransition(durationMs = 360) {
@@ -1790,22 +1781,13 @@
 
   function syncAutoTtsDebossFilter() {
     const grp = ensureAutoTtsDebossSvg();
-    if (!grp || !autoTtsBtn) return;
-    const root = document.documentElement;
-    const isCollapsed = tier2Collapsed || root.classList.contains('t2-collapsed') || Boolean(tier2Row && tier2Row.classList.contains('is-collapsed'));
-    const isActive = autoTtsBtn.classList.contains('is-active');
-    let nextAttr = '';
-    if (!isCollapsed && !isActive) {
-      const hasCustomBg = Boolean(tier2Row && tier2Row.classList.contains('has-custom-bg'));
-      const isLight = hasCustomBg
-        ? Boolean(tier2Row && tier2Row.classList.contains('is-light-bg'))
-        : root.classList.contains('cs-pill-light');
-      nextAttr = isLight ? 'url(#t2AutoTtsDebossLight)' : 'url(#t2AutoTtsDebossDark)';
+    if (!grp) return;
+    if (autoTtsDebossLastAttr !== '') {
+      autoTtsDebossLastAttr = '';
+      grp.removeAttribute('filter');
+    } else if (grp.hasAttribute('filter')) {
+      grp.removeAttribute('filter');
     }
-    if (nextAttr === autoTtsDebossLastAttr) return;
-    autoTtsDebossLastAttr = nextAttr;
-    if (nextAttr) grp.setAttribute('filter', nextAttr);
-    else grp.removeAttribute('filter');
   }
 
   function applyTier2CollapsedState(collapsed) {
@@ -2096,6 +2078,72 @@
       if (kbOverlayActive) syncViewport();
       updateScrollBottomBtn();
     });
+  }
+
+  // Direct vertical swipe-down gesture on the full-bleed #dockBanner area
+  const dockBannerEl = document.getElementById('dockBanner');
+  if (dockBannerEl) {
+    let bnPointerId = null;
+    let bnStartX = 0;
+    let bnStartY = 0;
+    let bnLockedDown = false;
+    let bnTriggered = false;
+
+    const resetBannerSwipe = () => {
+      bnPointerId = null;
+      bnLockedDown = false;
+      bnTriggered = false;
+      dockBannerEl.classList.remove('is-swiping');
+      dockBannerEl.style.setProperty('--banner-drag-y', '0px');
+    };
+
+    dockBannerEl.addEventListener('pointerdown', (e) => {
+      if (tier2Collapsed || state.handsFree || state.micState !== 'idle' || state.micStarting) return;
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
+      bnPointerId = e.pointerId;
+      bnStartX = e.clientX;
+      bnStartY = e.clientY;
+      bnLockedDown = false;
+      bnTriggered = false;
+    }, { passive: true });
+
+    window.addEventListener('pointermove', (e) => {
+      if (bnPointerId === null || e.pointerId !== bnPointerId || bnTriggered) return;
+      const dx = e.clientX - bnStartX;
+      const dy = e.clientY - bnStartY;
+      const absX = Math.abs(dx);
+      const absY = Math.abs(dy);
+
+      if (!bnLockedDown) {
+        if (absX > 10 && absX >= absY) {
+          resetBannerSwipe();
+          return;
+        }
+        if (dy < 6 || absY <= absX * 1.15) return;
+        bnLockedDown = true;
+        dockBannerEl.classList.add('is-swiping');
+      }
+
+      const dragY = Math.max(0, Math.min(120, dy * 0.55));
+      dockBannerEl.style.setProperty('--banner-drag-y', `${dragY.toFixed(1)}px`);
+
+      if (dy >= 34) {
+        bnTriggered = true;
+        dockBannerEl.classList.remove('is-swiping');
+        dockBannerEl.style.setProperty('--banner-drag-y', '0px');
+        setTier2Collapsed(true);
+      }
+    }, { passive: true });
+
+    window.addEventListener('pointerup', (e) => {
+      if (bnPointerId === null || e.pointerId !== bnPointerId) return;
+      resetBannerSwipe();
+    }, { passive: true });
+
+    window.addEventListener('pointercancel', (e) => {
+      if (bnPointerId === null || e.pointerId !== bnPointerId) return;
+      resetBannerSwipe();
+    }, { passive: true });
   }
 
   /* =========================================================================

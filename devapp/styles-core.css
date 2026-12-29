@@ -212,6 +212,8 @@
   --t2-pill-circle: calc((var(--t2-pill-h) - 12px) * 0.96);
   --t2-pill-inset: calc((var(--t2-pill-h) - var(--t2-pill-circle)) / 2);
   --t2-pill-extra: calc(var(--t2-pill-h) - 88px);
+  /* Full-bleed bottom banner height: from screen bottom to top of #recDeck */
+  --dock-banner-h: calc(max(49px, calc(var(--safe-bottom) + 23px)) + 264px);
 }
 
 @supports (height: round(nearest, 10px, 2px)) {
@@ -7381,4 +7383,333 @@ html.cs-override .fab-cluster.is-preview-mode:not([data-fab-dir="static"]) .fab-
   pointer-events: none;
   touch-action: none;
   display: block;
+}
+
+
+/* ==========================================================================
+   MAIN PAGE DOCK BANNER & TRANSLUCENT BLACK TIER-2 BAR OVERLAY
+   - Full-bleed banner from screen bottom up to #recDeck height (--dock-banner-h)
+   - Downward OKLab dominant-tone fade matching Google reference screenshots
+   - Translucent black pill backdrop under #tier2Row floating above composer
+   ========================================================================== */
+.chat-feed {
+  margin-bottom: calc(var(--dock-banner-h) + var(--feed-composer-extra));
+  padding-bottom: calc(max(32px, 56px - var(--feed-composer-extra)) + var(--feed-top-snap-pad, 0px));
+}
+
+html.t2-collapsed .chat-feed {
+  margin-bottom: calc(max(49px, calc(var(--safe-bottom) + 23px)) + 122px + var(--feed-composer-extra));
+  padding-bottom: calc(max(32px, 154px - var(--feed-composer-extra)) + var(--feed-top-snap-pad, 0px));
+}
+
+html:not(.t2-collapsed) .bottom-dock::before {
+  opacity: 0;
+  transition: opacity 0.22s ease, top 0.30s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+html.t2-collapsed .bottom-dock::before {
+  opacity: 1;
+}
+
+html:not(.t2-collapsed) .bottom-dock::after {
+  top: auto;
+  bottom: calc(var(--dock-banner-h) - 2px);
+  height: 42px;
+  transition:
+    bottom 0.30s cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 0.18s ease;
+}
+
+html.t2-collapsed .bottom-dock::after {
+  top: -32px;
+  bottom: auto;
+  height: 44px;
+}
+
+/* Full-bleed background banner anchored to bottom of #bottomDock */
+.dock-banner {
+  --dock-banner-tone-rgb: 20, 21, 25;
+  --dock-banner-tone-bot-rgb: 14, 15, 18;
+  --banner-drag-y: 0px;
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: var(--dock-banner-h);
+  z-index: 0;
+  overflow: hidden;
+  background-color: rgb(var(--dock-banner-tone-bot-rgb));
+  pointer-events: auto;
+  touch-action: none;
+  opacity: 1;
+  transform: translate3d(0, var(--banner-drag-y), 0);
+  transition:
+    transform 0.32s cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 0.22s ease;
+}
+
+.dock-banner.is-swiping {
+  transition: none;
+}
+
+html.t2-collapsed .dock-banner {
+  transform: translate3d(0, 100%, 0);
+  opacity: 0;
+  pointer-events: none;
+  transition:
+    transform 0.26s cubic-bezier(0.32, 0.72, 0, 1),
+    opacity 0.18s ease;
+}
+
+body.mic-recording:not(.hands-free-active) .dock-banner,
+body.mic-transcribing:not(.hands-free-active) .dock-banner,
+body.hands-free-active .dock-banner {
+  opacity: 0 !important;
+  pointer-events: none !important;
+  transition: opacity 0.16s ease;
+}
+
+body.is-mic-swiping .dock-banner {
+  opacity: 0.45;
+  transition: opacity 0.16s ease;
+}
+
+.dock-banner-img {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(180deg, #1b1c20 0%, #141519 62%, #0e0f12 100%);
+}
+
+.dock-banner.has-banner-img .dock-banner-img {
+  background-color: rgb(var(--dock-banner-tone-rgb));
+  background-image: var(--dock-banner-img);
+  background-size: cover;
+  background-position: var(--dock-banner-pos, center 24%);
+  background-repeat: no-repeat;
+}
+
+/* Smooth 10-stop eased downward dissolve into the image's computed OKLab dominant tone */
+.dock-banner-fade {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.2s ease;
+}
+
+.dock-banner.has-banner-img .dock-banner-fade {
+  opacity: 1;
+  background: linear-gradient(
+    to bottom,
+    rgba(var(--dock-banner-tone-rgb), 0) 0%,
+    rgba(var(--dock-banner-tone-rgb), 0) 28%,
+    rgba(var(--dock-banner-tone-rgb), 0.045) 38%,
+    rgba(var(--dock-banner-tone-rgb), 0.16) 46%,
+    rgba(var(--dock-banner-tone-rgb), 0.36) 53%,
+    rgba(var(--dock-banner-tone-rgb), 0.62) 60%,
+    rgba(var(--dock-banner-tone-rgb), 0.84) 67%,
+    rgba(var(--dock-banner-tone-rgb), 0.96) 73%,
+    rgb(var(--dock-banner-tone-rgb)) 79%,
+    rgb(var(--dock-banner-tone-bot-rgb)) 100%
+  );
+}
+
+/* Scroll-to-bottom button clears banner height when expanded */
+html:not(.t2-collapsed) .scroll-bottom-btn {
+  bottom: calc(var(--dock-banner-h) + 12px);
+}
+
+html.t2-collapsed .scroll-bottom-btn {
+  bottom: calc(100% + 10px);
+}
+
+/* Compact Tier-2 bar suspended above #composerCapsule with translucent black backdrop */
+html:not(.t2-collapsed) .tier2-row:not(.is-collapsed) {
+  --t2-gap: 6px;
+  height: 56px;
+  padding: 6px;
+  border-radius: 9999px;
+}
+
+html:not(.t2-collapsed) .tier2-row:not(.is-collapsed) .t2-pill-shell {
+  left: 0;
+  top: 0;
+  width: 100%;
+  height: 56px;
+  border-radius: 9999px;
+  background-color: rgba(0, 0, 0, 0.46);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  box-shadow:
+    inset 0 0.5px 0 rgba(255, 255, 255, 0.14),
+    0 4px 16px rgba(0, 0, 0, 0.24);
+  opacity: 1;
+  transition: opacity 0.2s ease, background-color 0.2s ease;
+}
+
+html:not(.t2-collapsed) .tier2-row:not(.is-collapsed) .t2-pill-shell::before,
+html:not(.t2-collapsed) .tier2-row:not(.is-collapsed) .t2-pill-shell::after,
+html:not(.t2-collapsed) .tier2-row:not(.is-collapsed) .t2-pill-clip,
+html:not(.t2-collapsed) .tier2-row:not(.is-collapsed) .t2-pill-bg,
+html:not(.t2-collapsed) .tier2-row:not(.is-collapsed) .t2-pill-rim-svg {
+  display: none !important;
+}
+
+html.t2-collapsed .t2-pill-shell,
+.tier2-row.is-collapsed .t2-pill-shell {
+  left: 0;
+  top: 0;
+  width: 100%;
+  height: 56px;
+  border-radius: 9999px;
+  background-color: rgba(0, 0, 0, 0);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  opacity: 0;
+  transition: opacity 0.18s ease;
+}
+
+html.t2-collapsed .t2-pill-clip,
+.tier2-row.is-collapsed .t2-pill-clip,
+html.t2-collapsed .t2-pill-bg,
+.tier2-row.is-collapsed .t2-pill-bg,
+html.t2-collapsed .t2-pill-rim-svg,
+.tier2-row.is-collapsed .t2-pill-rim-svg {
+  display: none !important;
+}
+
+/* Uniform 44px controls over translucent black bar when banner is expanded */
+html:not(.t2-collapsed) .tier2-row:not(.is-collapsed) .t2-persona,
+html:not(.t2-collapsed) .tier2-row:not(.is-collapsed) .t2-audio,
+html:not(.t2-collapsed) .tier2-row:not(.is-collapsed) .t2-mode-pill,
+html:not(.t2-collapsed) .tier2-row:not(.is-collapsed) .t2-handsfree {
+  width: var(--menu-item-h);
+  min-width: var(--menu-item-h);
+  height: var(--menu-item-h);
+  min-height: var(--menu-item-h);
+  border-radius: 50%;
+  background-color: transparent;
+  color: #f2f4f8;
+  box-shadow: none;
+}
+
+html:not(.t2-collapsed) .tier2-row:not(.is-collapsed) .t2-persona::before,
+html:not(.t2-collapsed) .tier2-row:not(.is-collapsed) .t2-persona::after,
+html:not(.t2-collapsed) .tier2-row:not(.is-collapsed) .t2-audio::before,
+html:not(.t2-collapsed) .tier2-row:not(.is-collapsed) .t2-audio::after,
+html:not(.t2-collapsed) .tier2-row:not(.is-collapsed) .t2-mode-pill::before,
+html:not(.t2-collapsed) .tier2-row:not(.is-collapsed) .t2-mode-pill::after {
+  display: none !important;
+}
+
+html:not(.t2-collapsed) .tier2-row:not(.is-collapsed) .t2-persona:active,
+html:not(.t2-collapsed) .tier2-row:not(.is-collapsed) .t2-audio:active,
+html:not(.t2-collapsed) .tier2-row:not(.is-collapsed) .t2-mode-pill:active,
+html:not(.t2-collapsed) .tier2-row:not(.is-collapsed) .t2-handsfree:active {
+  background-color: rgba(255, 255, 255, 0.14);
+  color: #ffffff;
+}
+
+html:not(.t2-collapsed) .tier2-row:not(.is-collapsed) .t2-persona.is-active,
+html:not(.t2-collapsed) .tier2-row:not(.is-collapsed) .t2-audio.is-active,
+html:not(.t2-collapsed) .tier2-row:not(.is-collapsed) .t2-mode-pill.is-active,
+html:not(.t2-collapsed) .tier2-row:not(.is-collapsed) .t2-handsfree.is-active {
+  background-color: rgba(255, 255, 255, 0.2);
+  color: #ffffff;
+  box-shadow: none;
+}
+
+html:not(.t2-collapsed) .tier2-row:not(.is-collapsed) .t2-autotts:not(.is-active) {
+  color: rgba(242, 244, 248, 0.52) !important;
+  background-color: transparent !important;
+}
+
+html:not(.t2-collapsed) .tier2-row:not(.is-collapsed) .t2-autotts:not(.is-active) svg {
+  stroke-width: 1.93 !important;
+  filter: none !important;
+}
+
+html:not(.t2-collapsed) .tier2-row:not(.is-collapsed) .t2-autotts.is-active {
+  background-color: rgba(255, 255, 255, 0.2) !important;
+  color: #ffffff !important;
+}
+
+html:not(.t2-collapsed) .tier2-row:not(.is-collapsed) .t2-persona svg,
+html:not(.t2-collapsed) .tier2-row:not(.is-collapsed) .t2-audio-icon-stage,
+html:not(.t2-collapsed) .tier2-row:not(.is-collapsed) .t2-audio svg,
+html:not(.t2-collapsed) .tier2-row:not(.is-collapsed) .t2-audio-speaker,
+html:not(.t2-collapsed) .tier2-row:not(.is-collapsed) .t2-handsfree svg {
+  width: 23px;
+  height: 23px;
+  stroke-width: 1.85;
+  filter: none !important;
+}
+
+html:not(.t2-collapsed) .tier2-row:not(.is-collapsed) .t2-autotts svg {
+  width: 22.1px;
+  height: 22.1px;
+  stroke-width: 1.93;
+  filter: none !important;
+}
+
+html:not(.t2-collapsed) .tier2-row:not(.is-collapsed) .t2-audio-eq {
+  gap: 2.78px;
+  filter: none !important;
+}
+
+html:not(.t2-collapsed) .tier2-row:not(.is-collapsed) .t2-audio-bar {
+  width: 2.25px;
+  height: 18.4px;
+}
+
+html:not(.t2-collapsed) .tier2-row:not(.is-collapsed) .t2-scrub-bar {
+  --scrub-pill-h: 22px;
+  height: var(--menu-item-h);
+  min-height: var(--menu-item-h);
+}
+
+html:not(.t2-collapsed) .tier2-row:not(.is-collapsed) .t2-scrub-buffered {
+  background-color: rgba(255, 255, 255, 0.14);
+}
+
+html:not(.t2-collapsed) .tier2-row:not(.is-collapsed) .t2-scrub-fill {
+  background-color: rgba(255, 255, 255, 0.22);
+}
+
+html:not(.t2-collapsed) .tier2-row:not(.is-collapsed) .t2-scrub-btn,
+html:not(.t2-collapsed) .tier2-row:not(.is-collapsed) .t2-scrub-play {
+  width: 36px;
+  height: 38px;
+  color: #f2f4f8;
+}
+
+html:not(.t2-collapsed) .tier2-row:not(.is-collapsed) .t2-scrub-btn svg,
+html:not(.t2-collapsed) .tier2-row:not(.is-collapsed) .t2-scrub-play svg {
+  width: 18.4px;
+  height: 18.4px;
+  filter: none !important;
+}
+
+html.cs-override:not(.t2-collapsed) .bottom-dock::before {
+  opacity: 0;
+}
+
+@media (max-width: 395px) {
+  html:not(.t2-collapsed) .tier2-row:not(.is-collapsed) {
+    --t2-gap: 4px;
+    padding: 6px;
+  }
+  html:not(.t2-collapsed) .tier2-row:not(.is-collapsed) .t2-agent-pair,
+  html:not(.t2-collapsed) .tier2-row:not(.is-collapsed) .t2-modes-pair {
+    gap: 6px;
+  }
+  html:not(.t2-collapsed) .tier2-row:not(.is-collapsed) .t2-audio,
+  html:not(.t2-collapsed) .tier2-row:not(.is-collapsed) .t2-mode-pill,
+  html:not(.t2-collapsed) .tier2-row:not(.is-collapsed) .t2-handsfree {
+    width: var(--menu-item-h);
+    min-width: var(--menu-item-h);
+    height: var(--menu-item-h);
+    min-height: var(--menu-item-h);
+  }
 }

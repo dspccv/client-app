@@ -3118,16 +3118,18 @@
             tw = Math.max(1, Math.round(sw * scale));
             th = Math.max(1, Math.round(sh * scale));
           } else {
-            // Center-crop to 3.82:1 Retina pill ratio (1200x314 max, exact match for 672x176 card banner)
-            const targetRatio = 672 / 176;
-            if ((nw / nh) > targetRatio) {
-              sw = nh * targetRatio;
+            // Preserve natural framing for full-bleed dock banner (gently clamp extreme aspect ratios, max 1200px)
+            const minRatio = 2 / 3;
+            const maxRatio = 16 / 9;
+            const srcRatio = nw / nh;
+            if (srcRatio < minRatio) {
+              sh = nw / minRatio;
+              sy = (nh - sh) * 0.25;
+            } else if (srcRatio > maxRatio) {
+              sw = nh * maxRatio;
               sx = (nw - sw) * 0.5;
-            } else {
-              sh = nw / targetRatio;
-              sy = (nh - sh) * 0.5;
             }
-            const scale = Math.min(1, 1200 / sw, 314 / sh);
+            const scale = Math.min(1, 1200 / sw, 1200 / sh);
             tw = Math.max(1, Math.round(sw * scale));
             th = Math.max(1, Math.round(sh * scale));
           }
@@ -3180,12 +3182,168 @@
 
   const MAX_PILL_BG_LIGHT_CACHE = 16;
   const pillBgLightCache = new Map();
+  const bannerToneCache = new Map();
   let pillBgLightnessReqId = 0;
+  let bannerToneReqId = 0;
 
   function trimPillBgCachesForBackground() {
     if (pillBgLightCache.size > 4) {
       pillBgLightCache.clear();
     }
+    if (bannerToneCache.size > 4) {
+      bannerToneCache.clear();
+    }
+  }
+
+  function rgbToOklabTriple(r, g, b) {
+    const toLin = (c) => {
+      const v = c / 255;
+      return v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4);
+    };
+    const rl = toLin(r);
+    const gl = toLin(g);
+    const bl = toLin(b);
+    const l = Math.cbrt(0.4122214708 * rl + 0.5363325363 * gl + 0.0514459929 * bl);
+    const m = Math.cbrt(0.2119034982 * rl + 0.6806995451 * gl + 0.1073969566 * bl);
+    const s = Math.cbrt(0.0883024619 * rl + 0.2817188376 * gl + 0.6299787005 * bl);
+    return [
+      0.2104542553 * l + 0.7936177850 * m - 0.0040720468 * s,
+      1.9779984951 * l - 2.4285922050 * m + 0.4505937099 * s,
+      0.0259040371 * l + 0.7827717662 * m - 0.8086757660 * s
+    ];
+  }
+
+  function oklabTripleToSrgb(L, a, b) {
+    const l_ = L + 0.3963377774 * a + 0.2158037573 * b;
+    const m_ = L - 0.1055613458 * a - 0.0638541728 * b;
+    const s_ = L - 0.0894841775 * a - 1.2914855480 * b;
+    const l = l_ * l_ * l_;
+    const m = m_ * m_ * m_;
+    const s = s_ * s_ * s_;
+    const rLin = +4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s;
+    const gLin = -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s;
+    const bLin = -0.0041960863 * l - 0.7034186147 * m + 1.7076147010 * s;
+    const toSrgb = (x) => {
+      const c = Math.max(0, Math.min(1, x));
+      const out = c <= 0.0031308 ? 12.92 * c : 1.055 * Math.pow(c, 1 / 2.4) - 0.055;
+      return Math.max(0, Math.min(255, Math.round(out * 255)));
+    };
+    return [toSrgb(rLin), toSrgb(gLin), toSrgb(bLin)];
+  }
+
+  function computeBannerFadeTone(dataUrl) {
+    if (!dataUrl) return Promise.resolve(null);
+    if (bannerToneCache.has(dataUrl)) {
+      return Promise.resolve(bannerToneCache.get(dataUrl));
+    }
+    return new Promise((resolve) => {
+      const img = new Image();
+      img.onload = () => {
+        try {
+          const nw = img.naturalWidth || img.width || 1;
+          const nh = img.naturalHeight || img.height || 1;
+          const pos = (nw / nh) < 0.95 ? 'center 18%' : 'center 35%';
+          const cw = 32;
+          const ch = 32;
+          const canvas = document.createElement('canvas');
+          canvas.width = cw;
+          canvas.height = ch;
+          const ctx = canvas.getContext('2d', { willReadFrequently: true });
+          ctx.fillStyle = '#141519';
+          ctx.fillRect(0, 0, cw, ch);
+          ctx.drawImage(img, 0, 0, nw, nh, 0, 0, cw, ch);
+          const data = ctx.getImageData(0, 0, cw, ch).data;
+          canvas.width = 0;
+          canvas.height = 0;
+
+          let wSum = 0;
+          let aSum = 0;
+          let bSum = 0;
+          let lSum = 0;
+          let lW = 0;
+          for (let y = 0; y < ch; y++) {
+            const yWeight = 0.65 + 0.85 * (y / (ch - 1));
+            for (let x = 0; x < cw; x++) {
+              const idx = (y * cw + x) * 4;
+              const lab = rgbToOklabTriple(data[idx], data[idx + 1], data[idx + 2]);
+              const C = Math.hypot(lab[1], lab[2]);
+              const cwVal = yWeight * (0.25 + 6.0 * C);
+              aSum += lab[1] * cwVal;
+              bSum += lab[2] * cwVal;
+              wSum += cwVal;
+              lSum += lab[0] * yWeight;
+              lW += yWeight;
+            }
+          }
+
+          const avgA = aSum / Math.max(1e-6, wSum);
+          const avgB = bSum / Math.max(1e-6, wSum);
+          const avgL = Math.max(0, Math.min(1, lSum / Math.max(1e-6, lW)));
+          const chroma = Math.hypot(avgA, avgB);
+          const hue = Math.atan2(avgB, avgA);
+
+          const targetL = 0.235 + 0.035 * avgL;
+          const chromaDamp = 0.72 - 0.25 * avgL;
+          const targetC = Math.min(0.032, chroma * chromaDamp);
+          const toneRgb = oklabTripleToSrgb(targetL, Math.cos(hue) * targetC, Math.sin(hue) * targetC);
+
+          const botL = Math.max(0.16, targetL - 0.045);
+          const botC = targetC * 0.82;
+          const botRgb = oklabTripleToSrgb(botL, Math.cos(hue) * botC, Math.sin(hue) * botC);
+
+          const result = {
+            toneRgb: `${toneRgb[0]}, ${toneRgb[1]}, ${toneRgb[2]}`,
+            botRgb: `${botRgb[0]}, ${botRgb[1]}, ${botRgb[2]}`,
+            pos
+          };
+          while (bannerToneCache.size >= MAX_PILL_BG_LIGHT_CACHE) {
+            const firstKey = bannerToneCache.keys().next().value;
+            if (firstKey === undefined) break;
+            bannerToneCache.delete(firstKey);
+          }
+          bannerToneCache.set(dataUrl, result);
+          resolve(result);
+        } catch (_) {
+          resolve(null);
+        }
+      };
+      img.onerror = () => resolve(null);
+      img.src = dataUrl;
+    });
+  }
+
+  function applyDockBannerVisual(dataUrl) {
+    const dockBannerEl = document.getElementById('dockBanner');
+    if (!dockBannerEl) return;
+    bannerToneReqId += 1;
+    const reqId = bannerToneReqId;
+    if (!dataUrl) {
+      dockBannerEl.classList.remove('has-banner-img');
+      dockBannerEl.style.removeProperty('--dock-banner-img');
+      dockBannerEl.style.removeProperty('--dock-banner-tone-rgb');
+      dockBannerEl.style.removeProperty('--dock-banner-tone-bot-rgb');
+      dockBannerEl.style.removeProperty('--dock-banner-pos');
+      return;
+    }
+    const safeUrl = `url("${dataUrl.replace(/"/g, '\"')}")`;
+    if (dockBannerEl.style.getPropertyValue('--dock-banner-img') !== safeUrl) {
+      dockBannerEl.style.setProperty('--dock-banner-img', safeUrl);
+    }
+    dockBannerEl.classList.add('has-banner-img');
+    const applyTone = (tone) => {
+      if (!tone) return;
+      dockBannerEl.style.setProperty('--dock-banner-tone-rgb', tone.toneRgb);
+      dockBannerEl.style.setProperty('--dock-banner-tone-bot-rgb', tone.botRgb);
+      dockBannerEl.style.setProperty('--dock-banner-pos', tone.pos);
+    };
+    if (bannerToneCache.has(dataUrl)) {
+      applyTone(bannerToneCache.get(dataUrl));
+      return;
+    }
+    computeBannerFadeTone(dataUrl).then((tone) => {
+      if (reqId !== bannerToneReqId) return;
+      applyTone(tone);
+    });
   }
 
   function rgbToOkLabL(r, g, b) {
@@ -3624,10 +3782,12 @@
         }
         tier2Row.classList.add('has-custom-bg');
         applyTier2BgContrast(curBg.dataUrl);
+        applyDockBannerVisual(curBg.dataUrl);
       } else {
         tier2Row.classList.remove('has-custom-bg', 'is-light-bg');
         tier2Row.style.removeProperty('--t2-bg-img');
         applyTier2BgContrast('');
+        applyDockBannerVisual('');
         if (hadCustomBg || !ui.getT2PillG2LastW()) {
           syncT2PillG2Contour(true);
         } else {
