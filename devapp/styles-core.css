@@ -7392,10 +7392,10 @@ html.cs-override .fab-cluster.is-preview-mode:not([data-fab-dir="static"]) .fab-
      playback progress line (gray buffered chunks + bright white active playback)
    ========================================================================== */
 :root {
-  --dock-glass-bg: rgba(18, 19, 24, 0.50);
-  --dock-glass-composer-bg: rgba(18, 19, 24, 0.50);
-  --dock-glass-bg-press: rgba(255, 255, 255, 0.12);
-  --dock-glass-blur: blur(5px) saturate(135%) brightness(1.06);
+  --dock-glass-bg: rgba(18, 19, 24, 0.70);
+  --dock-glass-composer-bg: rgba(18, 19, 24, 0.70);
+  --dock-glass-bg-press: rgba(255, 255, 255, 0.10);
+  --dock-glass-blur: blur(5px) saturate(125%);
   --dock-glass-shadow: 0 3px 12px rgba(0, 0, 0, 0.28), inset 0 0.5px 0 rgba(255, 255, 255, 0.11);
   /* Dual-layer specular rim: crisp local 135deg bevel on every capsule (matching Persona+Voice) + subtle global 112deg field */
   --dock-rim-span-w: calc(100vw - 32px);
@@ -7434,7 +7434,7 @@ html.cs-override .fab-cluster.is-preview-mode:not([data-fab-dir="static"]) .fab-
 
 .chat-feed {
   margin-bottom: 0;
-  padding-bottom: calc(var(--dock-banner-h) + 44px + var(--feed-composer-extra) + var(--feed-top-snap-pad, 0px));
+  padding-bottom: calc(var(--dock-banner-h) + 38px + var(--feed-composer-extra) + var(--feed-top-snap-pad, 0px));
 }
 
 html.t2-collapsed .chat-feed {
@@ -7518,41 +7518,10 @@ body.kb-chat-open #bottomDock {
   --dock-glass-shadow: 0 2px 10px rgba(0, 0, 0, 0.38), inset 0 0.5px 0 rgba(255, 255, 255, 0.06);
 }
 
-/* Light upward elevation shadow cast from the hovering banner edge onto the chat plane (~27% taller than the 44px text fade):
-   Paints at z-index: 0 ABOVE the colored text fade (::after, z-index: -1) and BELOW #dockBanner (DOM order) & #scrollBottomBtn (z-index: 6) */
 html:not(.t2-collapsed) .bottom-dock::before,
 html.cs-override:not(.t2-collapsed) .bottom-dock::before {
-  left: 0;
-  right: 0;
-  top: auto;
-  bottom: 100%;
-  height: calc(56px + 20dvh);
-  z-index: 0;
-  opacity: 1;
-  background: linear-gradient(
-    to top,
-    rgba(0, 0, 0, 0.38) 0%,
-    rgba(0, 0, 0, 0.25) 14%,
-    rgba(0, 0, 0, 0.155) 30%,
-    rgba(0, 0, 0, 0.088) 48%,
-    rgba(0, 0, 0, 0.044) 66%,
-    rgba(0, 0, 0, 0.016) 82%,
-    rgba(0, 0, 0, 0.004) 93%,
-    rgba(0, 0, 0, 0) 100%
-  );
-  transition:
-    opacity 0.20s ease,
-    height 0.30s cubic-bezier(0.22, 1, 0.36, 1);
-}
-
-html:not(.t2-collapsed) body.mic-recording:not(.hands-free-active) .bottom-dock::before,
-html:not(.t2-collapsed) body.mic-transcribing:not(.hands-free-active) .bottom-dock::before,
-html:not(.t2-collapsed) body.hands-free-active .bottom-dock::before {
-  opacity: 0 !important;
-}
-
-html:not(.t2-collapsed) body.is-mic-swiping .bottom-dock::before {
-  opacity: 0.45;
+  opacity: 0;
+  transition: opacity 0.22s ease, top 0.30s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 /* Translucent bottom veil in collapsed mode (zero opaque black wall, zero full-width backdrop-filter)
@@ -7758,13 +7727,14 @@ body.is-mic-swiping .dock-banner {
   background: linear-gradient(
     to bottom,
     rgba(var(--dock-banner-tone-rgb), 0) 0%,
-    rgba(var(--dock-banner-tone-rgb), 0.04) 16%,
-    rgba(var(--dock-banner-tone-rgb), 0.12) 32%,
-    rgba(var(--dock-banner-tone-rgb), 0.24) 48%,
-    rgba(var(--dock-banner-tone-rgb), 0.40) 64%,
-    rgba(var(--dock-banner-tone-bot-rgb), 0.58) 80%,
-    rgba(var(--dock-banner-tone-bot-rgb), 0.74) 92%,
-    rgba(var(--dock-banner-tone-bot-rgb), 0.82) 100%
+    rgba(var(--dock-banner-tone-rgb), 0.08) 12%,
+    rgba(var(--dock-banner-tone-rgb), 0.22) 24%,
+    rgba(var(--dock-banner-tone-rgb), 0.39) 36%,
+    rgba(var(--dock-banner-tone-rgb), 0.56) 48%,
+    rgba(var(--dock-banner-tone-rgb), 0.72) 60%,
+    rgba(var(--dock-banner-tone-bot-rgb), 0.85) 74%,
+    rgba(var(--dock-banner-tone-bot-rgb), 0.92) 88%,
+    rgba(var(--dock-banner-tone-bot-rgb), 0.95) 100%
   );
 }
 
