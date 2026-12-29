@@ -158,76 +158,58 @@
   <div class="app-shell" id="appShell">
 
     <!-- =====================================================================
-         1. SINGLE-ROW TOP HEADER
+         1. SINGLE-ROW FLOATING GLASS PILL TOP HEADER
          ===================================================================== -->
     <header class="top-header" id="topHeader">
-      <div class="top-header-blur" aria-hidden="true">
-        <span></span><span></span><span></span>
-      </div>
-      <div class="header-left">
-        <button class="hdr-ico-btn hdr-burger-btn" id="btn-header-burger" type="button" title="Menu" aria-label="Menu" aria-haspopup="menu" aria-expanded="false" aria-controls="headerBurgerMenu">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" aria-hidden="true">
-            <line x1="4.5" y1="9.2" x2="19.5" y2="9.2"></line>
-            <line x1="4.5" y1="14.8" x2="19.5" y2="14.8"></line>
-          </svg>
-        </button>
-
-        <button class="hdr-ico-btn hdr-library-btn" id="btn-history" type="button" title="Chat History" aria-label="Chat History">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <rect x="4.5" y="4.5" width="6.2" height="6.2" rx="1.4"></rect>
-            <rect x="13.3" y="4.5" width="6.2" height="6.2" rx="1.4"></rect>
-            <rect x="4.5" y="13.3" width="6.2" height="6.2" rx="1.4"></rect>
-            <rect x="13.3" y="13.3" width="6.2" height="6.2" rx="1.4"></rect>
-          </svg>
-        </button>
-      </div>
-
-      <div class="header-center">
-        <div class="gemini-header-triggers">
-          <button class="gemini-model-trigger gmt-part-model" id="modelDropdownBtn" data-popover="model" aria-label="Select model">
-            <span class="gmt-model" id="modelBtnLabel">4 Argon</span>
+      <div class="top-header-pill">
+        <div class="header-left">
+          <button class="hdr-ico-btn hdr-menu-btn" id="btn-menu" type="button" title="Settings" aria-label="Settings">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path fill="currentColor" fill-rule="evenodd" d="M9.89 3.73Q9.92 2.68 10.97 2.68L13.03 2.68Q14.08 2.68 14.11 3.73L14.13 4.50Q14.16 5.55 15.07 6.08L15.59 6.38Q16.50 6.90 17.43 6.40L18.11 6.04Q19.03 5.54 19.55 6.44L20.59 8.24Q21.11 9.14 20.22 9.69L19.56 10.10Q18.66 10.65 18.66 11.70L18.66 12.30Q18.66 13.35 19.56 13.90L20.22 14.31Q21.11 14.86 20.59 15.76L19.55 17.56Q19.03 18.46 18.11 17.96L17.43 17.60Q16.50 17.10 15.59 17.62L15.07 17.92Q14.16 18.45 14.13 19.50L14.11 20.27Q14.08 21.32 13.03 21.32L10.97 21.32Q9.92 21.32 9.89 20.27L9.87 19.50Q9.84 18.45 8.93 17.92L8.41 17.62Q7.50 17.10 6.57 17.60L5.89 17.96Q4.97 18.46 4.45 17.56L3.41 15.76Q2.89 14.86 3.78 14.31L4.44 13.90Q5.34 13.35 5.34 12.30L5.34 11.70Q5.34 10.65 4.44 10.10L3.78 9.69Q2.89 9.14 3.41 8.24L4.45 6.44Q4.97 5.54 5.89 6.04L6.57 6.40Q7.50 6.90 8.41 6.38L8.93 6.08Q9.84 5.55 9.87 4.50ZM12.00 8.55A3.45 3.45 0 1 0 12.00 15.45A3.45 3.45 0 1 0 12.00 8.55Z"></path>
+            </svg>
           </button>
-          <button class="gemini-model-trigger gmt-part-thinking" id="thinkingDropdownBtn" data-popover="thinking" aria-label="Thinking level and Flex">
-            <span class="gmt-level" id="thinkingBtnLabel">High</span>
-            <svg class="gmt-chev" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"></polyline></svg>
+
+          <button class="hdr-ico-btn hdr-library-btn" id="btn-history" type="button" title="Chat History" aria-label="Chat History">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <rect x="4.5" y="4.5" width="6.2" height="6.2" rx="1.4"></rect>
+              <rect x="13.3" y="4.5" width="6.2" height="6.2" rx="1.4"></rect>
+              <rect x="4.5" y="13.3" width="6.2" height="6.2" rx="1.4"></rect>
+              <rect x="13.3" y="13.3" width="6.2" height="6.2" rx="1.4"></rect>
+            </svg>
           </button>
-          <span class="gmt-vendor-ico" id="modelBtnIcon" aria-hidden="true"></span>
+        </div>
+
+        <div class="header-center">
+          <div class="gemini-header-triggers">
+            <button class="gemini-model-trigger gmt-part-model" id="modelDropdownBtn" data-popover="model" aria-label="Select model">
+              <span class="gmt-vendor-ico" id="modelBtnIcon" aria-hidden="true"></span>
+              <span class="gmt-model" id="modelBtnLabel">4 Argon</span>
+            </button>
+            <button class="gemini-model-trigger gmt-part-thinking" id="thinkingDropdownBtn" data-popover="thinking" aria-label="Thinking level and Flex">
+              <span class="gmt-level" id="thinkingBtnLabel">High</span>
+              <svg class="gmt-chev" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"></polyline></svg>
+            </button>
+          </div>
+        </div>
+
+        <div class="header-right">
+          <button class="hdr-ico-btn hdr-search-btn" id="btn-chat-search" type="button" title="Find in chat" aria-label="Find in chat" aria-expanded="false" aria-controls="chatSearchBar">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.95" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="10.7" cy="10.7" r="6.1"></circle>
+              <line x1="15.3" y1="15.3" x2="19.8" y2="19.8"></line>
+            </svg>
+          </button>
+
+          <button class="hdr-ico-btn hdr-newchat-btn" id="btn-new-chat" type="button" title="New Chat" aria-label="New Chat">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path fill="currentColor" d="M3.68 19.44L4.87 15.61L13.21 7.26L16.54 10.59L8.19 18.93L4.36 20.12Q3.35 20.45 3.68 19.44Z"></path>
+              <path fill="currentColor" d="M14.49 5.99L15.90 4.58Q17.00 3.48 18.09 4.58L19.22 5.71Q20.32 6.80 19.22 7.90L17.81 9.31Z"></path>
+              <path fill="currentColor" d="M12.2 18.45H20.4A1.15 1.15 0 0 1 20.4 20.75H12.2A1.15 1.15 0 0 1 12.2 18.45Z"></path>
+            </svg>
+          </button>
         </div>
       </div>
-
-      <div class="header-right">
-        <button class="hdr-ico-btn hdr-newchat-btn" id="btn-new-chat" type="button" title="New Chat" aria-label="New Chat">
-          <svg viewBox="0 0 24 24" aria-hidden="true">
-            <path fill="currentColor" d="M3.68 19.44L4.87 15.61L13.21 7.26L16.54 10.59L8.19 18.93L4.36 20.12Q3.35 20.45 3.68 19.44Z"></path>
-            <path fill="currentColor" d="M14.49 5.99L15.90 4.58Q17.00 3.48 18.09 4.58L19.22 5.71Q20.32 6.80 19.22 7.90L17.81 9.31Z"></path>
-            <path fill="currentColor" d="M12.2 18.45H20.4A1.15 1.15 0 0 1 20.4 20.75H12.2A1.15 1.15 0 0 1 12.2 18.45Z"></path>
-          </svg>
-        </button>
-      </div>
     </header>
-
-    <!-- Floating Glass Burger Menu Popover (Search & Settings) -->
-    <div class="header-burger-backdrop" id="headerBurgerBackdrop" aria-hidden="true"></div>
-    <div class="header-burger-menu" id="headerBurgerMenu" role="menu" aria-label="Menu" aria-hidden="true">
-      <button class="header-burger-item" id="btn-chat-search" type="button" role="menuitem" title="Find in chat" aria-label="Find in chat" aria-expanded="false" aria-controls="chatSearchBar">
-        <span class="header-burger-ico" aria-hidden="true">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.95" stroke-linecap="round" stroke-linejoin="round">
-            <circle cx="10.7" cy="10.7" r="6.1"></circle>
-            <line x1="15.3" y1="15.3" x2="19.8" y2="19.8"></line>
-          </svg>
-        </span>
-        <span class="header-burger-label">Search</span>
-      </button>
-      <div class="header-burger-sep" aria-hidden="true"></div>
-      <button class="header-burger-item" id="btn-menu" type="button" role="menuitem" title="Settings" aria-label="Settings">
-        <span class="header-burger-ico" aria-hidden="true">
-          <svg viewBox="0 0 24 24">
-            <path fill="currentColor" fill-rule="evenodd" d="M9.89 3.73Q9.92 2.68 10.97 2.68L13.03 2.68Q14.08 2.68 14.11 3.73L14.13 4.50Q14.16 5.55 15.07 6.08L15.59 6.38Q16.50 6.90 17.43 6.40L18.11 6.04Q19.03 5.54 19.55 6.44L20.59 8.24Q21.11 9.14 20.22 9.69L19.56 10.10Q18.66 10.65 18.66 11.70L18.66 12.30Q18.66 13.35 19.56 13.90L20.22 14.31Q21.11 14.86 20.59 15.76L19.55 17.56Q19.03 18.46 18.11 17.96L17.43 17.60Q16.50 17.10 15.59 17.62L15.07 17.92Q14.16 18.45 14.13 19.50L14.11 20.27Q14.08 21.32 13.03 21.32L10.97 21.32Q9.92 21.32 9.89 20.27L9.87 19.50Q9.84 18.45 8.93 17.92L8.41 17.62Q7.50 17.10 6.57 17.60L5.89 17.96Q4.97 18.46 4.45 17.56L3.41 15.76Q2.89 14.86 3.78 14.31L4.44 13.90Q5.34 13.35 5.34 12.30L5.34 11.70Q5.34 10.65 4.44 10.10L3.78 9.69Q2.89 9.14 3.41 8.24L4.45 6.44Q4.97 5.54 5.89 6.04L6.57 6.40Q7.50 6.90 8.41 6.38L8.93 6.08Q9.84 5.55 9.87 4.50ZM12.00 8.55A3.45 3.45 0 1 0 12.00 15.45A3.45 3.45 0 1 0 12.00 8.55Z"></path>
-          </svg>
-        </span>
-        <span class="header-burger-label">Settings</span>
-      </button>
-    </div>
 
     <!-- In-Chat Search Dropdown Bar -->
     <div class="chat-search-bar" id="chatSearchBar" role="search" hidden aria-hidden="true">
@@ -274,6 +256,14 @@
          4. TRANSPARENT FLOATING BOTTOM DOCK (z-index: 50)
          ===================================================================== -->
     <section class="bottom-dock" id="bottomDock">
+      <!-- Compressed progressive blur + dark scrim directly above #dockBanner -->
+      <div class="dock-banner-top-fade" id="dockBannerTopFade" aria-hidden="true">
+        <div class="dock-banner-top-blur">
+          <span></span><span></span><span></span>
+        </div>
+        <div class="dock-banner-top-scrim"></div>
+      </div>
+
       <!-- Full-bleed Persona Banner Background (bottom of screen up to #recDeck top) -->
       <div class="dock-banner" id="dockBanner" aria-hidden="true">
         <div class="dock-banner-img" id="dockBannerImg"></div>

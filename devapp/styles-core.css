@@ -7962,8 +7962,7 @@ html.cs-override:not(.t2-collapsed) .bottom-dock::before {
 
 
 /* ==========================================================================
-   FLOATING GLASS TOP HEADER, PROGRESSIVE BLUR/FADE & BURGER MENU POPOVER
-   1:1 calibrated to Google Gemini iOS reference screenshots (IMG_8516-8520)
+   FLOATING UNIFIED GLASS PILL TOP HEADER & COMPRESSED BANNER-TOP BLUR/FADE
    ========================================================================== */
 .top-header,
 html.cs-override .top-header {
@@ -7973,165 +7972,44 @@ html.cs-override .top-header {
   right: 0;
   z-index: 30;
   background-color: transparent;
-  padding: max(10px, var(--safe-top)) 16px 10px;
+  padding: max(10px, var(--safe-top)) 14px 10px;
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 8px;
+  justify-content: center;
   width: 100%;
   pointer-events: none;
 }
 
-/* Layer 1: Cascaded 3-step progressive blur (~2.6px at status bar tapering smoothly to 0px right below header) */
-.top-header-blur {
-  position: absolute;
-  top: 0;
-  left: 0;
-  right: 0;
-  height: calc(100% + 22px);
-  z-index: -2;
-  pointer-events: none;
-}
-
-.top-header-blur span {
-  position: absolute;
-  top: 0;
-  left: 0;
-  right: 0;
-  pointer-events: none;
-}
-
-.top-header-blur span:nth-child(1) {
-  height: 92%;
-  backdrop-filter: blur(0.9px);
-  -webkit-backdrop-filter: blur(0.9px);
-  -webkit-mask-image: linear-gradient(to bottom, #000000 0%, #000000 66%, transparent 100%);
-  mask-image: linear-gradient(to bottom, #000000 0%, #000000 66%, transparent 100%);
-}
-
-.top-header-blur span:nth-child(2) {
-  height: 82%;
-  backdrop-filter: blur(1.5px);
-  -webkit-backdrop-filter: blur(1.5px);
-  -webkit-mask-image: linear-gradient(to bottom, #000000 0%, #000000 58%, transparent 100%);
-  mask-image: linear-gradient(to bottom, #000000 0%, #000000 58%, transparent 100%);
-}
-
-.top-header-blur span:nth-child(3) {
-  height: 70%;
-  backdrop-filter: blur(2.2px) saturate(108%);
-  -webkit-backdrop-filter: blur(2.2px) saturate(108%);
-  -webkit-mask-image: linear-gradient(to bottom, #000000 0%, #000000 52%, transparent 100%);
-  mask-image: linear-gradient(to bottom, #000000 0%, #000000 52%, transparent 100%);
-}
-
-/* Layer 2: Calibrated translucent dark scrim (~82% at top so scrolled text/images stay softly visible, easing out tightly under buttons) */
-.top-header::after {
-  content: "";
-  position: absolute;
-  top: 0;
-  left: 0;
-  right: 0;
-  height: calc(100% + 22px);
-  z-index: -1;
-  pointer-events: none;
-  background: linear-gradient(
-    to bottom,
-    rgba(0, 0, 0, 0.82) 0%,
-    rgba(0, 0, 0, 0.81) 42%,
-    rgba(0, 0, 0, 0.74) 56%,
-    rgba(0, 0, 0, 0.62) 64%,
-    rgba(0, 0, 0, 0.48) 71%,
-    rgba(0, 0, 0, 0.30) 78%,
-    rgba(0, 0, 0, 0.15) 85%,
-    rgba(0, 0, 0, 0.05) 92%,
-    rgba(0, 0, 0, 0) 100%
-  );
-}
-
-html.cs-override .top-header::after {
-  background: linear-gradient(
-    to bottom,
-    rgba(var(--cs-chat-bg-rgb), 0.82) 0%,
-    rgba(var(--cs-chat-bg-rgb), 0.81) 42%,
-    rgba(var(--cs-chat-bg-rgb), 0.74) 56%,
-    rgba(var(--cs-chat-bg-rgb), 0.62) 64%,
-    rgba(var(--cs-chat-bg-rgb), 0.48) 71%,
-    rgba(var(--cs-chat-bg-rgb), 0.30) 78%,
-    rgba(var(--cs-chat-bg-rgb), 0.15) 85%,
-    rgba(var(--cs-chat-bg-rgb), 0.05) 92%,
-    rgba(var(--cs-chat-bg-rgb), 0) 100%
-  );
-}
-
-/* Chat feed flows under the floating header so scrolled content blurs/fades naturally */
-.chat-feed {
-  padding-top: calc(max(10px, var(--safe-top)) + 60px);
-}
-
-/* In-chat search bar floats cleanly directly under the header buttons */
-.chat-search-bar:not(.is-preview-search),
-html.cs-override .chat-search-bar:not(.is-preview-search) {
-  position: absolute;
-  top: calc(max(10px, var(--safe-top)) + 54px);
-  left: 0;
-  right: 0;
-  z-index: 29;
-  padding: 2px 16px 8px;
-  background-color: transparent;
-}
-
-.top-header .header-left,
-.top-header .header-right {
-  gap: 8px;
-  min-height: 40px;
-  flex-shrink: 0;
-  pointer-events: auto;
-}
-
-.top-header .header-center {
-  flex: 1 1 auto;
-  min-width: 0;
-  min-height: 40px;
-  padding-left: 4px;
-  justify-content: flex-start;
-  pointer-events: auto;
-}
-
-/* 40x40 Circular Dark Glass Header Buttons (1:1 match with Gemini burger/action circles) */
-.top-header .hdr-ico-btn {
+/* Single unified 40px dark glass pill matching the banner Persona+Voice pill */
+.top-header-pill {
   position: relative;
   isolation: isolate;
-  width: 40px;
+  pointer-events: auto;
+  width: 100%;
   height: 40px;
-  min-width: 40px;
   min-height: 40px;
-  flex: 0 0 40px;
-  border-radius: 50%;
+  padding: 0 3px;
+  border-radius: 9999px;
+  background-color: var(--dock-glass-bg);
+  backdrop-filter: var(--dock-glass-blur);
+  -webkit-backdrop-filter: var(--dock-glass-blur);
+  box-shadow: var(--dock-glass-shadow);
   overflow: hidden;
-  background-color: rgba(20, 20, 22, 0.80);
-  backdrop-filter: blur(12px) saturate(115%);
-  -webkit-backdrop-filter: blur(12px) saturate(115%);
-  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.34);
-  color: #f2f3f6;
-  transition: background-color 0.14s ease, color 0.14s ease, transform 0.1s ease;
+  display: grid;
+  grid-template-columns: 70px minmax(0, 1fr) 70px;
+  align-items: center;
+  gap: 4px;
 }
 
-.top-header .hdr-ico-btn::before {
+.top-header-pill::before {
   content: "";
   position: absolute;
   inset: 0;
   border-radius: inherit;
-  padding: 1px;
+  padding: 0.75px;
   pointer-events: none;
-  z-index: 2;
-  background: linear-gradient(
-    180deg,
-    rgba(255, 255, 255, 0.11) 0%,
-    rgba(255, 255, 255, 0.042) 45%,
-    rgba(255, 255, 255, 0.095) 82%,
-    rgba(255, 255, 255, 0.21) 100%
-  );
+  z-index: 3;
+  background: var(--dock-glass-rim);
   -webkit-mask:
     linear-gradient(#fff 0 0) content-box,
     linear-gradient(#fff 0 0);
@@ -8142,78 +8020,118 @@ html.cs-override .chat-search-bar:not(.is-preview-search) {
   mask-composite: exclude;
 }
 
-.top-header .hdr-ico-btn:active,
-.top-header .hdr-ico-btn.is-active {
-  background-color: rgba(40, 42, 48, 0.88);
-  color: #ffffff;
+/* Chat feed flows cleanly under the floating glass pill header */
+.chat-feed {
+  padding-top: calc(max(10px, var(--safe-top)) + 56px);
+}
+
+/* In-chat search bar floats directly under the glass header pill */
+.chat-search-bar:not(.is-preview-search),
+html.cs-override .chat-search-bar:not(.is-preview-search) {
+  position: absolute;
+  top: calc(max(10px, var(--safe-top)) + 50px);
+  left: 0;
+  right: 0;
+  z-index: 29;
+  padding: 2px 14px 8px;
+  background-color: transparent;
+}
+
+.top-header .header-left,
+.top-header .header-right {
+  gap: 2px;
+  min-height: 34px;
+  flex-shrink: 0;
+  pointer-events: auto;
+}
+
+.top-header .header-center {
+  min-width: 0;
+  min-height: 34px;
+  padding: 0;
+  justify-content: center;
+  pointer-events: auto;
+}
+
+/* Bare 34x34 circular icon buttons seated inside the unified 40px glass pill */
+.top-header .hdr-ico-btn {
+  position: relative;
+  width: 34px;
+  height: 34px;
+  min-width: 34px;
+  min-height: 34px;
+  flex: 0 0 34px;
+  border-radius: 50%;
+  background-color: transparent;
+  box-shadow: none;
+  color: #f2f4f8;
+  transition: background-color 0.14s ease, color 0.14s ease, transform 0.1s ease;
 }
 
 .top-header .hdr-ico-btn:active {
-  transform: scale(0.92);
+  background-color: var(--dock-glass-bg-press);
+  color: #ffffff;
+  transform: scale(0.9);
+}
+
+.top-header .hdr-ico-btn.is-active {
+  background-color: rgba(255, 255, 255, 0.14);
+  color: #ffffff;
 }
 
 .top-header .hdr-ico-btn svg {
   position: relative;
   z-index: 1;
+  width: 19px;
+  height: 19px;
+}
+
+.top-header .hdr-menu-btn svg {
   width: 20px;
   height: 20px;
 }
 
-.top-header .hdr-burger-btn svg {
-  width: 22px;
-  height: 22px;
+.top-header .hdr-library-btn svg {
+  width: 18px;
+  height: 18px;
 }
 
-.top-header .hdr-library-btn svg {
+.top-header .hdr-search-btn svg {
   width: 19px;
   height: 19px;
 }
 
 .top-header .hdr-newchat-btn svg {
-  width: 19px;
-  height: 19px;
+  width: 18.5px;
+  height: 18.5px;
 }
 
-/* Google-style Model + Reasoning Typography + Vendor Icon after Reasoning */
+/* Centered Vendor Icon + Model + Reasoning + Chevron inside the unified glass pill */
 .top-header .gemini-header-triggers {
-  justify-content: flex-start;
+  justify-content: center;
   gap: 0;
 }
 
 .top-header .gemini-model-trigger {
   gap: 5px;
-  padding: 6px 2px;
+  padding: 5px 2px;
   border-radius: 10px;
 }
 
 .top-header .gemini-model-trigger.gmt-part-model {
-  padding: 6px 5px 6px 2px;
+  gap: 6px;
+  padding: 5px 3px 5px 4px;
 }
 
 .top-header .gemini-model-trigger.gmt-part-thinking {
-  padding: 6px 3px 6px 1px;
-  gap: 4px;
-}
-
-.top-header .gmt-model {
-  font-size: 17px;
-  font-weight: 500;
-  color: #ffffff;
-  letter-spacing: -0.014em;
-}
-
-.top-header .gmt-level {
-  font-size: 17px;
-  font-weight: 400;
-  color: #a5a6aa;
-  letter-spacing: -0.012em;
+  padding: 5px 4px 5px 2px;
+  gap: 3px;
 }
 
 .top-header .gmt-vendor-ico {
   height: 15px;
-  color: #c8cad0;
-  margin-left: 4px;
-  pointer-events: none;
+  color: #f2f4f8;
+  margin-left: 0;
 }
 
 .top-header .gmt-vendor-ico svg {
@@ -8236,6 +8154,20 @@ html.cs-override .chat-search-bar:not(.is-preview-search) {
   height: 18px;
 }
 
+.top-header .gmt-model {
+  font-size: 16px;
+  font-weight: 500;
+  color: #f2f4f8;
+  letter-spacing: -0.012em;
+}
+
+.top-header .gmt-level {
+  font-size: 16px;
+  font-weight: 400;
+  color: #a5a6aa;
+  letter-spacing: -0.01em;
+}
+
 .top-header .gmt-chev {
   width: 13px;
   height: 13px;
@@ -8244,154 +8176,108 @@ html.cs-override .chat-search-bar:not(.is-preview-search) {
   margin-left: 0;
 }
 
-/* Floating Glass Burger Menu Popover (1:1 match with Gemini dark glass popover card) */
-.header-burger-backdrop {
+/* ==========================================================================
+   COMPRESSED PROGRESSIVE BLUR + DARK SCRIM ABOVE #dockBanner
+   (Legacy .bottom-dock::after fade is hidden, not deleted, when banner is open)
+   ========================================================================== */
+html:not(.t2-collapsed) body:not(.kb-chat-open) .bottom-dock::after {
+  opacity: 0;
+  visibility: hidden;
+}
+
+.dock-banner-top-fade {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: max(var(--dock-banner-h), 100%);
+  height: 48px;
+  z-index: 1;
+  pointer-events: none;
+  opacity: 1;
+  transition: opacity 0.20s ease, visibility 0s linear 0s;
+}
+
+.dock-banner-top-blur {
   position: absolute;
   inset: 0;
-  z-index: 61;
-  background: rgba(0, 0, 0, 0.24);
+  z-index: 0;
+  pointer-events: none;
+}
+
+.dock-banner-top-blur span {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  pointer-events: none;
+}
+
+.dock-banner-top-blur span:nth-child(1) {
+  height: 92%;
+  backdrop-filter: blur(0.9px);
+  -webkit-backdrop-filter: blur(0.9px);
+  -webkit-mask-image: linear-gradient(to top, #000000 0%, #000000 62%, transparent 100%);
+  mask-image: linear-gradient(to top, #000000 0%, #000000 62%, transparent 100%);
+}
+
+.dock-banner-top-blur span:nth-child(2) {
+  height: 74%;
+  backdrop-filter: blur(1.5px);
+  -webkit-backdrop-filter: blur(1.5px);
+  -webkit-mask-image: linear-gradient(to top, #000000 0%, #000000 54%, transparent 100%);
+  mask-image: linear-gradient(to top, #000000 0%, #000000 54%, transparent 100%);
+}
+
+.dock-banner-top-blur span:nth-child(3) {
+  height: 54%;
+  backdrop-filter: blur(2.2px) saturate(108%);
+  -webkit-backdrop-filter: blur(2.2px) saturate(108%);
+  -webkit-mask-image: linear-gradient(to top, #000000 0%, #000000 46%, transparent 100%);
+  mask-image: linear-gradient(to top, #000000 0%, #000000 46%, transparent 100%);
+}
+
+.dock-banner-top-scrim {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  background: linear-gradient(
+    to top,
+    rgba(0, 0, 0, 0.82) 0%,
+    rgba(0, 0, 0, 0.78) 22%,
+    rgba(0, 0, 0, 0.64) 40%,
+    rgba(0, 0, 0, 0.44) 56%,
+    rgba(0, 0, 0, 0.24) 72%,
+    rgba(0, 0, 0, 0.09) 86%,
+    rgba(0, 0, 0, 0) 100%
+  );
+}
+
+html.cs-override .dock-banner-top-scrim {
+  background: linear-gradient(
+    to top,
+    rgba(var(--cs-chat-bg-rgb), 0.82) 0%,
+    rgba(var(--cs-chat-bg-rgb), 0.78) 22%,
+    rgba(var(--cs-chat-bg-rgb), 0.64) 40%,
+    rgba(var(--cs-chat-bg-rgb), 0.44) 56%,
+    rgba(var(--cs-chat-bg-rgb), 0.24) 72%,
+    rgba(var(--cs-chat-bg-rgb), 0.09) 86%,
+    rgba(var(--cs-chat-bg-rgb), 0) 100%
+  );
+}
+
+html.t2-collapsed .dock-banner-top-fade,
+body.kb-chat-open .dock-banner-top-fade,
+body.mic-recording:not(.hands-free-active) .dock-banner-top-fade,
+body.mic-transcribing:not(.hands-free-active) .dock-banner-top-fade,
+body.hands-free-active .dock-banner-top-fade {
   opacity: 0;
   visibility: hidden;
   pointer-events: none;
   transition: opacity 0.16s ease, visibility 0s linear 0.16s;
 }
 
-.header-burger-backdrop.visible {
-  opacity: 1;
-  visibility: visible;
-  pointer-events: auto;
-  transition: opacity 0.16s ease, visibility 0s linear 0s;
-}
-
-.header-burger-menu {
-  position: absolute;
-  top: calc(max(10px, var(--safe-top)) + 52px);
-  left: 16px;
-  z-index: 62;
-  min-width: 212px;
-  max-width: calc(100% - 32px);
-  padding: 6px;
-  border-radius: 24px;
-  background-color: rgba(15, 15, 17, 0.88);
-  backdrop-filter: blur(26px) saturate(140%);
-  -webkit-backdrop-filter: blur(26px) saturate(140%);
-  box-shadow:
-    0 20px 52px rgba(0, 0, 0, 0.78),
-    0 4px 14px rgba(0, 0, 0, 0.48);
-  isolation: isolate;
-  overflow: hidden;
-  display: flex;
-  flex-direction: column;
-  opacity: 0;
-  visibility: hidden;
-  pointer-events: none;
-  transform-origin: top left;
-  transform: translate3d(0, -6px, 0) scale(0.95);
-  transition:
-    opacity 0.16s ease,
-    transform 0.20s cubic-bezier(0.22, 1, 0.36, 1),
-    visibility 0s linear 0.20s;
-}
-
-.header-burger-menu.open {
-  opacity: 1;
-  visibility: visible;
-  pointer-events: auto;
-  transform: translate3d(0, 0, 0) scale(1);
-  transition:
-    opacity 0.16s ease,
-    transform 0.20s cubic-bezier(0.22, 1, 0.36, 1),
-    visibility 0s linear 0s;
-}
-
-.header-burger-menu::before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  border-radius: inherit;
-  padding: 1px;
-  pointer-events: none;
-  z-index: 2;
-  background: linear-gradient(
-    145deg,
-    rgba(255, 255, 255, 0.22) 0%,
-    rgba(255, 255, 255, 0.08) 32%,
-    rgba(255, 255, 255, 0.04) 65%,
-    rgba(255, 255, 255, 0.16) 100%
-  );
-  -webkit-mask:
-    linear-gradient(#fff 0 0) content-box,
-    linear-gradient(#fff 0 0);
-  -webkit-mask-composite: xor;
-  mask:
-    linear-gradient(#fff 0 0) content-box,
-    linear-gradient(#fff 0 0);
-  mask-composite: exclude;
-}
-
-.header-burger-item {
-  position: relative;
-  z-index: 1;
-  width: 100%;
-  height: 48px;
-  min-height: 48px;
-  padding: 0 14px;
-  border-radius: 18px;
-  display: flex;
-  align-items: center;
-  gap: 13px;
-  background-color: transparent;
-  color: #f2f3f6;
-  font-family: var(--font-sans);
-  font-size: 16px;
-  font-weight: 450;
-  letter-spacing: -0.01em;
-  text-align: left;
-  transition: background-color 0.12s ease, transform 0.1s ease;
-}
-
-.header-burger-item:active {
-  background-color: rgba(255, 255, 255, 0.14);
-  transform: scale(0.98);
-}
-
-.header-burger-item.is-active {
-  background-color: rgba(255, 255, 255, 0.12);
-}
-
-.header-burger-ico {
-  width: 22px;
-  height: 22px;
-  flex: 0 0 22px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  color: #e4e6ec;
-}
-
-.header-burger-ico svg {
-  width: 20px;
-  height: 20px;
-  display: block;
-}
-
-.header-burger-label {
-  flex: 1 1 auto;
-  min-width: 0;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.header-burger-sep {
-  height: 1px;
-  margin: 3px 12px;
-  background-color: rgba(255, 255, 255, 0.08);
-  pointer-events: none;
-}
-
-body.mic-recording:not(.hands-free-active) .header-burger-menu,
-body.mic-transcribing:not(.hands-free-active) .header-burger-menu,
-body.mic-starting:not(.hands-free-active) .header-burger-menu {
-  pointer-events: none !important;
+body.is-mic-swiping .dock-banner-top-fade {
+  opacity: 0.45;
+  transition: opacity 0.16s ease;
 }
