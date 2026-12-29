@@ -7481,20 +7481,20 @@ body.mic-transcribing:not(.hands-free-active) #bottomDock {
    - Restored clean dark obsidian smoked glass (0.64 alpha) + volumetric lens sheen
    - Crisp uniform 0.6px perimeter hairline just slightly lighter than the full rendered plaque */
 html.t2-collapsed #bottomDock {
-  --dock-glass-bg: rgba(22, 23, 29, 0.68);
+  --dock-glass-bg: rgba(25, 25, 28, 0.54);
   --dock-glass-bg-press: rgba(255, 255, 255, 0.12);
-  --dock-glass-blur: blur(12px) saturate(128%);
+  --dock-glass-blur: blur(8px) saturate(114%);
   --dock-glass-sheen: linear-gradient(
     180deg,
-    rgba(255, 255, 255, 0.072) 0%,
-    rgba(255, 255, 255, 0.018) 18%,
-    rgba(0, 0, 0, 0.14) 44%,
-    rgba(0, 0, 0, 0.30) 64%,
-    rgba(0, 0, 0, 0.16) 86%,
-    rgba(255, 255, 255, 0.032) 100%
+    rgba(255, 255, 255, 0.058) 0%,
+    rgba(255, 255, 255, 0.013) 18%,
+    rgba(0, 0, 0, 0.10) 44%,
+    rgba(0, 0, 0, 0.21) 64%,
+    rgba(0, 0, 0, 0.11) 86%,
+    rgba(255, 255, 255, 0.024) 100%
   );
   --dock-glass-rim-w: 0.75px;
-  --dock-glass-rim-color: rgba(236, 240, 250, 0.112);
+  --dock-glass-rim-color: rgba(241, 242, 246, 0.112);
   --dock-glass-shadow:
     0 6px 20px rgba(0, 0, 0, 0.56),
     0 2px 6px rgba(0, 0, 0, 0.36),
@@ -8229,7 +8229,7 @@ html.t2-collapsed body.hands-free-active #bottomDock .tier2-row .t2-agent-pair,
 html.t2-collapsed body.hands-free-active #bottomDock .tier2-row .t2-playback-pill,
 html.t2-collapsed body.hands-free-active #bottomDock .tier2-row .tier2-btn.t2-mode-pill.t2-handsfree,
 html.t2-collapsed body.hands-free-active #bottomDock .composer-capsule {
-  background-color: rgba(23, 24, 30, 0.86);
+  background-color: rgba(25, 25, 28, 0.84);
   backdrop-filter: none !important;
   -webkit-backdrop-filter: none !important;
 }
