@@ -7481,14 +7481,17 @@ body.mic-transcribing:not(.hands-free-active) #bottomDock {
    - Restored clean dark obsidian smoked glass (0.64 alpha) + volumetric lens sheen
    - Crisp uniform 0.6px perimeter hairline just slightly lighter than the full rendered plaque */
 html.t2-collapsed #bottomDock {
-  --dock-glass-bg: rgba(23, 24, 30, 0.68);
+  --dock-glass-bg: rgba(22, 23, 29, 0.68);
   --dock-glass-bg-press: rgba(255, 255, 255, 0.12);
   --dock-glass-blur: blur(12px) saturate(128%);
   --dock-glass-sheen: linear-gradient(
     180deg,
-    rgba(255, 255, 255, 0.068) 0%,
-    rgba(255, 255, 255, 0.020) 40%,
-    rgba(0, 0, 0, 0.055) 100%
+    rgba(255, 255, 255, 0.072) 0%,
+    rgba(255, 255, 255, 0.018) 18%,
+    rgba(0, 0, 0, 0.14) 44%,
+    rgba(0, 0, 0, 0.30) 64%,
+    rgba(0, 0, 0, 0.16) 86%,
+    rgba(255, 255, 255, 0.032) 100%
   );
   --dock-glass-rim-w: 0.75px;
   --dock-glass-rim-color: rgba(236, 240, 250, 0.112);
