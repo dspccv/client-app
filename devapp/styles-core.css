@@ -7982,58 +7982,69 @@ html.cs-override .top-header {
   pointer-events: none;
 }
 
-/* Layer 1: Progressive top blur (11px across status bar + header, smoothly masked to 0 below) */
-.top-header::before {
-  content: "";
+/* Layer 1: Cascaded 3-step progressive blur (~2.6px at status bar tapering smoothly to 0px right below header) */
+.top-header-blur {
   position: absolute;
   top: 0;
   left: 0;
   right: 0;
-  height: calc(100% + 28px);
+  height: calc(100% + 22px);
   z-index: -2;
   pointer-events: none;
-  backdrop-filter: blur(11px) saturate(110%);
-  -webkit-backdrop-filter: blur(11px) saturate(110%);
-  -webkit-mask-image: linear-gradient(
-    to bottom,
-    #000000 0%,
-    #000000 48%,
-    rgba(0, 0, 0, 0.70) 64%,
-    rgba(0, 0, 0, 0.26) 80%,
-    rgba(0, 0, 0, 0.04) 92%,
-    transparent 100%
-  );
-  mask-image: linear-gradient(
-    to bottom,
-    #000000 0%,
-    #000000 48%,
-    rgba(0, 0, 0, 0.70) 64%,
-    rgba(0, 0, 0, 0.26) 80%,
-    rgba(0, 0, 0, 0.04) 92%,
-    transparent 100%
-  );
 }
 
-/* Layer 2: Soft translucent dark top scrim (~91.5% across status bar so color breathes subtly, easing cleanly to 0) */
+.top-header-blur span {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  pointer-events: none;
+}
+
+.top-header-blur span:nth-child(1) {
+  height: 92%;
+  backdrop-filter: blur(0.9px);
+  -webkit-backdrop-filter: blur(0.9px);
+  -webkit-mask-image: linear-gradient(to bottom, #000000 0%, #000000 66%, transparent 100%);
+  mask-image: linear-gradient(to bottom, #000000 0%, #000000 66%, transparent 100%);
+}
+
+.top-header-blur span:nth-child(2) {
+  height: 82%;
+  backdrop-filter: blur(1.5px);
+  -webkit-backdrop-filter: blur(1.5px);
+  -webkit-mask-image: linear-gradient(to bottom, #000000 0%, #000000 58%, transparent 100%);
+  mask-image: linear-gradient(to bottom, #000000 0%, #000000 58%, transparent 100%);
+}
+
+.top-header-blur span:nth-child(3) {
+  height: 70%;
+  backdrop-filter: blur(2.2px) saturate(108%);
+  -webkit-backdrop-filter: blur(2.2px) saturate(108%);
+  -webkit-mask-image: linear-gradient(to bottom, #000000 0%, #000000 52%, transparent 100%);
+  mask-image: linear-gradient(to bottom, #000000 0%, #000000 52%, transparent 100%);
+}
+
+/* Layer 2: Calibrated translucent dark scrim (~82% at top so scrolled text/images stay softly visible, easing out tightly under buttons) */
 .top-header::after {
   content: "";
   position: absolute;
   top: 0;
   left: 0;
   right: 0;
-  height: calc(100% + 34px);
+  height: calc(100% + 22px);
   z-index: -1;
   pointer-events: none;
   background: linear-gradient(
     to bottom,
-    rgba(0, 0, 0, 0.915) 0%,
-    rgba(0, 0, 0, 0.910) 36%,
-    rgba(0, 0, 0, 0.875) 50%,
-    rgba(0, 0, 0, 0.760) 62%,
-    rgba(0, 0, 0, 0.560) 73%,
-    rgba(0, 0, 0, 0.310) 83%,
-    rgba(0, 0, 0, 0.110) 92%,
-    rgba(0, 0, 0, 0.020) 97%,
+    rgba(0, 0, 0, 0.82) 0%,
+    rgba(0, 0, 0, 0.81) 42%,
+    rgba(0, 0, 0, 0.74) 56%,
+    rgba(0, 0, 0, 0.62) 64%,
+    rgba(0, 0, 0, 0.48) 71%,
+    rgba(0, 0, 0, 0.30) 78%,
+    rgba(0, 0, 0, 0.15) 85%,
+    rgba(0, 0, 0, 0.05) 92%,
     rgba(0, 0, 0, 0) 100%
   );
 }
@@ -8041,14 +8052,14 @@ html.cs-override .top-header {
 html.cs-override .top-header::after {
   background: linear-gradient(
     to bottom,
-    rgba(var(--cs-chat-bg-rgb), 0.915) 0%,
-    rgba(var(--cs-chat-bg-rgb), 0.910) 36%,
-    rgba(var(--cs-chat-bg-rgb), 0.875) 50%,
-    rgba(var(--cs-chat-bg-rgb), 0.760) 62%,
-    rgba(var(--cs-chat-bg-rgb), 0.560) 73%,
-    rgba(var(--cs-chat-bg-rgb), 0.310) 83%,
-    rgba(var(--cs-chat-bg-rgb), 0.110) 92%,
-    rgba(var(--cs-chat-bg-rgb), 0.020) 97%,
+    rgba(var(--cs-chat-bg-rgb), 0.82) 0%,
+    rgba(var(--cs-chat-bg-rgb), 0.81) 42%,
+    rgba(var(--cs-chat-bg-rgb), 0.74) 56%,
+    rgba(var(--cs-chat-bg-rgb), 0.62) 64%,
+    rgba(var(--cs-chat-bg-rgb), 0.48) 71%,
+    rgba(var(--cs-chat-bg-rgb), 0.30) 78%,
+    rgba(var(--cs-chat-bg-rgb), 0.15) 85%,
+    rgba(var(--cs-chat-bg-rgb), 0.05) 92%,
     rgba(var(--cs-chat-bg-rgb), 0) 100%
   );
 }
@@ -8116,10 +8127,10 @@ html.cs-override .chat-search-bar:not(.is-preview-search) {
   z-index: 2;
   background: linear-gradient(
     180deg,
-    rgba(255, 255, 255, 0.14) 0%,
-    rgba(255, 255, 255, 0.055) 45%,
-    rgba(255, 255, 255, 0.12) 82%,
-    rgba(255, 255, 255, 0.28) 100%
+    rgba(255, 255, 255, 0.11) 0%,
+    rgba(255, 255, 255, 0.042) 45%,
+    rgba(255, 255, 255, 0.095) 82%,
+    rgba(255, 255, 255, 0.21) 100%
   );
   -webkit-mask:
     linear-gradient(#fff 0 0) content-box,
@@ -8180,8 +8191,8 @@ html.cs-override .chat-search-bar:not(.is-preview-search) {
 }
 
 .top-header .gemini-model-trigger.gmt-part-thinking {
-  padding: 6px 6px 6px 1px;
-  gap: 5px;
+  padding: 6px 3px 6px 1px;
+  gap: 4px;
 }
 
 .top-header .gmt-model {
@@ -8201,7 +8212,8 @@ html.cs-override .chat-search-bar:not(.is-preview-search) {
 .top-header .gmt-vendor-ico {
   height: 15px;
   color: #c8cad0;
-  margin-left: 1px;
+  margin-left: 4px;
+  pointer-events: none;
 }
 
 .top-header .gmt-vendor-ico svg {

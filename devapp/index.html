@@ -161,6 +161,9 @@
          1. SINGLE-ROW TOP HEADER
          ===================================================================== -->
     <header class="top-header" id="topHeader">
+      <div class="top-header-blur" aria-hidden="true">
+        <span></span><span></span><span></span>
+      </div>
       <div class="header-left">
         <button class="hdr-ico-btn hdr-burger-btn" id="btn-header-burger" type="button" title="Menu" aria-label="Menu" aria-haspopup="menu" aria-expanded="false" aria-controls="headerBurgerMenu">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" aria-hidden="true">
@@ -186,9 +189,9 @@
           </button>
           <button class="gemini-model-trigger gmt-part-thinking" id="thinkingDropdownBtn" data-popover="thinking" aria-label="Thinking level and Flex">
             <span class="gmt-level" id="thinkingBtnLabel">High</span>
-            <span class="gmt-vendor-ico" id="modelBtnIcon" aria-hidden="true"></span>
             <svg class="gmt-chev" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"></polyline></svg>
           </button>
+          <span class="gmt-vendor-ico" id="modelBtnIcon" aria-hidden="true"></span>
         </div>
       </div>
 
