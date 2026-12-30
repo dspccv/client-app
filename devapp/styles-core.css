@@ -7458,7 +7458,12 @@ html.t2-collapsed .chat-feed {
 html #bottomDock {
   transition:
     min-height 0.32s cubic-bezier(0.22, 1, 0.36, 1),
-    padding-top 0.32s cubic-bezier(0.22, 1, 0.36, 1);
+    padding-top 0.32s cubic-bezier(0.22, 1, 0.36, 1),
+    padding-bottom 0.32s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+html:not(.t2-collapsed) body:not(.kb-chat-open):not(.mic-recording):not(.mic-transcribing) #bottomDock {
+  padding-bottom: calc(max(49px, calc(var(--safe-bottom) + 23px)) - 18px);
 }
 
 html:not(.t2-collapsed) #bottomDock {
@@ -7765,7 +7770,7 @@ html.has-dock-banner-bg:not(.t2-collapsed) body.kb-chat-open .bottom-dock::after
 .dock-banner {
   --dock-banner-tone-rgb: 20, 21, 25;
   --dock-banner-tone-bot-rgb: 14, 15, 18;
-  --dock-banner-blur-h: calc(max(49px, calc(var(--safe-bottom) + 23px)) + 91px);
+  --dock-banner-blur-h: calc(max(49px, calc(var(--safe-bottom) + 23px)) + 82px);
   --banner-drag-y: 0px;
   position: absolute;
   left: 0;
@@ -8368,6 +8373,133 @@ html.t2-collapsed body.hands-free-active #bottomDock .composer-capsule {
   -webkit-backdrop-filter: none !important;
 }
 
+/* ==========================================================================
+   BANNER MODE: 60PX MATCHED-HEIGHT GLASS UPPER TIER & DEEP MATTE COMPOSER
+   - Upper glass tier matches composer height (60px) and pill/circle radius (30px)
+   - Icons & scrub track scaled proportionally; playback scrub bar auto-shortens
+   - Composer switches to deep opaque matte extracted banner color with crisp rim
+   ========================================================================== */
+html:not(.t2-collapsed) #bottomDock .tier2-row {
+  height: 60px;
+  min-height: 60px;
+}
+
+html:not(.t2-collapsed) #bottomDock .tier2-row .t2-agent-pair,
+html:not(.t2-collapsed) #bottomDock .tier2-row .t2-playback-pill {
+  height: 60px;
+  min-height: 60px;
+  border-radius: 30px;
+  padding: 0 4px;
+  gap: 2px;
+  transition:
+    height 0.30s cubic-bezier(0.22, 1, 0.36, 1),
+    background-color 0.28s ease,
+    box-shadow 0.28s ease;
+}
+
+html:not(.t2-collapsed) #bottomDock .tier2-row .t2-playback-pill {
+  padding: 0 6px;
+  gap: 6px;
+}
+
+html:not(.t2-collapsed) #bottomDock .tier2-row .t2-persona {
+  width: 52px;
+  min-width: 52px;
+  height: 52px;
+  min-height: 52px;
+}
+
+html:not(.t2-collapsed) #bottomDock .tier2-row .t2-audio {
+  width: 48px;
+  min-width: 48px;
+  height: 52px;
+  min-height: 52px;
+}
+
+html:not(.t2-collapsed) #bottomDock .tier2-row .t2-scrub-play,
+html:not(.t2-collapsed) #bottomDock .tier2-row .tier2-btn.t2-mode-pill.t2-autotts,
+html:not(.t2-collapsed) #bottomDock .tier2-row .tier2-btn.t2-mode-pill.t2-autotts:active,
+html:not(.t2-collapsed) #bottomDock .tier2-row .tier2-btn.t2-mode-pill.t2-autotts.is-active,
+html:not(.t2-collapsed) #bottomDock .tier2-row .tier2-btn.t2-mode-pill.t2-autotts.is-active:active {
+  width: 46px;
+  min-width: 46px;
+  height: 46px;
+  min-height: 46px;
+}
+
+html:not(.t2-collapsed) #bottomDock .tier2-row .tier2-btn.t2-mode-pill.t2-handsfree,
+html:not(.t2-collapsed) #bottomDock .tier2-row .tier2-btn.t2-mode-pill.t2-handsfree:active,
+html:not(.t2-collapsed) #bottomDock .tier2-row .tier2-btn.t2-mode-pill.t2-handsfree.is-active,
+html:not(.t2-collapsed) #bottomDock .tier2-row .tier2-btn.t2-mode-pill.t2-handsfree.is-active:active {
+  width: 60px;
+  min-width: 60px;
+  height: 60px;
+  min-height: 60px;
+  border-radius: 50%;
+}
+
+html:not(.t2-collapsed) #bottomDock .tier2-row .t2-scrub-bar {
+  --scrub-pill-h: 6px;
+  min-width: 18px;
+  height: 60px;
+  min-height: 60px;
+}
+
+html:not(.t2-collapsed) #bottomDock .tier2-row .t2-scrub-track {
+  height: 6px;
+}
+
+html:not(.t2-collapsed) #bottomDock .tier2-row .t2-persona svg,
+html:not(.t2-collapsed) #bottomDock .tier2-row .t2-audio-icon-stage,
+html:not(.t2-collapsed) #bottomDock .tier2-row .t2-audio svg,
+html:not(.t2-collapsed) #bottomDock .tier2-row .t2-audio-speaker,
+html:not(.t2-collapsed) #bottomDock .tier2-row .t2-handsfree svg {
+  width: 26px;
+  height: 26px;
+  stroke-width: 1.85;
+}
+
+html:not(.t2-collapsed) #bottomDock .tier2-row .t2-autotts svg,
+html:not(.t2-collapsed) #bottomDock .tier2-row .t2-autotts:not(.is-active) svg {
+  width: 25px;
+  height: 25px;
+  stroke-width: 1.9;
+}
+
+html:not(.t2-collapsed) #bottomDock .tier2-row .t2-scrub-play svg {
+  width: 21.5px;
+  height: 21.5px;
+}
+
+html:not(.t2-collapsed) #bottomDock .tier2-row .t2-audio-eq {
+  gap: 3.15px;
+}
+
+html:not(.t2-collapsed) #bottomDock .tier2-row .t2-audio-bar {
+  width: 2.55px;
+  height: 21px;
+}
+
+/* Deep matte extracted-color composer capsule in banner mode (non-glass, crisp uniform rim) */
+html:not(.t2-collapsed) body:not(.kb-chat-open):not(.mic-recording):not(.mic-transcribing) #bottomDock .composer-capsule {
+  background-color: color-mix(in srgb, var(--dock-banner-chat-bg, #18191e) 74%, #050507);
+  background-image: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.026) 0%,
+    rgba(0, 0, 0, 0) 32%,
+    rgba(0, 0, 0, 0.14) 100%
+  );
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 255, 255, 0.145),
+    inset 0 1px 0 rgba(255, 255, 255, 0.045);
+}
+
+html:not(.t2-collapsed) body:not(.kb-chat-open):not(.mic-recording):not(.mic-transcribing) #bottomDock .composer-capsule.is-mic-armed {
+  background-color: color-mix(in srgb, var(--dock-banner-chat-bg, #1f2027) 86%, #ffffff);
+}
+
 @media (max-width: 395px) {
   html #bottomDock .tier2-row {
     --t2-gap: 6px;
@@ -8378,6 +8510,28 @@ html.t2-collapsed body.hands-free-active #bottomDock .composer-capsule {
   }
   html #bottomDock .tier2-row .t2-playback-pill {
     gap: 4px;
+  }
+  html:not(.t2-collapsed) #bottomDock .tier2-row .t2-agent-pair {
+    padding: 0 4px;
+    gap: 0;
+  }
+  html:not(.t2-collapsed) #bottomDock .tier2-row .t2-audio {
+    width: 46px;
+    min-width: 46px;
+  }
+  html:not(.t2-collapsed) #bottomDock .tier2-row .t2-playback-pill {
+    padding: 0 5px;
+    gap: 4px;
+  }
+  html:not(.t2-collapsed) #bottomDock .tier2-row .t2-scrub-play,
+  html:not(.t2-collapsed) #bottomDock .tier2-row .tier2-btn.t2-mode-pill.t2-autotts,
+  html:not(.t2-collapsed) #bottomDock .tier2-row .tier2-btn.t2-mode-pill.t2-autotts:active,
+  html:not(.t2-collapsed) #bottomDock .tier2-row .tier2-btn.t2-mode-pill.t2-autotts.is-active,
+  html:not(.t2-collapsed) #bottomDock .tier2-row .tier2-btn.t2-mode-pill.t2-autotts.is-active:active {
+    width: 42px;
+    min-width: 42px;
+    height: 42px;
+    min-height: 42px;
   }
 }
 
