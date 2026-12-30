@@ -6217,13 +6217,13 @@ html.cs-composer-light .composer-capsule .cap-btn:active {
 
 .composer-capsule.is-expanded {
   border-radius: 24px;
-  padding: 12px 10px 8px;
+  padding: 13px 10px 7px;
   grid-template-columns: 44px minmax(0, 1fr) 44px 44px;
   grid-template-rows: auto 44px;
   grid-template-areas:
     "input input input input"
     "plus  .     mic   send";
-  row-gap: 8px;
+  row-gap: 6px;
   column-gap: 4px;
   align-items: center;
 }
@@ -6242,7 +6242,7 @@ html.cs-composer-light .composer-capsule .cap-btn:active {
 }
 
 .composer-capsule.is-expanded .composer-input-wrap {
-  padding: 0 6px;
+  padding: 0 8px;
   align-items: flex-start;
 }
 
@@ -6348,7 +6348,7 @@ html.cs-composer-light .composer-capsule .cap-btn:active {
   line-height: 1.38;
   padding: 0 4px;
   min-height: 25px;
-  max-height: 156px;
+  max-height: var(--composer-max-h, 156px);
   resize: none;
   color: #eef0f4;
   caret-color: #eef0f4;
@@ -6396,8 +6396,8 @@ html.cs-composer-light .composer-capsule .cap-btn:active {
 
 .composer-capsule.is-expanded .clear-input-btn {
   right: 2px;
-  top: auto;
-  bottom: 4px;
+  top: 2px;
+  bottom: auto;
   transform: none;
 }
 
@@ -7551,27 +7551,47 @@ html.t2-collapsed #bottomDock {
     inset 0 0 0 var(--dock-glass-rim-w) rgba(241, 242, 246, 0.112);
 }
 
-/* Keyboard-lifted dock: drop live backdrop-filter while typing to save GPU bandwidth */
-body.kb-chat-open #bottomDock {
-  --dock-glass-bg: rgba(30, 32, 37, 0.88);
+/* Keyboard-lifted dock: input-only mode in matching dark glossy smoked glass (high specificity overrides banner/collapsed) */
+html body.kb-chat-open #bottomDock {
+  min-height: 0;
+  padding-top: 6px;
+  transition: none;
+  --dock-glass-bg: rgba(12, 12, 15, 0.72);
+  --dock-glass-composer-bg: rgba(12, 12, 15, 0.72);
   --dock-glass-pill-bg: initial;
   --dock-glass-pill-sheen: initial;
   --dock-glass-pill-shadow: initial;
-  --dock-scroll-bg: initial;
-  --dock-scroll-blur: initial;
-  --dock-scroll-sheen: initial;
-  --dock-scroll-shadow: initial;
-  --dock-glass-blur: none;
+  --dock-scroll-bg: rgba(14, 14, 18, 0.74);
+  --dock-scroll-blur: blur(10px) brightness(0.88) saturate(116%);
+  --dock-scroll-sheen: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.095) 0%,
+    rgba(255, 255, 255, 0.025) 8%,
+    rgba(0, 0, 0, 0.16) 44%,
+    rgba(0, 0, 0, 0.32) 64%,
+    rgba(0, 0, 0, 0.16) 86%,
+    rgba(255, 255, 255, 0.036) 100%
+  );
+  --dock-scroll-shadow:
+    0 4px 14px rgba(0, 0, 0, 0.44),
+    inset 0 0 0 var(--dock-glass-rim-w) rgba(241, 242, 246, 0.125);
+  --dock-glass-blur: blur(12px) brightness(0.84) saturate(118%);
   --dock-glass-sheen: linear-gradient(
     180deg,
-    rgba(255, 255, 255, 0.036) 0%,
-    rgba(255, 255, 255, 0.006) 46%,
-    rgba(0, 0, 0, 0.042) 100%
+    rgba(255, 255, 255, 0.105) 0%,
+    rgba(255, 255, 255, 0.028) 7%,
+    rgba(0, 0, 0, 0.030) 16%,
+    rgba(0, 0, 0, 0.195) 38%,
+    rgba(0, 0, 0, 0.360) 58%,
+    rgba(0, 0, 0, 0.185) 84%,
+    rgba(255, 255, 255, 0.008) 94%,
+    rgba(255, 255, 255, 0.042) 100%
   );
   --dock-glass-rim-w: 0.75px;
-  --dock-glass-rim-color: rgba(236, 240, 250, 0.082);
+  --dock-glass-rim-color: rgba(241, 242, 246, 0.13);
   --dock-glass-shadow:
-    0 2px 10px rgba(0, 0, 0, 0.38),
+    0 6px 20px rgba(0, 0, 0, 0.48),
+    0 2px 6px rgba(0, 0, 0, 0.30),
     inset 0 0 0 var(--dock-glass-rim-w) var(--dock-glass-rim-color);
 }
 
@@ -7686,13 +7706,58 @@ html.cs-override.t2-collapsed body:not(.kb-chat-open):not(.mic-recording):not(.m
   );
 }
 
-body.kb-chat-open .bottom-dock::after,
 html.t2-collapsed body.mic-recording:not(.hands-free-active) .bottom-dock::after,
 html.t2-collapsed body.mic-transcribing:not(.hands-free-active) .bottom-dock::after,
 html.t2-collapsed body.hands-free-active .bottom-dock::after {
   opacity: 0;
   height: 0;
   pointer-events: none;
+}
+
+/* Soft chat-matched backing scrim behind keyboard-lifted composer (hides clipped bubbles around capsule corners) */
+html body.kb-chat-open .bottom-dock::after {
+  content: "";
+  display: block;
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: -18px;
+  bottom: 0;
+  height: auto;
+  z-index: 0;
+  opacity: 1;
+  pointer-events: none;
+  transition: none;
+  background: linear-gradient(
+    to bottom,
+    rgba(0, 0, 0, 0) 0px,
+    rgba(0, 0, 0, 0.22) 10px,
+    rgba(0, 0, 0, 0.62) 24px,
+    rgba(0, 0, 0, 0.88) 46px,
+    rgba(0, 0, 0, 0.96) 100%
+  );
+}
+
+html.cs-override body.kb-chat-open .bottom-dock::after {
+  background: linear-gradient(
+    to bottom,
+    rgba(var(--cs-chat-bg-rgb), 0) 0px,
+    rgba(var(--cs-chat-bg-rgb), 0.22) 10px,
+    rgba(var(--cs-chat-bg-rgb), 0.62) 24px,
+    rgba(var(--cs-chat-bg-rgb), 0.88) 46px,
+    rgba(var(--cs-chat-bg-rgb), 0.96) 100%
+  );
+}
+
+html.has-dock-banner-bg:not(.t2-collapsed) body.kb-chat-open .bottom-dock::after {
+  background: linear-gradient(
+    to bottom,
+    rgba(var(--dock-banner-chat-bg-rgb, 20, 21, 25), 0) 0px,
+    rgba(var(--dock-banner-chat-bg-rgb, 20, 21, 25), 0.24) 10px,
+    rgba(var(--dock-banner-chat-bg-rgb, 20, 21, 25), 0.66) 24px,
+    rgba(var(--dock-banner-chat-bg-rgb, 20, 21, 25), 0.90) 46px,
+    rgba(var(--dock-banner-chat-bg-rgb, 20, 21, 25), 0.97) 100%
+  );
 }
 
 /* Full-bleed background banner anchored to bottom of #bottomDock;
@@ -7908,9 +7973,19 @@ html #bottomDock .tier2-row {
   pointer-events: none;
 }
 
-html.t2-collapsed #bottomDock .tier2-row,
-body.kb-chat-open #bottomDock .tier2-row {
+html.t2-collapsed #bottomDock .tier2-row {
   margin: 0 0 10px;
+}
+
+html body.kb-chat-open #bottomDock .tier2-row {
+  display: none !important;
+}
+
+html body.kb-chat-open:not(.mic-recording):not(.mic-transcribing) #bottomDock .composer-capsule {
+  transition:
+    border-radius 0.16s ease,
+    background-color 0.16s ease,
+    box-shadow 0.16s ease;
 }
 
 /* Shared 42px dark glass capsule style: Left [Persona+Voice] & Center [Play + Scrub + AutoPlay] */

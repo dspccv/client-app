@@ -94,7 +94,9 @@
   let editDesktopRevealTimer = null;
   let kbPanelLift = 0;
   let kbOverlayActive = false;
+  let kbChatWasOpen = false;
   let lastKbHeightPx = 0;
+  let lastKbDockH = 0;
   let userScrolledFeedDuringKb = false;
   let editScrollAnim = null;
   let lastFeedComposerExtraPx = 0;
@@ -301,11 +303,47 @@
   }
 
   function getNormalPanelsBottomPx() {
-    const rect = tier2Row.getBoundingClientRect();
-    if (!rect.height) return 166;
+    let rect = tier2Row ? tier2Row.getBoundingClientRect() : null;
+    if (!rect || !rect.height) {
+      rect = composerCapsule ? composerCapsule.getBoundingClientRect() : null;
+    }
+    if (!rect || !rect.height) return 166;
     const shellRect = appShell.getBoundingClientRect();
     const refBottom = shellRect.height > 0 ? shellRect.bottom : getFullShellHeightPx();
     return Math.max(76, Math.round(refBottom - rect.top + 10));
+  }
+
+  function getComposerMaxInputHeightPx() {
+    if (!kbOverlayActive || document.activeElement !== chatInput) return 156;
+    const vv = window.visualViewport;
+    const vh = vv ? Math.round(vv.height) : window.innerHeight;
+    const hdr = document.getElementById('topHeader');
+    const hdrBot = hdr ? Math.ceil(hdr.getBoundingClientRect().bottom) : Math.ceil(getTopSafeInsetPx() + 56);
+    const attachTray = document.getElementById('attachTray');
+    const attachH = attachTray ? Math.ceil(attachTray.offsetHeight || 0) : 0;
+    const chromeH = 44 + 26 + 16 + attachH + 34;
+    const avail = Math.floor(vh - hdrBot - chromeH);
+    return Math.max(76, Math.min(204, avail));
+  }
+
+  function syncKbChatFeedPadding(pinBottom = false) {
+    if (!kbOverlayActive || !document.body.classList.contains('kb-chat-open') || !chatFeed || !bottomDock) return;
+    const dockH = Math.round(bottomDock.getBoundingClientRect().height || 78);
+    const prevDockH = lastKbDockH;
+    const distFromBottom = chatFeed.scrollHeight - chatFeed.scrollTop - chatFeed.clientHeight;
+    const wasNearBottom = distFromBottom <= 96;
+    const targetPad = Math.max(getFeedDefaultPadBottomPx(), lastKbHeightPx + dockH + 14);
+    const curPad = parseFloat(chatFeed.style.paddingBottom) || 0;
+    if (Math.abs(curPad - targetPad) >= 2) {
+      chatFeed.style.paddingBottom = `${targetPad}px`;
+    }
+    if ((pinBottom || (wasNearBottom && prevDockH > 0 && dockH !== prevDockH)) && !userScrolledFeedDuringKb) {
+      const nextMax = Math.max(0, chatFeed.scrollHeight - chatFeed.clientHeight);
+      chatFeed.scrollTop = nextMax;
+    }
+    lastKbDockH = dockH;
+    const hfOverlayKbEl = document.getElementById('handsFreeOverlay');
+    if (hfOverlayKbEl) hfOverlayKbEl.style.setProperty('--hf-dock-clearance', `${dockH + lastKbHeightPx}px`);
   }
 
   function applyPanelsBounds(bottomOffsetPx, fullH) {
@@ -374,12 +412,18 @@
     const hadFeedPad = curFeedPad > defaultPad + 1;
 
     kbOverlayActive = false;
+    kbChatWasOpen = false;
     lastKbHeightPx = 0;
+    lastKbDockH = 0;
     userScrolledFeedDuringKb = false;
     document.body.classList.remove('kb-chat-open');
     kbPanelLift = 0;
     bottomDock.style.bottom = '0px';
     bottomDock.style.paddingBottom = '';
+    if (composerCapsule) composerCapsule.style.removeProperty('--composer-max-h');
+    if (chatInput && chatInput.value) {
+      updateComposerLayout();
+    }
     const hfOverlayClearEl = document.getElementById('handsFreeOverlay');
     if (hfOverlayClearEl) hfOverlayClearEl.style.removeProperty('--hf-dock-clearance');
     if (audioPanel) audioPanel.style.paddingBottom = '';
@@ -502,8 +546,13 @@
     }
 
     if (inChatInput) {
+      const enteringKbChat = !kbChatWasOpen;
+      const distBeforeKb = chatFeed ? (chatFeed.scrollHeight - chatFeed.scrollTop - chatFeed.clientHeight) : 9999;
+      const shouldPinBottom = enteringKbChat && distBeforeKb <= 96 && !userScrolledFeedDuringKb;
+
+      kbChatWasOpen = true;
       document.body.classList.add('kb-chat-open');
-      cancelEditScrollAnim(true);
+      cancelEditScrollAnim(false);
       kbPanelLift = 0;
       if (audioPanel) audioPanel.style.paddingBottom = '';
       if (audioPanelScrollEl) audioPanelScrollEl.style.paddingBottom = '';
@@ -513,15 +562,16 @@
       if (historyDrawerEl) historyDrawerEl.style.paddingBottom = '';
 
       bottomDock.style.bottom = `${kbHeight}px`;
-      bottomDock.style.paddingBottom = '8px';
-      const dockH = Math.round(bottomDock.getBoundingClientRect().height || 140);
-      const hfOverlayKbEl = document.getElementById('handsFreeOverlay');
-      if (hfOverlayKbEl) hfOverlayKbEl.style.setProperty('--hf-dock-clearance', `${dockH + kbHeight}px`);
+      bottomDock.style.paddingBottom = '10px';
+      updateComposerLayout();
+      syncKbChatFeedPadding(shouldPinBottom);
       syncFloatingPanelsPosition();
       updateScrollBottomBtn();
       return;
     }
 
+    kbChatWasOpen = false;
+    lastKbDockH = 0;
     document.body.classList.remove('kb-chat-open');
     bottomDock.style.bottom = '0px';
     bottomDock.style.paddingBottom = '';
@@ -919,10 +969,16 @@
     const hasAnyText = !isMicActive && chatInput.value.length > 0;
     composerInputWrap.classList.toggle('has-text', hasAnyText);
 
+    const maxInputH = getComposerMaxInputHeightPx();
+    composerCapsule.style.setProperty('--composer-max-h', `${maxInputH}px`);
+
     if (!hasAnyText) {
       composerCapsule.classList.remove('is-expanded');
       state.isExpanded = false;
       chatInput.style.height = '';
+      if (kbOverlayActive && document.body.classList.contains('kb-chat-open')) {
+        syncKbChatFeedPadding(false);
+      }
       syncFloatingPanelsPosition();
       return;
     }
@@ -937,6 +993,9 @@
       composerCapsule.classList.remove('is-expanded');
       state.isExpanded = false;
       chatInput.style.height = '';
+      if (kbOverlayActive && document.body.classList.contains('kb-chat-open')) {
+        syncKbChatFeedPadding(false);
+      }
       syncFloatingPanelsPosition();
       return;
     }
@@ -944,10 +1003,13 @@
     composerCapsule.classList.add('is-expanded');
     state.isExpanded = true;
     chatInput.style.height = 'auto';
-    const targetHeight = Math.min(chatInput.scrollHeight, 156);
+    const targetHeight = Math.min(chatInput.scrollHeight, maxInputH);
     chatInput.style.height = `${Math.max(25, targetHeight)}px`;
     if (chatInput.dataset.jumpCaretEnd === '1') {
       chatInput.scrollTop = chatInput.scrollHeight;
+    }
+    if (kbOverlayActive && document.body.classList.contains('kb-chat-open')) {
+      syncKbChatFeedPadding(false);
     }
     syncFloatingPanelsPosition();
   }
