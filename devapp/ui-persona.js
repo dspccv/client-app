@@ -3183,7 +3183,7 @@
 
 
   const MAX_PILL_BG_LIGHT_CACHE = 16;
-  const BANNER_CACHE_VER = 11;
+  const BANNER_CACHE_VER = 12;
   const BANNER_CACHE_PREFIX = 'bannerCache:';
   const BANNER_CACHE_INDEX_KEY = 'bannerCache:index';
   const BANNER_TAME_MAX_DIM = 960;
@@ -3706,18 +3706,20 @@
     const neutralGate = Math.max(0, Math.min(1, (meanC - 0.007) / 0.014));
     let rawC = Math.min(0.095, 0.45 * Math.hypot(meanA, meanB) + 0.55 * domC);
 
-    // Yellow/olive refinement: pivot cleanly into sunlit honey-gold (~87.5 deg) with high chromatic purity (eliminates olive-khaki mud & brown ochre)
+    // Yellow/cyberpunk refinement: stay close to source yellow (~99 deg, minimal -4.5 deg nudge), deepen to moody L ~ 0.375 & tame chroma gently
     const hueDeg0 = ((hue * 180) / Math.PI + 360) % 360;
     const angYellow = ((hueDeg0 - 105 + 540) % 360) - 180;
     const yellowBell = Math.exp(-0.5 * (angYellow / 15.5) * (angYellow / 15.5));
     const yellowW = yellowBell * neutralGate;
     if (yellowW > 0.01) {
-      const shiftedDeg = hueDeg0 * (1 - 0.92 * yellowW) + 86.5 * (0.92 * yellowW);
-      hue = (shiftedDeg * Math.PI) / 180;
       const vividYellow = bannerSmoothstep(0.055, 0.135, domC);
-      botL = Math.min(0.514, botL + 0.024 * yellowW * vividYellow);
-      const cleanGoldC = Math.min(0.094, maxSrgbChromaAt(botL, hue) * (0.64 + 0.23 * vividYellow));
-      rawC = rawC * (1 - yellowW) + Math.max(rawC * 0.85, cleanGoldC * vividYellow) * yellowW;
+      const shiftedDeg = hueDeg0 - 4.5 * yellowW;
+      hue = (shiftedDeg * Math.PI) / 180;
+      const darkTargetL = Math.min(botL, 0.375);
+      const lBlend = yellowW * (0.65 + 0.35 * vividYellow);
+      botL = botL * (1 - lBlend) + darkTargetL * lBlend;
+      const tamedYellowC = maxSrgbChromaAt(botL, hue) * (0.48 + 0.10 * vividYellow);
+      rawC = rawC * (1 - yellowW) + Math.min(rawC, tamedYellowC) * yellowW;
     }
 
     // Dark hyper-saturated micro-softening: gentle gamma lift & chroma trim for comfortable reading on vivid dark art
@@ -3728,7 +3730,7 @@
     const darkMask = (1 - bannerSmoothstep(0.24, 0.38, botL)) * bannerSmoothstep(0.06, 0.14, botL);
     const satMask = bannerSmoothstep(0.30, 0.72, relSat);
     const softW = darkMask * satMask;
-    botL = Math.min(0.514, botL + 0.024 * softW);
+    botL = Math.min(0.492, botL + 0.024 * softW);
 
     const lChromaScale = Math.min(1, Math.max(0, (botL - 0.04) / 0.18));
     const cMaxBot = maxSrgbChromaAt(botL, hue);
