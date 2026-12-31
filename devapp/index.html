@@ -3047,14 +3047,28 @@
       <div class="chat-preview-backdrop" id="chatPreviewBackdrop" aria-hidden="true"></div>
       <section class="chat-preview-panel" id="chatPreviewPanel" role="dialog" aria-label="Note Mode" aria-hidden="true">
         <div class="chat-preview-header" id="chatPreviewHeader">
-          <div class="chat-preview-mode-title">Note Mode</div>
-          <div class="chat-preview-title" id="chatPreviewTitle"></div>
-          <button class="chat-preview-search-btn" id="chatPreviewSearchBtn" type="button" title="Find in chat" aria-label="Find in chat" aria-expanded="false" aria-controls="chatPreviewSearchBar">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <circle cx="10.7" cy="10.7" r="6.1"></circle>
-              <line x1="15.3" y1="15.3" x2="19.8" y2="19.8"></line>
-            </svg>
-          </button>
+          <div class="chat-preview-head-titles">
+            <div class="chat-preview-title" id="chatPreviewTitle"></div>
+            <div class="chat-preview-mode-title">
+              <span class="chat-preview-mode-dot" aria-hidden="true"></span>
+              <span>Note Mode</span>
+            </div>
+          </div>
+          <div class="chat-preview-header-pill" role="group" aria-label="Note Mode actions">
+            <button class="chat-preview-hdr-btn" id="chatPreviewSearchBtn" type="button" title="Find in chat" aria-label="Find in chat" aria-expanded="false" aria-controls="chatPreviewSearchBar">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.15" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <circle cx="10.7" cy="10.7" r="6.1"></circle>
+                <line x1="15.3" y1="15.3" x2="19.8" y2="19.8"></line>
+              </svg>
+            </button>
+            <button class="chat-preview-hdr-btn" id="chatPreviewActivateBtn" type="button" title="Open in main chat" aria-label="Open in main chat">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M18 13v5a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h5"></path>
+                <polyline points="15 3 21 3 21 9"></polyline>
+                <line x1="10" y1="14" x2="21" y2="3"></line>
+              </svg>
+            </button>
+          </div>
         </div>
         <div class="chat-search-bar is-preview-search" id="chatPreviewSearchBar" role="search" hidden aria-hidden="true">
           <div class="chat-search-pill">
@@ -3075,31 +3089,42 @@
         </div>
         <div class="chat-preview-feed" id="chatPreviewFeed"></div>
         <div class="chat-preview-composer" id="chatPreviewComposer">
-          <div class="chat-preview-input-row" id="chatPreviewInputRow">
-            <textarea class="chat-preview-input" id="chatPreviewInput" rows="1" placeholder="Add a note..." aria-label="Add a note"></textarea>
-          </div>
           <div class="chat-preview-toolbar" id="chatPreviewToolbar">
-            <div class="chat-preview-tools">
-              <button class="chat-preview-tool-btn" id="chatPreviewClearBtn" type="button" aria-label="Clear note" disabled>
+            <div class="chat-preview-tools" role="group" aria-label="Edit tools">
+              <button class="chat-preview-tool-btn is-clear" id="chatPreviewClearBtn" type="button" title="Clear" aria-label="Clear note" disabled>
                 <svg viewBox="0 0 24 24" aria-hidden="true">
                   <path d="m7 21-4.3-4.3c-1-1-1-2.5 0-3.4l9.6-9.6c1-1 2.5-1 3.4 0l5.6 5.6c1 1 1 2.5 0 3.4L13 21"></path>
                   <path d="M22 21H7"></path>
                   <path d="m5 11 9 9"></path>
                 </svg>
               </button>
-              <button class="chat-preview-tool-btn" id="chatPreviewCopyInputBtn" type="button" aria-label="Copy" disabled></button>
-              <button class="chat-preview-tool-btn" id="chatPreviewPasteInputBtn" type="button" aria-label="Paste"></button>
+              <button class="chat-preview-tool-btn" id="chatPreviewCopyInputBtn" type="button" title="Copy" aria-label="Copy" disabled></button>
+              <button class="chat-preview-tool-btn" id="chatPreviewPasteInputBtn" type="button" title="Paste" aria-label="Paste"></button>
             </div>
-            <button class="chat-preview-send-btn" id="chatPreviewSendBtn" type="button" aria-label="Add note">
-              <svg viewBox="0 0 24 24" aria-hidden="true">
-                <line x1="12" y1="19" x2="12" y2="5"></line>
-                <polyline points="6 11 12 5 18 11"></polyline>
-              </svg>
-            </button>
           </div>
-          <div class="chat-preview-mode-actions" id="chatPreviewModeActions">
-            <button class="chat-preview-mode-btn" id="chatPreviewActivateBtn" type="button">Set as Active Chat</button>
-            <button class="chat-preview-mode-btn" id="chatPreviewExitBtn" type="button">Exit Note Mode</button>
+          <div class="chat-preview-dock-row" id="chatPreviewDockRow">
+            <div class="chat-preview-input-row" id="chatPreviewInputRow">
+              <textarea class="chat-preview-input" id="chatPreviewInput" rows="1" placeholder="Add a note…" aria-label="Add a note"></textarea>
+              <button class="chat-preview-send-btn" id="chatPreviewSendBtn" type="button" title="Save note" aria-label="Add note">
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <line x1="12" y1="19" x2="12" y2="5"></line>
+                  <polyline points="6 11 12 5 18 11"></polyline>
+                </svg>
+              </button>
+            </div>
+            <div class="chat-preview-dock-actions" id="chatPreviewDockActions">
+              <button class="chat-preview-dock-btn is-back" id="chatPreviewExitBtn" type="button" title="Back to History" aria-label="Back to History">
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <polyline points="15 18 9 12 15 6"></polyline>
+                </svg>
+              </button>
+              <button class="chat-preview-dock-btn is-exit" id="chatPreviewCloseHistoryBtn" type="button" title="Close History" aria-label="Close History">
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <line x1="18" y1="6" x2="6" y2="18"></line>
+                  <line x1="6" y1="6" x2="18" y2="18"></line>
+                </svg>
+              </button>
+            </div>
           </div>
         </div>
       </section>

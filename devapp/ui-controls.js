@@ -48,6 +48,21 @@
   const historyPanelScrollEl = document.getElementById('historyPanelScroll');
   const chatPreviewPanelEl = document.getElementById('chatPreviewPanel');
   const chatPreviewInputEl = document.getElementById('chatPreviewInput');
+  const chatPreviewCloseHistoryBtn = document.getElementById('chatPreviewCloseHistoryBtn');
+
+  if (chatPreviewCloseHistoryBtn) {
+    chatPreviewCloseHistoryBtn.addEventListener('click', () => {
+      if (document.activeElement && typeof document.activeElement.blur === 'function') {
+        document.activeElement.blur();
+      }
+      if (APP.feed && typeof APP.feed.closePreview === 'function') {
+        APP.feed.closePreview();
+      }
+      if (APP.history && typeof APP.history.close === 'function') {
+        APP.history.close();
+      }
+    });
+  }
   const audioPanelFabCluster = document.getElementById('audioPanelFabCluster');
   const personaPanelFabCluster = document.getElementById('personaPanelFabCluster');
 
@@ -372,6 +387,7 @@
     previewNormalBottomPx = null;
     if (chatPreviewPanelEl) {
       chatPreviewPanelEl.classList.remove('is-kb-open');
+      chatPreviewPanelEl.classList.remove('is-kb-input');
       chatPreviewPanelEl.style.top = '';
       chatPreviewPanelEl.style.bottom = '';
       chatPreviewPanelEl.style.height = '';
@@ -650,21 +666,20 @@
         const availH = Math.max(200, Math.floor(hostRect.height - nextBottom));
 
         chatPreviewPanelEl.classList.add('is-kb-open');
+        chatPreviewPanelEl.classList.toggle('is-kb-input', activeEl === chatPreviewInputEl);
         chatPreviewPanelEl.style.top = '0px';
         chatPreviewPanelEl.style.bottom = `${nextBottom}px`;
         chatPreviewPanelEl.style.height = 'auto';
         chatPreviewPanelEl.style.maxHeight = `${availH}px`;
         chatPreviewPanelEl.style.transform = 'translate3d(0, 0, 0)';
-        chatPreviewPanelEl.style.zIndex = '8';
+        chatPreviewPanelEl.style.zIndex = '12';
 
         if (activeEl === chatPreviewInputEl) {
           const hdrEl = chatPreviewPanelEl.querySelector('.chat-preview-header');
           const tbEl = chatPreviewPanelEl.querySelector('.chat-preview-toolbar');
-          const modeActionsEl = chatPreviewPanelEl.querySelector('.chat-preview-mode-actions');
           const hdrH = hdrEl ? Math.ceil(hdrEl.getBoundingClientRect().height) : 74;
-          const tbH = tbEl ? Math.ceil(tbEl.getBoundingClientRect().height) : 28;
-          const modeActionsH = modeActionsEl ? Math.ceil(modeActionsEl.getBoundingClientRect().height) + 16 : 0;
-          const maxTaH = Math.max(54, Math.min(164, Math.floor(availH - (hdrH + tbH + modeActionsH + 136))));
+          const tbH = tbEl ? Math.ceil(tbEl.getBoundingClientRect().height) : 40;
+          const maxTaH = Math.max(54, Math.min(164, Math.floor(availH - (hdrH + tbH + 112))));
           const prevMaxH = parseFloat(chatPreviewInputEl.style.maxHeight) || 164;
           if (Math.abs(prevMaxH - maxTaH) >= 2) {
             chatPreviewInputEl.style.maxHeight = `${maxTaH}px`;
@@ -785,6 +800,9 @@
 
   document.addEventListener('focusin', (e) => {
     if (!isEditableTarget(e.target)) return;
+    if (chatPreviewPanelEl && e.target === chatPreviewInputEl) {
+      chatPreviewPanelEl.classList.add('is-kb-input');
+    }
     if (e.target.closest && !e.target.closest('.slide-panel')) {
       kbPanelLift = 0;
     }
@@ -817,6 +835,9 @@
   document.addEventListener('focusout', (e) => {
     if (!isEditableTarget(e.target)) return;
     setTimeout(() => {
+      if (chatPreviewPanelEl && document.activeElement !== chatPreviewInputEl) {
+        chatPreviewPanelEl.classList.remove('is-kb-input');
+      }
       if (!isEditableTarget(document.activeElement)) {
         kbPanelLift = 0;
         try { window.scrollTo(0, 0); } catch (_) {}

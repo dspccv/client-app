@@ -170,32 +170,35 @@
   --panel-sep-subtle: color-mix(in srgb, var(--panel-divider-color) 41%, transparent);
   --panel-sep-popover: color-mix(in srgb, var(--panel-divider-color) 80%, transparent);
   --panel-checkbox-off-bg: var(--panel-plaque-bg);
-  /* Independent Note Mode Color Tree (decoupled from --panel-plaque-bg & main chat bubbles) */
-  --note-mode-bg: #151515;
-  --note-mode-text: #c2c3c7;
-  --note-mode-strong: #d8d9dd;
-  --note-mode-muted: color-mix(in srgb, var(--note-mode-bg) 50%, #ffffff);
-  --note-mode-icon: color-mix(in srgb, var(--note-mode-bg) 22%, #ffffff);
-  --note-mode-icon-dim: color-mix(in srgb, var(--note-mode-bg) 54%, #ffffff);
-  --note-mode-icon-active-bg: color-mix(in srgb, var(--note-mode-bg) 84%, #ffffff);
-  --note-mode-bubble-bg: #1f1f1f;
-  --note-mode-bubble-border: #2d2d2d;
-  --note-mode-bubble-text: #d3d5d9;
-  --note-mode-note-text: #a4a6ab;
-  --note-mode-bubble-label: rgba(154, 156, 162, 0.56);
-  --note-mode-bubble-bar: color-mix(in srgb, var(--note-mode-bubble-bg) 76%, #ffffff);
-  --note-mode-input-bg: #252525;
-  --note-mode-input-text: #f1f3f6;
-  --note-mode-input-placeholder: color-mix(in srgb, var(--note-mode-input-bg) 56%, #ffffff);
-  --note-mode-tool-bg: color-mix(in srgb, var(--note-mode-input-bg) 90%, #ffffff);
-  --note-mode-tool-active-bg: color-mix(in srgb, var(--note-mode-input-bg) 80%, #ffffff);
-  --note-mode-tool-icon: color-mix(in srgb, var(--note-mode-input-bg) 18%, #ffffff);
-  --note-mode-btn-bg: #212121;
-  --note-mode-btn-active-bg: color-mix(in srgb, var(--note-mode-btn-bg) 88%, #ffffff);
-  --note-mode-btn-text: color-mix(in srgb, var(--note-mode-btn-bg) 14%, #ffffff);
-  --note-mode-deep-bg: color-mix(in srgb, var(--note-mode-bg) 72%, #000000);
-  --note-mode-code-head-bg: color-mix(in srgb, var(--note-mode-bg) 52%, #000000);
-  --note-mode-code-text: #b8b9be;
+  /* Independent Note Mode Color Tree (warm obsidian sheet & amber accent) */
+  --note-mode-bg: #111110;
+  --note-mode-text: #D2D2CC;
+  --note-mode-strong: #F5F3EE;
+  --note-mode-muted: rgba(235, 230, 218, 0.52);
+  --note-mode-icon: #E8E5DC;
+  --note-mode-icon-dim: rgba(235, 230, 218, 0.44);
+  --note-mode-icon-active-bg: rgba(255, 250, 235, 0.10);
+  --note-mode-bubble-bg: #1C1C1A;
+  --note-mode-bubble-border: rgba(255, 250, 235, 0.05);
+  --note-mode-bubble-text: #DCDCD6;
+  --note-mode-note-bg: #1E1B14;
+  --note-mode-note-text: #F4EFE4;
+  --note-mode-bubble-label: rgba(229, 184, 75, 0.72);
+  --note-mode-bubble-bar: #E5B84B;
+  --note-mode-amber: #E5B84B;
+  --note-mode-amber-dot: #FFD60A;
+  --note-mode-input-bg: #22211F;
+  --note-mode-input-text: #F5F3EE;
+  --note-mode-input-placeholder: rgba(235, 230, 218, 0.34);
+  --note-mode-tool-bg: rgba(26, 25, 22, 0.80);
+  --note-mode-tool-active-bg: rgba(255, 250, 235, 0.10);
+  --note-mode-tool-icon: rgba(235, 230, 218, 0.64);
+  --note-mode-btn-bg: rgba(30, 29, 26, 0.84);
+  --note-mode-btn-active-bg: rgba(46, 44, 39, 0.92);
+  --note-mode-btn-text: #E8E5DC;
+  --note-mode-deep-bg: #171715;
+  --note-mode-code-head-bg: #1C1C19;
+  --note-mode-code-text: #D2D2CC;
 
   /* Separate text tokens (independent of --panel-plaque-bg; titles & accordions matched to Voice Advanced #ececef) */
   --panel-title-color: #ececef;
@@ -1751,17 +1754,17 @@ html.t2-collapsed.is-t2-feed-anim .chat-feed {
 }
 
 /* ==========================================================================
-   3B. NOTE MODE / CHAT PREVIEW OVERLAY (INSIDE #historyDrawer)
+   3B. NOTE MODE / CHAT PREVIEW OVERLAY (FULL-SCREEN BOTTOM SHEET IN #historyDrawer)
    ========================================================================== */
 .chat-preview-backdrop {
   position: absolute;
   inset: 0;
-  z-index: 5;
-  background: transparent;
+  z-index: 11;
+  background: rgba(0, 0, 0, 0.42);
   opacity: 0;
   visibility: hidden;
   pointer-events: none;
-  transition: opacity 0.18s ease, visibility 0s linear 0.18s;
+  transition: opacity 0.22s ease, visibility 0s linear 0.26s;
 }
 
 .chat-preview-backdrop.visible {
@@ -1769,9 +1772,7 @@ html.t2-collapsed.is-t2-feed-anim .chat-feed {
   visibility: visible;
   pointer-events: auto;
   cursor: pointer;
-  backdrop-filter: blur(5px);
-  -webkit-backdrop-filter: blur(5px);
-  transition: opacity 0.18s ease, visibility 0s linear 0s;
+  transition: opacity 0.22s ease, visibility 0s linear 0s;
 }
 
 #historyDrawer:not(.open) .chat-preview-backdrop,
@@ -1782,26 +1783,24 @@ html.t2-collapsed.is-t2-feed-anim .chat-feed {
 
 .chat-preview-panel {
   position: absolute;
-  top: 0;
-  left: 0;
-  right: 0;
-  bottom: calc(var(--voice-close-bottom) + var(--voice-close-size) * 2.15);
-  z-index: 6;
-  background-color: var(--note-mode-bg);
-  border-radius: 0 0 24px 24px;
-  box-shadow: none;
+  inset: 0;
+  z-index: 12;
+  background-color: var(--note-mode-bg, #111110);
+  border-radius: 0;
+  box-shadow: 0 -14px 40px rgba(0, 0, 0, 0.68);
+  font-family: var(--chat-font-sans);
   display: flex;
   flex-direction: column;
   overflow: hidden;
   opacity: 0;
   visibility: hidden;
   pointer-events: none;
-  transform-origin: center top;
-  transform: translate3d(0, -10px, 0);
+  transform: translate3d(0, 100%, 0);
+  will-change: transform, opacity;
   transition:
-    opacity 0.18s ease,
-    transform 0.22s cubic-bezier(0.22, 1, 0.36, 1),
-    visibility 0s linear 0.22s;
+    transform 0.32s cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 0.20s ease,
+    visibility 0s linear 0.32s;
 }
 
 .chat-preview-panel.open {
@@ -1810,8 +1809,8 @@ html.t2-collapsed.is-t2-feed-anim .chat-feed {
   pointer-events: auto;
   transform: translate3d(0, 0, 0);
   transition:
+    transform 0.34s cubic-bezier(0.22, 1, 0.36, 1),
     opacity 0.18s ease,
-    transform 0.22s cubic-bezier(0.22, 1, 0.36, 1),
     visibility 0s linear 0s;
 }
 
@@ -1823,86 +1822,144 @@ html.t2-collapsed.is-t2-feed-anim .chat-feed {
   display: none;
 }
 
+/* Top Header: Chat Title + Amber Note Mode sublabel left | Dual 44px System Pill right */
 .chat-preview-header {
   position: relative;
+  z-index: 3;
   flex-shrink: 0;
-  padding: max(10px, var(--safe-top)) 16px 12px;
+  padding: max(10px, var(--safe-top)) 16px 10px;
   display: flex;
-  flex-direction: column;
   align-items: center;
-  justify-content: flex-start;
-  text-align: center;
-  background-color: var(--note-mode-bg);
+  justify-content: space-between;
+  gap: 12px;
+  background-color: var(--note-mode-bg, #111110);
+  box-shadow: inset 0 -1px 0 rgba(255, 250, 235, 0.05);
 }
 
-.chat-preview-mode-title {
+.chat-preview-head-titles {
+  flex: 1 1 auto;
+  min-width: 0;
   min-height: 44px;
-  max-width: 100%;
-  padding: 0 42px;
-  display: inline-flex;
-  align-items: center;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
   justify-content: center;
-  font-size: 18px;
-  font-weight: 500;
-  line-height: 1.2;
-  letter-spacing: -0.012em;
-  color: var(--note-mode-icon);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  gap: 3px;
+  text-align: left;
 }
 
 .chat-preview-title {
-  margin-top: -7px;
-  min-height: 22px;
   max-width: 100%;
-  padding: 0 42px;
-  font-size: 15.5px;
-  font-weight: 500;
-  line-height: 22px;
-  letter-spacing: -0.008em;
-  color: var(--note-mode-muted);
+  font-family: var(--chat-font-sans);
+  font-size: 17px;
+  font-weight: 600;
+  line-height: 1.22;
+  letter-spacing: -0.018em;
+  color: #F5F3EE;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
-.chat-preview-search-btn {
+.chat-preview-mode-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  font-family: var(--chat-font-sans);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.2;
+  letter-spacing: 0.01em;
+  color: rgba(229, 184, 75, 0.85);
+  white-space: nowrap;
+}
+
+.chat-preview-mode-dot {
+  width: 5px;
+  height: 5px;
+  flex: 0 0 5px;
+  border-radius: 50%;
+  background-color: #FFD60A;
+  box-shadow: 0 0 6px rgba(255, 214, 10, 0.55);
+}
+
+/* Dual 44px System Glass Pill matching Main Chat .hdr-left-pill (Search + Open in Main Chat) */
+.chat-preview-header-pill {
+  position: relative;
+  isolation: isolate;
+  height: 44px;
+  min-height: 44px;
+  padding: 0 3px;
+  gap: 2px;
+  flex: 0 0 auto;
+  border-radius: 9999px;
+  overflow: hidden;
+  display: inline-flex;
+  align-items: center;
+  background-color: var(--sys-btn-bg);
+  background-image: none;
+  backdrop-filter: var(--sys-btn-blur);
+  -webkit-backdrop-filter: var(--sys-btn-blur);
+  box-shadow: var(--sys-btn-shadow);
+}
+
+.chat-preview-header-pill::before {
+  content: "";
   position: absolute;
-  top: calc(max(10px, var(--safe-top)) + 3px);
-  right: 12px;
+  inset: 0;
+  border-radius: inherit;
+  padding: var(--sys-btn-rim-w, 1.25px);
+  pointer-events: none;
+  z-index: 2;
+  background: var(--sys-btn-rim);
+  -webkit-mask:
+    linear-gradient(#fff 0 0) content-box,
+    linear-gradient(#fff 0 0);
+  -webkit-mask-composite: xor;
+  mask:
+    linear-gradient(#fff 0 0) content-box,
+    linear-gradient(#fff 0 0);
+  mask-composite: exclude;
+}
+
+.chat-preview-hdr-btn {
+  position: relative;
+  z-index: 1;
   width: 38px;
   height: 38px;
   min-width: 38px;
   min-height: 38px;
-  border-radius: 12px;
+  flex: 0 0 38px;
+  border-radius: 50%;
   background-color: transparent;
-  color: var(--note-mode-icon);
+  color: var(--sys-btn-color-bright);
   display: inline-flex;
   align-items: center;
   justify-content: center;
   transition: background-color 0.14s ease, color 0.14s ease, transform 0.1s ease;
 }
 
-.chat-preview-search-btn:active {
-  background-color: var(--note-mode-icon-active-bg);
-  color: var(--note-mode-icon);
+.chat-preview-hdr-btn:active {
+  background-color: var(--dock-glass-bg-press);
+  color: #ffffff;
   transform: scale(0.9);
 }
 
-.chat-preview-search-btn.is-active {
-  background-color: var(--note-mode-icon-active-bg);
-  color: var(--note-mode-icon);
+.chat-preview-hdr-btn.is-active {
+  background-color: rgba(255, 255, 255, 0.14);
+  color: #ffffff;
 }
 
-.chat-preview-search-btn svg {
-  width: 21px;
-  height: 21px;
+.chat-preview-hdr-btn svg {
+  width: 19.5px;
+  height: 19.5px;
   display: block;
   flex-shrink: 0;
   overflow: visible;
 }
 
+/* Feed */
 .chat-preview-feed {
   flex: 1;
   min-height: 0;
@@ -1911,10 +1968,10 @@ html.t2-collapsed.is-t2-feed-anim .chat-feed {
   -webkit-overflow-scrolling: touch;
   overscroll-behavior-y: contain;
   touch-action: pan-y;
-  padding: 10px 16px 14px;
+  padding: 14px 16px 22px;
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 14px;
 }
 
 .preview-msg-footer {
@@ -1969,78 +2026,179 @@ html.t2-collapsed.is-t2-feed-anim .chat-feed {
   transform: rotate(180deg);
 }
 
+/* Bottom Dock Composer: aligned to Main Chat input level, [Edit Pill] above [Input + (<) + (X)] */
 .chat-preview-composer {
   position: relative;
+  z-index: 4;
   flex-shrink: 0;
-  background-color: var(--note-mode-bg);
-  padding: 6px 16px 14px;
+  background-color: var(--note-mode-bg, #111110);
+  padding: 6px 16px max(49px, calc(var(--safe-bottom) + 23px));
   display: flex;
   flex-direction: column;
   gap: 10px;
 }
 
+.chat-preview-composer::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: -22px;
+  height: 22px;
+  pointer-events: none;
+  background: linear-gradient(
+    to bottom,
+    color-mix(in srgb, var(--note-mode-bg, #111110) 0%, transparent) 0%,
+    var(--note-mode-bg, #111110) 100%
+  );
+}
+
+.chat-preview-panel.is-kb-open .chat-preview-composer {
+  padding-bottom: 10px;
+}
+
+/* Top-Left Edit Pill: [ Clear · Copy · Paste ] */
+.chat-preview-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  width: 100%;
+  padding: 0;
+}
+
+.chat-preview-tools {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px 4px;
+  border-radius: 9999px;
+  background-color: rgba(26, 25, 22, 0.80);
+  backdrop-filter: blur(22px);
+  -webkit-backdrop-filter: blur(22px);
+  box-shadow:
+    0 6px 18px rgba(0, 0, 0, 0.50),
+    inset 0 1px 0.5px rgba(255, 250, 235, 0.10);
+}
+
+.chat-preview-tool-btn {
+  position: relative;
+  width: 36px;
+  height: 36px;
+  min-width: 36px;
+  min-height: 36px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  background-color: transparent;
+  color: rgba(235, 230, 218, 0.64);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: background-color 0.14s ease, color 0.14s ease, transform 0.1s ease, opacity 0.14s ease;
+}
+
+.chat-preview-tool-btn:active:not(:disabled) {
+  background-color: rgba(255, 250, 235, 0.08);
+  color: #F5F3EE;
+  transform: scale(0.9);
+}
+
+.chat-preview-tool-btn.is-clear:active:not(:disabled) {
+  background-color: rgba(255, 69, 58, 0.14);
+  color: #FF453A;
+}
+
+.chat-preview-tool-btn:disabled {
+  opacity: 0.34;
+  pointer-events: none;
+}
+
+.chat-preview-tool-btn.is-done {
+  color: #F5F3EE;
+}
+
+.chat-preview-tool-btn svg {
+  width: 17px;
+  height: 17px;
+  stroke: currentColor;
+  fill: none;
+  stroke-width: 1.85;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  pointer-events: none;
+}
+
+.chat-preview-tool-btn svg * {
+  stroke-width: inherit;
+}
+
+/* Bottom Row: 60px Input Capsule + 60px Back (<) + 60px Exit History (X) */
+.chat-preview-dock-row {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+  width: 100%;
+  transition: gap 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.chat-preview-panel.is-kb-input .chat-preview-dock-row {
+  gap: 0;
+}
+
 .chat-preview-input-row {
   position: relative;
   isolation: isolate;
+  flex: 1 1 auto;
+  min-width: 0;
   display: flex;
   align-items: center;
-  width: 100%;
-  min-height: var(--menu-item-h, 44px);
-  padding: 6px 16px;
-  border-radius: var(--radius-pill);
-  background-color: var(--note-mode-input-bg);
-  background-image: none;
-  backdrop-filter: blur(20px);
-  -webkit-backdrop-filter: blur(20px);
-  box-shadow: inset 0 0.5px 0 rgba(232, 234, 246, 0.06);
+  min-height: 60px;
+  padding: 10px 10px 10px 18px;
+  border-radius: 30px;
+  background-image: linear-gradient(
+    180deg,
+    rgba(38, 36, 32, 0.74) 0%,
+    rgba(22, 21, 19, 0.82) 55%,
+    rgba(28, 27, 24, 0.76) 100%
+  );
+  background-color: transparent;
+  backdrop-filter: blur(28px) saturate(160%);
+  -webkit-backdrop-filter: blur(28px) saturate(160%);
+  box-shadow:
+    0 12px 30px rgba(0, 0, 0, 0.65),
+    inset 0 1px 0.5px rgba(255, 244, 214, 0.14),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.50);
   overflow: hidden;
-  transition: border-radius 0.18s ease;
+  transition:
+    border-radius 0.20s ease,
+    box-shadow 0.20s ease,
+    padding 0.18s ease;
 }
 
-.chat-preview-input-row::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  border-radius: inherit;
-  padding: 1px;
-  pointer-events: none;
-  z-index: 4;
-  background: linear-gradient(
-    135deg,
-    rgba(232, 234, 246, 0.22) 0%,
-    rgba(232, 234, 246, 0.085) 24%,
-    rgba(232, 234, 246, 0.022) 50%,
-    rgba(232, 234, 246, 0.08) 76%,
-    rgba(232, 234, 246, 0.19) 100%
-  );
-  -webkit-mask:
-    linear-gradient(#fff 0 0) content-box,
-    linear-gradient(#fff 0 0);
-  -webkit-mask-composite: xor;
-  mask:
-    linear-gradient(#fff 0 0) content-box,
-    linear-gradient(#fff 0 0);
-  mask-composite: exclude;
+.chat-preview-input-row:focus-within {
+  box-shadow:
+    0 12px 30px rgba(0, 0, 0, 0.65),
+    inset 0 1px 0.5px rgba(255, 214, 10, 0.32),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.50);
 }
 
 .chat-preview-input-row.is-expanded {
-  display: flex;
-  align-items: stretch;
-  padding: 7px 16px;
-  border-radius: 23px;
+  align-items: flex-end;
+  padding: 10px 10px 10px 18px;
+  border-radius: 26px;
 }
 
 .chat-preview-input {
+  flex: 1 1 auto;
   min-width: 0;
   width: 100%;
-  min-height: 32px;
+  min-height: 24px;
   max-height: 164px;
-  padding: 5px 2px;
+  padding: 4px 2px;
   border-radius: 0;
   background-color: transparent;
-  color: var(--note-mode-input-text);
-  caret-color: var(--note-mode-input-text);
-  font-family: var(--font-sans);
+  color: #F5F3EE;
+  caret-color: #FFD60A;
+  font-family: var(--chat-font-sans);
   font-size: 16px !important;
   line-height: 22px;
   resize: none;
@@ -2054,147 +2212,159 @@ html.t2-collapsed.is-t2-feed-anim .chat-feed {
 }
 
 .chat-preview-input::placeholder {
-  color: var(--note-mode-input-placeholder);
+  color: rgba(235, 230, 218, 0.34);
 }
 
-.chat-preview-toolbar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  min-height: 40px;
-  width: 100%;
-  padding: 0 2px;
-}
-
-.chat-preview-tools {
-  display: inline-flex;
-  align-items: center;
-  gap: 10px;
-  flex-shrink: 0;
-}
-
-.chat-preview-tool-btn,
+/* Inline Send Arrow inside Input Pill: hidden when empty, pops in as Amber #E5B84B circle on text */
 .chat-preview-send-btn {
   position: relative;
-  width: 40px;
+  flex: 0 0 auto;
+  width: 0;
+  min-width: 0;
   height: 40px;
-  min-width: 40px;
   min-height: 40px;
-  flex-shrink: 0;
+  margin-left: 0;
+  padding: 0;
   border-radius: 50%;
-  background-color: var(--note-mode-tool-bg);
-  color: var(--note-mode-tool-icon);
-  box-shadow: inset 0 0.5px 0 rgba(232, 234, 246, 0.08);
+  background-color: transparent;
+  color: rgba(235, 230, 218, 0.22);
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  transition: background-color 0.14s ease, color 0.14s ease, transform 0.1s ease, opacity 0.14s ease;
-}
-
-.chat-preview-send-btn {
-  opacity: 0.36;
+  opacity: 0;
+  overflow: hidden;
+  pointer-events: none;
+  transform: scale(0.5);
+  transition:
+    width 0.22s cubic-bezier(0.22, 1, 0.36, 1),
+    margin-left 0.22s cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 0.16s ease,
+    transform 0.28s cubic-bezier(0.34, 1.48, 0.64, 1),
+    background-color 0.16s ease,
+    color 0.16s ease;
 }
 
 .chat-preview-send-btn.ready {
+  width: 40px;
+  min-width: 40px;
+  margin-left: 8px;
+  background-color: #E5B84B;
+  color: #111110;
   opacity: 1;
-  color: var(--note-mode-tool-icon);
+  pointer-events: auto;
+  transform: scale(1);
 }
 
-.chat-preview-tool-btn:active:not(:disabled),
 .chat-preview-send-btn.ready:active:not(:disabled) {
-  background-color: var(--note-mode-tool-active-bg);
-  color: var(--note-mode-tool-icon);
-  transform: scale(0.9);
+  background-color: #D6A93E;
+  color: #111110;
+  transform: scale(0.91);
 }
 
-.chat-preview-tool-btn:disabled,
-.chat-preview-send-btn:disabled {
-  opacity: 0.36;
+.chat-preview-send-btn.ready:disabled {
+  background-color: transparent;
+  color: rgba(235, 230, 218, 0.22);
+  opacity: 1;
   pointer-events: none;
 }
 
-.chat-preview-tool-btn.is-done {
-  color: var(--note-mode-tool-icon);
-}
-
-.chat-preview-tool-btn svg,
 .chat-preview-send-btn svg {
-  width: 18px;
-  height: 18px;
+  width: 20px;
+  height: 20px;
   stroke: currentColor;
   fill: none;
-  stroke-width: 1.85;
+  stroke-width: 2.2;
   stroke-linecap: round;
   stroke-linejoin: round;
+  flex-shrink: 0;
   pointer-events: none;
 }
 
-.chat-preview-tool-btn svg *,
-.chat-preview-send-btn svg * {
-  stroke-width: inherit;
+/* Right Circular Action Pair (60px Back < & 60px Close History X) — hides on keyboard focus */
+.chat-preview-dock-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  width: 128px;
+  flex: 0 0 auto;
+  overflow: visible;
+  opacity: 1;
+  transform: scale(1);
+  transform-origin: right center;
+  transition:
+    width 0.24s cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 0.16s ease,
+    transform 0.24s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-.chat-preview-mode-actions {
-  margin-top: 6px;
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  width: 100%;
-}
-
-.chat-preview-mode-btn {
-  position: relative;
-  width: 100%;
-  height: var(--menu-item-h, 44px);
-  min-height: var(--menu-item-h, 44px);
-  padding: 0 18px;
-  border-radius: var(--radius-pill);
-  background-color: var(--note-mode-btn-bg);
-  color: var(--note-mode-btn-text);
-  font-family: var(--font-sans);
-  font-size: 15px;
-  font-weight: 500;
-  line-height: 1;
-  letter-spacing: -0.01em;
-  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.45);
+.chat-preview-panel.is-kb-input .chat-preview-dock-actions {
+  width: 0;
+  gap: 0;
+  opacity: 0;
   overflow: hidden;
-  display: flex;
+  pointer-events: none;
+  transform: scale(0.84);
+}
+
+.chat-preview-dock-btn {
+  width: 60px;
+  height: 60px;
+  min-width: 60px;
+  min-height: 60px;
+  flex: 0 0 60px;
+  border-radius: 50%;
+  display: inline-flex;
   align-items: center;
   justify-content: center;
   transition: background-color 0.14s ease, color 0.14s ease, transform 0.1s ease;
 }
 
-.chat-preview-mode-btn::before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  border-radius: inherit;
-  padding: 1px;
-  pointer-events: none;
-  z-index: 2;
-  background: linear-gradient(
-    135deg,
-    rgba(255, 255, 255, 0.25) 0%,
-    rgba(255, 255, 255, 0.09) 24%,
-    rgba(255, 255, 255, 0.02) 50%,
-    rgba(255, 255, 255, 0.09) 76%,
-    rgba(255, 255, 255, 0.23) 100%
-  );
-  -webkit-mask:
-    linear-gradient(#fff 0 0) content-box,
-    linear-gradient(#fff 0 0);
-  -webkit-mask-composite: xor;
-  mask:
-    linear-gradient(#fff 0 0) content-box,
-    linear-gradient(#fff 0 0);
-  mask-composite: exclude;
+.chat-preview-dock-btn:active {
+  transform: scale(0.91);
 }
 
-.chat-preview-mode-btn:active {
-  background-color: var(--note-mode-btn-active-bg);
-  color: var(--note-mode-btn-text);
-  transform: scale(0.985);
+.chat-preview-dock-btn svg {
+  width: 23px;
+  height: 23px;
+  stroke: currentColor;
+  fill: none;
+  stroke-width: 2.15;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  display: block;
+  pointer-events: none;
+}
+
+/* Back to History (<) — Warm Smoked Glass */
+.chat-preview-dock-btn.is-back {
+  background-color: rgba(30, 29, 26, 0.84);
+  backdrop-filter: blur(24px);
+  -webkit-backdrop-filter: blur(24px);
+  box-shadow:
+    0 10px 24px rgba(0, 0, 0, 0.60),
+    inset 0 1px 0.5px rgba(255, 250, 235, 0.13);
+  color: #E8E5DC;
+}
+
+.chat-preview-dock-btn.is-back:active {
+  background-color: rgba(46, 44, 39, 0.92);
+  color: #F5F3EE;
+}
+
+.chat-preview-dock-btn.is-back svg {
+  transform: translateX(-1px);
+}
+
+/* Exit History (X) — Variant A: Warm Ivory #E8E5DC / #111110 */
+.chat-preview-dock-btn.is-exit {
+  background-color: #E8E5DC;
+  color: #111110;
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.56);
+}
+
+.chat-preview-dock-btn.is-exit:active {
+  background-color: #D8D4C9;
+  color: #111110;
 }
 
 .chat-preview-empty {
@@ -2205,26 +2375,31 @@ html.t2-collapsed.is-t2-feed-anim .chat-feed {
   color: var(--note-mode-muted);
 }
 
+/* User Transcript Bubble (#1C1C1A warm matte graphite + subtle top catchlight) */
 .chat-preview-feed .msg-user-card {
   max-width: 90%;
-  background-color: var(--note-mode-bubble-bg);
-  box-shadow: inset 0 0 0 1px var(--note-mode-bubble-border);
-  border-radius: 16px;
-  padding: 10px 13px;
+  background-color: var(--note-mode-bubble-bg, #1C1C1A);
+  box-shadow: inset 0 1px 0 rgba(255, 250, 235, 0.05);
+  border-radius: 18px;
+  padding: 11px 14px;
 }
 
-/* Note card in Note Mode — shares --note-mode-bubble-bg with user bubble, decoupled from main chat */
+/* Note Card (#1E1B14 amber-tinted graphite + 3px #E5B84B left spine & warm top catchlight) */
 .chat-preview-feed .msg-note-card {
-  background-color: var(--note-mode-bubble-bg);
-  padding: 10px 14px 12px 16px;
+  background-color: var(--note-mode-note-bg, #1E1B14);
+  box-shadow:
+    inset 3px 0 0 #E5B84B,
+    inset 0 1px 0 rgba(255, 214, 10, 0.10);
+  border-radius: 16px;
+  padding: 11px 15px 13px 17px;
 }
 
 .chat-preview-feed .msg-note-card::before {
-  background-color: var(--note-mode-bubble-bar);
+  display: none;
 }
 
 .chat-preview-feed .msg-note-label {
-  color: var(--note-mode-bubble-label);
+  color: var(--note-mode-bubble-label, rgba(229, 184, 75, 0.72));
 }
 
 .chat-preview-feed .msg-note-edit-btn.is-cancel {
@@ -2237,12 +2412,13 @@ html.t2-collapsed.is-t2-feed-anim .chat-feed {
 }
 
 .chat-preview-feed .msg-note-edit-btn.is-save {
-  background-color: var(--note-mode-btn-bg);
-  color: var(--note-mode-btn-text);
+  background-color: #E5B84B;
+  color: #111110;
+  font-weight: 600;
 }
 
 .chat-preview-feed .msg-note-edit-btn.is-save:active {
-  background-color: var(--note-mode-btn-active-bg);
+  background-color: #D6A93E;
 }
 
 .chat-preview-feed .archive-load-banner {
@@ -2256,22 +2432,33 @@ html.t2-collapsed.is-t2-feed-anim .chat-feed {
 }
 
 .chat-preview-feed .msg-collapsible {
-  --msg-collapsed-h: calc(17px * 1.5 * 3);
-  --msg-fade-h: calc(17px * 1.5 * 1.25);
+  --msg-collapsed-h: calc(16.5px * 1.52 * 3);
+  --msg-fade-h: calc(16.5px * 1.52 * 1.25);
 }
 
 .chat-preview-feed .msg-user-card .msg-collapsible::after,
-.chat-preview-feed .msg-user-card .clamped::after,
+.chat-preview-feed .msg-user-card .clamped::after {
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--note-mode-bubble-bg, #1C1C1A) 0%, transparent) 0%,
+    color-mix(in srgb, var(--note-mode-bubble-bg, #1C1C1A) 8%, transparent) 28%,
+    color-mix(in srgb, var(--note-mode-bubble-bg, #1C1C1A) 28%, transparent) 56%,
+    color-mix(in srgb, var(--note-mode-bubble-bg, #1C1C1A) 54%, transparent) 80%,
+    color-mix(in srgb, var(--note-mode-bubble-bg, #1C1C1A) 76%, transparent) 92%,
+    var(--note-mode-bubble-bg, #1C1C1A) 100%
+  );
+}
+
 .chat-preview-feed .msg-note-card .msg-collapsible::after,
 .chat-preview-feed .msg-note-card .clamped::after {
   background: linear-gradient(
     180deg,
-    color-mix(in srgb, var(--note-mode-bubble-bg) 0%, transparent) 0%,
-    color-mix(in srgb, var(--note-mode-bubble-bg) 8%, transparent) 28%,
-    color-mix(in srgb, var(--note-mode-bubble-bg) 28%, transparent) 56%,
-    color-mix(in srgb, var(--note-mode-bubble-bg) 54%, transparent) 80%,
-    color-mix(in srgb, var(--note-mode-bubble-bg) 76%, transparent) 92%,
-    var(--note-mode-bubble-bg) 100%
+    color-mix(in srgb, var(--note-mode-note-bg, #1E1B14) 0%, transparent) 0%,
+    color-mix(in srgb, var(--note-mode-note-bg, #1E1B14) 8%, transparent) 28%,
+    color-mix(in srgb, var(--note-mode-note-bg, #1E1B14) 28%, transparent) 56%,
+    color-mix(in srgb, var(--note-mode-note-bg, #1E1B14) 54%, transparent) 80%,
+    color-mix(in srgb, var(--note-mode-note-bg, #1E1B14) 76%, transparent) 92%,
+    var(--note-mode-note-bg, #1E1B14) 100%
   );
 }
 
@@ -2279,42 +2466,47 @@ html.t2-collapsed.is-t2-feed-anim .chat-feed {
 .chat-preview-feed .ai-content.clamped::after {
   background: linear-gradient(
     180deg,
-    color-mix(in srgb, var(--note-mode-bg) 0%, transparent) 0%,
-    color-mix(in srgb, var(--note-mode-bg) 8%, transparent) 28%,
-    color-mix(in srgb, var(--note-mode-bg) 28%, transparent) 56%,
-    color-mix(in srgb, var(--note-mode-bg) 54%, transparent) 80%,
-    color-mix(in srgb, var(--note-mode-bg) 76%, transparent) 92%,
-    var(--note-mode-bg) 100%
+    color-mix(in srgb, var(--note-mode-bg, #111110) 0%, transparent) 0%,
+    color-mix(in srgb, var(--note-mode-bg, #111110) 8%, transparent) 28%,
+    color-mix(in srgb, var(--note-mode-bg, #111110) 28%, transparent) 56%,
+    color-mix(in srgb, var(--note-mode-bg, #111110) 54%, transparent) 80%,
+    color-mix(in srgb, var(--note-mode-bg, #111110) 76%, transparent) 92%,
+    var(--note-mode-bg, #111110) 100%
   );
 }
 
 .chat-preview-feed .msg-body {
-  font-size: 17px;
-  line-height: 1.5;
-  font-variation-settings: "opsz" 17;
-  color: var(--note-mode-text);
+  font-family: var(--chat-font-sans);
+  font-size: 16.5px;
+  line-height: 1.52;
+  letter-spacing: 0em;
+  font-variation-settings: normal;
+  color: var(--note-mode-text, #D2D2CC);
 }
 
 .chat-preview-feed .msg-user-card .msg-body {
-  color: var(--note-mode-bubble-text);
+  color: var(--note-mode-bubble-text, #DCDCD6);
 }
 
 .chat-preview-feed .msg-note-card .msg-body {
-  color: var(--note-mode-note-text);
+  color: var(--note-mode-note-text, #F4EFE4);
 }
 
 .chat-preview-feed .ai-content strong {
-  color: var(--note-mode-strong);
+  color: var(--note-mode-strong, #F5F3EE);
+  font-weight: 590;
 }
 
 .chat-preview-feed .msg-body code {
-  font-size: 15px;
+  font-family: var(--chat-font-mono);
+  font-size: 14.5px;
   background-color: var(--note-mode-deep-bg);
   color: var(--note-mode-code-text);
 }
 
 .chat-preview-feed .code-block-wrap {
   background-color: var(--note-mode-deep-bg);
+  box-shadow: inset 0 0 0 1px rgba(255, 250, 235, 0.05);
 }
 
 .chat-preview-feed .code-block-head {
@@ -7161,17 +7353,18 @@ body.hands-free-active.hf-input-locked .t2-scrub-bar {
 
 /* Note Mode variant seamlessly matched to --note-mode-bg / .chat-preview-input-row */
 .chat-search-bar.is-preview-search {
-  background-color: var(--note-mode-bg);
-  padding: 0 16px 10px;
+  background-color: var(--note-mode-bg, #111110);
+  padding: 8px 16px 10px;
+  box-shadow: inset 0 -1px 0 rgba(255, 250, 235, 0.05);
 }
 
 .chat-search-bar.is-preview-search .chat-search-pill {
-  background-color: var(--note-mode-input-bg);
+  background-color: var(--note-mode-input-bg, #22211F);
 }
 
 .chat-search-bar.is-preview-search .chat-search-input {
-  color: var(--note-mode-input-text);
-  caret-color: var(--note-mode-input-text);
+  color: var(--note-mode-input-text, #F5F3EE);
+  caret-color: #FFD60A;
 }
 
 .chat-search-bar.is-preview-search .chat-search-input::placeholder {
@@ -7225,11 +7418,11 @@ html.cs-override {
   --chat-user-bubble-border: var(--cs-bubble-border, var(--panel-plaque-bg));
   --persona-picker-bg: var(--cs-persona-picker-bg, #292929);
   --voice-picker-bg: var(--cs-voice-picker-bg, #292929);
-  --note-mode-bg: var(--cs-note-bg, #151515);
-  --note-mode-bubble-bg: var(--cs-note-bubble-bg, #1f1f1f);
-  --note-mode-bubble-border: var(--cs-note-bubble-border, #2d2d2d);
-  --note-mode-input-bg: var(--cs-note-input-bg, #252525);
-  --note-mode-btn-bg: var(--cs-note-btn-bg, #212121);
+  --note-mode-bg: var(--cs-note-bg, #111110);
+  --note-mode-bubble-bg: var(--cs-note-bubble-bg, #1C1C1A);
+  --note-mode-bubble-border: var(--cs-note-bubble-border, rgba(255, 250, 235, 0.05));
+  --note-mode-input-bg: var(--cs-note-input-bg, #22211F);
+  --note-mode-btn-bg: var(--cs-note-btn-bg, rgba(30, 29, 26, 0.84));
   --chat-header-icon: var(--cs-header-icon, #d1d1d1);
   --brand-logo-color: var(--cs-brand-logo, #d1d1d1);
   --panel-accordion-color: var(--cs-accordion-bright, #ececef);
@@ -7274,6 +7467,10 @@ html.cs-override.cs-bubble-light #chatFeed .msg-note-card::before {
 }
 
 /* Note Mode Auto-Inversion (driven strictly by Note Mode OKLab lightness flags) */
+html.cs-override.cs-note-light .chat-preview-title {
+  color: color-mix(in srgb, var(--note-mode-bg) 10%, #000000);
+}
+
 html.cs-override.cs-note-light {
   --note-mode-text: color-mix(in srgb, var(--note-mode-bg) 14%, #000000);
   --note-mode-strong: color-mix(in srgb, var(--note-mode-bg) 6%, #000000);
