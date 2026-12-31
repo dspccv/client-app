@@ -7442,54 +7442,65 @@ html.cs-override .fab-cluster.is-preview-mode:not([data-fab-dir="static"]) .fab-
      playback progress line (gray buffered chunks + bright white active playback)
    ========================================================================== */
 :root {
-  /* "System" button style — 1:1 iOS 26 '<' plaque (#141414 neutral smoked glass + directional 135deg rim) */
-  --sys-btn-bg: rgba(24, 24, 24, 0.84);
-  --sys-btn-bg-press: rgba(44, 44, 44, 0.90);
-  --sys-btn-blur: blur(18px) saturate(115%);
-  --sys-btn-color: rgba(255, 255, 255, 0.94);
+  /* "System" button style — 1:1 iOS 26 '<' plaque (#141414 neutral smoked glass + exact conic/capsule diagonal specular rim) */
+  --sys-btn-bg: rgba(22, 22, 22, 0.91);
+  --sys-btn-bg-press: rgba(44, 44, 44, 0.94);
+  --sys-btn-blur: blur(16px) saturate(110%);
+  --sys-btn-color: rgba(235, 235, 245, 0.86);
+  --sys-btn-color-bright: rgba(255, 255, 255, 0.94);
   --sys-btn-shadow: 0 2px 10px rgba(0, 0, 0, 0.36);
+  --sys-btn-rim-w: 1.25px;
   --sys-btn-rim:
     radial-gradient(
-      ellipse 46% 64% at 12% 16%,
-      rgba(255, 255, 255, 0.125) 0%,
-      rgba(255, 255, 255, 0.052) 52%,
+      56px 48px at 0% 0%,
+      rgba(255, 255, 255, 0.115) 0%,
+      rgba(255, 255, 255, 0.046) 52%,
       rgba(255, 255, 255, 0) 100%
     ),
     radial-gradient(
-      ellipse 44% 62% at 88% 84%,
-      rgba(255, 255, 255, 0.098) 0%,
-      rgba(255, 255, 255, 0.042) 52%,
+      54px 46px at 100% 100%,
+      rgba(255, 255, 255, 0.092) 0%,
+      rgba(255, 255, 255, 0.036) 52%,
       rgba(255, 255, 255, 0) 100%
+    ),
+    radial-gradient(
+      52px 44px at 100% 0%,
+      rgba(20, 20, 20, 0.95) 0%,
+      rgba(20, 20, 20, 0.62) 48%,
+      rgba(20, 20, 20, 0) 100%
+    ),
+    radial-gradient(
+      52px 44px at 0% 100%,
+      rgba(20, 20, 20, 0.95) 0%,
+      rgba(20, 20, 20, 0.62) 48%,
+      rgba(20, 20, 20, 0) 100%
     ),
     linear-gradient(
-      135deg,
-      rgba(255, 255, 255, 0.048) 0%,
-      rgba(255, 255, 255, 0.022) 24%,
-      rgba(255, 255, 255, 0) 50%,
-      rgba(255, 255, 255, 0.018) 76%,
-      rgba(255, 255, 255, 0.040) 100%
+      180deg,
+      rgba(255, 255, 255, 0.072) 0%,
+      rgba(255, 255, 255, 0.056) 50%,
+      rgba(255, 255, 255, 0.072) 100%
     );
-  --sys-btn-rim-circle:
-    radial-gradient(
-      ellipse 56% 56% at 16% 20%,
-      rgba(255, 255, 255, 0.130) 0%,
-      rgba(255, 255, 255, 0.055) 52%,
-      rgba(255, 255, 255, 0) 100%
-    ),
-    radial-gradient(
-      ellipse 54% 54% at 84% 80%,
-      rgba(255, 255, 255, 0.102) 0%,
-      rgba(255, 255, 255, 0.044) 52%,
-      rgba(255, 255, 255, 0) 100%
-    ),
-    linear-gradient(
-      135deg,
-      rgba(255, 255, 255, 0.052) 0%,
-      rgba(255, 255, 255, 0.024) 24%,
-      rgba(255, 255, 255, 0) 50%,
-      rgba(255, 255, 255, 0.020) 76%,
-      rgba(255, 255, 255, 0.042) 100%
-    );
+  --sys-btn-rim-circle: conic-gradient(
+    from 0deg at 50% 50%,
+    rgba(255, 255, 255, 0.072) 0deg,
+    rgba(255, 255, 255, 0.045) 25deg,
+    rgba(255, 255, 255, 0.008) 48deg,
+    rgba(255, 255, 255, 0.042) 70deg,
+    rgba(255, 255, 255, 0.068) 90deg,
+    rgba(255, 255, 255, 0.112) 118deg,
+    rgba(255, 255, 255, 0.126) 138deg,
+    rgba(255, 255, 255, 0.100) 160deg,
+    rgba(255, 255, 255, 0.068) 180deg,
+    rgba(255, 255, 255, 0.036) 205deg,
+    rgba(255, 255, 255, 0.008) 225deg,
+    rgba(255, 255, 255, 0.048) 250deg,
+    rgba(255, 255, 255, 0.082) 270deg,
+    rgba(255, 255, 255, 0.128) 295deg,
+    rgba(255, 255, 255, 0.145) 315deg,
+    rgba(255, 255, 255, 0.110) 340deg,
+    rgba(255, 255, 255, 0.072) 360deg
+  );
 
   --dock-glass-bg: rgba(25, 25, 28, 0.56);
   --dock-glass-composer-bg: rgba(25, 25, 28, 0.56);
@@ -8861,7 +8872,7 @@ html.cs-override .chat-search-bar:not(.is-preview-search) {
   backdrop-filter: var(--sys-btn-blur);
   -webkit-backdrop-filter: var(--sys-btn-blur);
   box-shadow: var(--sys-btn-shadow);
-  color: var(--sys-btn-color);
+  color: var(--sys-btn-color-bright);
   transition: background-color 0.14s ease, color 0.14s ease, transform 0.1s ease;
 }
 
@@ -8870,7 +8881,7 @@ html.cs-override .chat-search-bar:not(.is-preview-search) {
   position: absolute;
   inset: 0;
   border-radius: inherit;
-  padding: 1px;
+  padding: var(--sys-btn-rim-w, 1.25px);
   pointer-events: none;
   z-index: 2;
   background: var(--sys-btn-rim-circle);
@@ -8940,7 +8951,7 @@ html.cs-override .chat-search-bar:not(.is-preview-search) {
   position: absolute;
   inset: 0;
   border-radius: inherit;
-  padding: 1px;
+  padding: var(--sys-btn-rim-w, 1.25px);
   pointer-events: none;
   z-index: 2;
   background: var(--sys-btn-rim);
@@ -9905,7 +9916,7 @@ html.cs-override .top-header .gmt-chev {
 }
 
 html.cs-override .top-header .hdr-ico-btn {
-  color: var(--sys-btn-color);
+  color: var(--sys-btn-color-bright);
 }
 
 html.cs-override .top-header .hdr-ico-btn:active,
@@ -10285,13 +10296,13 @@ html.cs-override .mic-cancel-pill:active .rec-screen-hint {
   letter-spacing: -0.012em;
 }
 
-/* AI Response body text (16.5px / 25.5px, 400, 0em tracking for dark Cyrillic/Latin clarity) */
+/* AI Response & Main Chat body text (-apple-system, ui-sans-serif, 15px / 21.5px, 400, 0em tracking) */
 #chatFeed .msg-body {
   font-family: var(--chat-font-sans);
-  font-size: 16.5px;
-  line-height: 25.5px;
+  font-size: 15px;
+  line-height: 21.5px;
   font-weight: 400;
-  letter-spacing: 0;
+  letter-spacing: 0em;
   font-optical-sizing: auto;
   font-variation-settings: normal;
 }
@@ -10302,7 +10313,7 @@ html.cs-override .mic-cancel-pill:active .rec-screen-hint {
   font-weight: 590;
 }
 
-/* Markdown Headings (H1 22/28 · H2 19/25 · H3 17/23; 600, -0.02em) */
+/* Markdown Headings scaled to 15px/21.5px body (H1 20/26 · H2 17.5/23 · H3 16/21.5; 600, -0.02em) */
 #chatFeed .ai-content h1,
 #chatFeed .ai-content h2,
 #chatFeed .ai-content h3,
@@ -10313,28 +10324,28 @@ html.cs-override .mic-cancel-pill:active .rec-screen-hint {
 }
 
 #chatFeed .ai-content h1 {
-  font-size: 22px;
-  line-height: 28px;
-  margin: 18px 0 10px;
+  font-size: 20px;
+  line-height: 26px;
+  margin: 16px 0 9px;
 }
 
 #chatFeed .ai-content h2 {
-  font-size: 19px;
-  line-height: 25px;
-  margin: 16px 0 8px;
+  font-size: 17.5px;
+  line-height: 23px;
+  margin: 14px 0 7px;
 }
 
 #chatFeed .ai-content h3 {
-  font-size: 17px;
-  line-height: 23px;
-  margin: 14px 0 6px;
+  font-size: 16px;
+  line-height: 21.5px;
+  margin: 12px 0 6px;
 }
 
 #chatFeed .ai-content h4 {
-  font-size: 16.5px;
-  line-height: 23px;
+  font-size: 15px;
+  line-height: 21.5px;
   letter-spacing: -0.015em;
-  margin: 12px 0 6px;
+  margin: 10px 0 5px;
 }
 
 #chatFeed .ai-content h1:first-child,
@@ -10372,41 +10383,41 @@ html.cs-override .mic-cancel-pill:active .rec-screen-hint {
   margin-top: 0;
 }
 
-/* User bubble text (16px / 23px = 1.44x, 400, -0.005em) */
+/* User bubble text matched to main chat (-apple-system, ui-sans-serif, 15px / 21.5px, 400, 0em) */
 #chatFeed .msg-user-card .msg-body {
   font-family: var(--chat-font-sans);
-  font-size: 16px;
-  line-height: 23px;
+  font-size: 15px;
+  line-height: 21.5px;
   font-weight: 400;
-  letter-spacing: -0.005em;
+  letter-spacing: 0em;
 }
 
-/* 3-line collapsible clamp heights matched to 25.5px (AI) & 23px (User) line-heights */
+/* 3-line collapsible clamp heights matched to 21.5px line-height */
 #chatFeed .msg-collapsible {
-  --msg-collapsed-h: calc(25.5px * 3);
-  --msg-fade-h: calc(25.5px * 1.25);
+  --msg-collapsed-h: calc(21.5px * 3);
+  --msg-fade-h: calc(21.5px * 1.25);
 }
 
 #chatFeed .clamped {
-  max-height: calc(25.5px * 3);
+  max-height: calc(21.5px * 3);
 }
 
 #chatFeed .msg-user-card .msg-collapsible {
-  --msg-collapsed-h: calc(23px * 3);
-  --msg-fade-h: calc(23px * 1.25);
+  --msg-collapsed-h: calc(21.5px * 3);
+  --msg-fade-h: calc(21.5px * 1.25);
 }
 
 #chatFeed .msg-user-card .clamped {
-  max-height: calc(23px * 3);
+  max-height: calc(21.5px * 3);
 }
 
-/* Inline & block code (SF Mono 14px / 21px for optical x-height parity with 16.5px SF Pro) */
+/* Inline & block code (SF Mono 13px / 19.5px for optical x-height parity with 15px SF Pro) */
 #chatFeed .msg-body code,
 #chatFeed .ai-content pre,
 #chatFeed .ai-content pre code {
   font-family: var(--chat-font-mono);
-  font-size: 14px;
-  line-height: 21px;
+  font-size: 13px;
+  line-height: 19.5px;
   font-weight: 400;
   letter-spacing: 0;
   font-variation-settings: normal;

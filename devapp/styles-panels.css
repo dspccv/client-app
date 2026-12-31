@@ -9580,7 +9580,7 @@ html.cs-override #historyDrawer {
   pointer-events: none;
 }
 
-/* Large Apple-rhythm display title (calm OLED luminance matched to System buttons) */
+/* Large Apple-rhythm display title (bright white matching main header icons & Pinned) */
 #historyDrawer .audio-panel-title {
   min-height: 44px;
   display: inline-flex;
@@ -9591,7 +9591,7 @@ html.cs-override #historyDrawer {
   font-weight: 700;
   line-height: 1.12;
   letter-spacing: -0.028em;
-  color: rgba(235, 235, 245, 0.86);
+  color: var(--sys-btn-color-bright, rgba(255, 255, 255, 0.94));
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -9623,7 +9623,7 @@ html.cs-override #historyDrawer {
   position: absolute;
   inset: 0;
   border-radius: inherit;
-  padding: 1px;
+  padding: var(--sys-btn-rim-w, 1.25px);
   pointer-events: none;
   z-index: 3;
   background: var(--sys-btn-rim);
@@ -9747,7 +9747,7 @@ html.cs-override #historyDrawer {
   font-weight: 600;
   line-height: 1.18;
   letter-spacing: -0.024em;
-  color: rgba(235, 235, 245, 0.86);
+  color: var(--sys-btn-color-bright, rgba(255, 255, 255, 0.94));
 }
 
 #historyDrawer .history-pinned-count {
@@ -9760,12 +9760,12 @@ html.cs-override #historyDrawer {
 }
 
 #historyDrawer .history-pinned-trigger .chev {
-  width: 17px;
-  height: 17px;
+  width: 21px;
+  height: 21px;
   flex-shrink: 0;
-  stroke: rgba(180, 184, 198, 0.62);
+  stroke: var(--sys-btn-color-bright, rgba(255, 255, 255, 0.94));
   fill: none;
-  stroke-width: 2.15;
+  stroke-width: 2.6;
   stroke-linecap: round;
   stroke-linejoin: round;
   transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1);
@@ -10959,6 +10959,10 @@ html.cs-override #historyDrawer .history-dock-circle.history-exit-btn:active {
   }
   #historyDrawer .history-pinned-title {
     font-size: 21.5px;
+  }
+  #historyDrawer .history-pinned-trigger .chev {
+    width: 20px;
+    height: 20px;
   }
   #historyDrawer .history-dock-island.is-left {
     width: 150px;
