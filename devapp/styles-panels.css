@@ -10766,11 +10766,11 @@ html.cs-override #historyDrawer .chat-item.is-folder.has-color.selected:not(.is-
 #historyDrawer .history-dock-circle.history-exit-btn svg {
   position: relative;
   z-index: 1;
-  width: 24px;
-  height: 24px;
+  width: 25px;
+  height: 25px;
   stroke: currentColor;
   fill: none;
-  stroke-width: 2.3;
+  stroke-width: 2.85;
   stroke-linecap: round;
   stroke-linejoin: round;
   display: block;
