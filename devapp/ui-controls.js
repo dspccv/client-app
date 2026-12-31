@@ -878,6 +878,9 @@
   const dockFakeTextLayerEl = document.getElementById('dockFakeTextLayer');
   const historyPanelHeaderEl = document.getElementById('historyPanelHeader');
   const historyFakeTextLayerEl = document.getElementById('historyFakeTextLayer');
+  const historyBottomDockEl = document.getElementById('historyBottomDock');
+  const historyBottomDockBarEl = document.getElementById('historyBottomDockBar');
+  const historyDockFakeTextLayerEl = document.getElementById('historyDockFakeTextLayer');
   const t2ModesPairEl = tier2Row ? tier2Row.querySelector('.t2-modes-pair') : null;
   const glassRange = typeof document.createRange === 'function' ? document.createRange() : null;
 
@@ -887,11 +890,10 @@
     dockAgent: ['Message stream continues under glass', 'Refracted text lines behind controls'],
     dockPlayback: ['Audio playback stream flowing under frosted glass bar', 'Continuous typography refracted across the scrub pill'],
     scrollBtn: ['Scroll down', 'Chat stream'],
-    histFolder: ['Saved folder', 'Chat archive'],
-    histNewChat: ['New thread', 'History list'],
-    histTools: ['Conversation archive and saved threads under glass', 'Recent folders and pinned chats behind toolbar'],
-    histSort: ['Sort order', 'Date update'],
-    histClose: ['Close search', 'Return list']
+    histHdrPill: ['Share & sort threads', 'Archive actions'],
+    histDockLeft: ['Search archived chats and filter colors under glass', 'Recent folders and pinned threads behind dock'],
+    histDockCenter: ['New folder · New chat · Selection tools under glass', 'Pinned threads and archive actions behind capsule'],
+    histDockExit: ['Close history', 'Return chat']
   };
 
   function makeGlassTarget(cfgItem) {
@@ -919,11 +921,10 @@
   ].map(makeGlassTarget).filter(Boolean);
 
   const glassHistoryTargets = [
-    { key: 'histFolder', el: document.getElementById('historyNewFolderBtn'), hostEl: historyPanelHeaderEl, layerEl: historyFakeTextLayerEl },
-    { key: 'histNewChat', el: document.getElementById('historyNewChatBtn'), hostEl: historyPanelHeaderEl, layerEl: historyFakeTextLayerEl },
-    { key: 'histTools', el: document.getElementById('historyToolsPill'), hostEl: historyPanelHeaderEl, layerEl: historyFakeTextLayerEl },
-    { key: 'histSort', el: document.getElementById('historySortBtn'), hostEl: historyPanelHeaderEl, layerEl: historyFakeTextLayerEl },
-    { key: 'histClose', el: document.getElementById('historySearchCloseBtn'), hostEl: historyPanelHeaderEl, layerEl: historyFakeTextLayerEl }
+    { key: 'histHdrPill', el: document.getElementById('historyHeaderUtilityPill'), hostEl: historyPanelHeaderEl, layerEl: historyFakeTextLayerEl },
+    { key: 'histDockLeft', el: document.getElementById('historyDockLeft'), hostEl: historyBottomDockEl, layerEl: historyDockFakeTextLayerEl },
+    { key: 'histDockCenter', el: document.getElementById('historyDockCenter'), hostEl: historyBottomDockEl, layerEl: historyDockFakeTextLayerEl },
+    { key: 'histDockExit', el: document.getElementById('closeHistoryBtn'), hostEl: historyBottomDockEl, layerEl: historyDockFakeTextLayerEl }
   ].map(makeGlassTarget).filter(Boolean);
 
   const glassAllTargets = glassMainTargets.concat(glassHistoryTargets);
@@ -1041,23 +1042,23 @@
   }
 
   function syncHistoryGlassFakeText(nowMs, isOverride) {
-    if (!historyFakeTextLayerEl || glassHistoryTargets.length === 0) return;
+    if (glassHistoryTargets.length === 0) return;
     const isHistOpen = Boolean(historyDrawerEl && historyDrawerEl.classList.contains('open'));
+    const isDragging = Boolean(historyDrawerEl && historyDrawerEl.classList.contains('is-dragging-items'));
     const isPreviewOpen = Boolean(chatPreviewPanelEl && chatPreviewPanelEl.classList.contains('open'));
-    if (!isHistOpen || isPreviewOpen || state.handsFree || state.micState !== 'idle') {
+    if (!isHistOpen || isPreviewOpen || isDragging || state.handsFree || state.micState !== 'idle') {
       for (let i = 0; i < glassHistoryTargets.length; i++) hideGlassSlot(glassHistoryTargets[i]);
       return;
     }
 
-    if (isOverride) {
-      const menuHex = window.getComputedStyle(document.documentElement).getPropertyValue('--cs-menu-bg');
-      historyFakeTextLayerEl.classList.toggle('is-light-field', isDemoHexLight(menuHex));
-    } else {
-      historyFakeTextLayerEl.classList.remove('is-light-field');
-    }
+    const isLightMenu = isOverride
+      ? isDemoHexLight(window.getComputedStyle(document.documentElement).getPropertyValue('--cs-menu-bg'))
+      : false;
+    if (historyFakeTextLayerEl) historyFakeTextLayerEl.classList.toggle('is-light-field', isLightMenu);
+    if (historyDockFakeTextLayerEl) historyDockFakeTextLayerEl.classList.toggle('is-light-field', isLightMenu);
 
-    const hostRect = historyPanelHeaderEl ? historyPanelHeaderEl.getBoundingClientRect() : null;
-    if (!hostRect || hostRect.width <= 0 || hostRect.height <= 0) return;
+    const hdrRect = historyPanelHeaderEl ? historyPanelHeaderEl.getBoundingClientRect() : null;
+    const dockRect = historyBottomDockEl ? historyBottomDockEl.getBoundingClientRect() : null;
 
     const activeTargets = [];
     let minTop = Infinity;
@@ -1067,6 +1068,11 @@
       const t = glassHistoryTargets[i];
       if (!t.slot) continue;
       if (nowMs < t.holdHiddenUntil || t.el.hidden) {
+        hideGlassSlot(t);
+        continue;
+      }
+      const hostRect = t.hostEl === historyPanelHeaderEl ? hdrRect : dockRect;
+      if (!hostRect || hostRect.width <= 0 || hostRect.height <= 0) {
         hideGlassSlot(t);
         continue;
       }
@@ -1237,6 +1243,12 @@
       if (chatFeed) glassMo.observe(chatFeed, { childList: true, characterData: true, subtree: true });
       if (dom.chatListEl) glassMo.observe(dom.chatListEl, { childList: true });
       if (historyDrawerEl) glassMo.observe(historyDrawerEl, { attributes: true, attributeFilter: ['class'] });
+      if (historyBottomDockBarEl) {
+        const histDockMo = new MutationObserver(() => {
+          muteGlassTargetsDuringMotion(['histDockLeft', 'histDockCenter'], 230);
+        });
+        histDockMo.observe(historyBottomDockBarEl, { attributes: true, attributeFilter: ['class'] });
+      }
       if (chatPreviewPanelEl) glassMo.observe(chatPreviewPanelEl, { attributes: true, attributeFilter: ['class'] });
       if (drawer) glassMo.observe(drawer, { attributes: true, attributeFilter: ['class'] });
       if (audioPanel) glassMo.observe(audioPanel, { attributes: true, attributeFilter: ['class'] });
