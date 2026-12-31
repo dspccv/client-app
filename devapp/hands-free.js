@@ -13,7 +13,7 @@
   const ringBtnEl = document.getElementById('handsFreeRingBtn');
   const statusTextEl = document.getElementById('hfStatusText');
   const subTextEl = document.getElementById('hfSubText');
-  const handsFreeBtnEl = document.getElementById('handsFreeBtn');
+  const handsFreeBtnEl = document.getElementById('handsFreeBtn') || sendBtn;
   const micCancelPillEl = document.getElementById('micCancelPill');
   const recDeckEl = document.getElementById('recDeck');
 
@@ -622,6 +622,9 @@
         position: relative !important;
         z-index: 50 !important;
       }
+      body.hands-free-active:not(.hf-lift-pill) #t2PlaybackPill.is-playback-open {
+        z-index: 53 !important;
+      }
       body.hands-free-active:not(.hf-lift-pill) #ttsScrubBar {
         position: relative !important;
         z-index: 53 !important;
@@ -637,9 +640,6 @@
       body.hands-free-active:not(.hf-lift-pill) #autoTtsBtn svg {
         opacity: 0 !important;
       }
-      body.hands-free-active:not(.hf-lift-pill) #autoTtsBtn.is-active {
-        background-color: var(--dock-collapsed-btn-bg, #181818) !important;
-      }
 
       /* Open pill in Hands-Free (BOTH with and without custom background): lift #tier2Row above #hfMicScrim (53 > 52) */
       body.hands-free-active.hf-lift-pill #tier2Row {
@@ -648,10 +648,6 @@
       }
       body.hands-free-active.hf-lift-pill #tier2Row * {
         pointer-events: none !important;
-      }
-      body.hands-free-active.hf-lift-pill #handsFreeBtn {
-        pointer-events: auto !important;
-        cursor: pointer !important;
       }
       body.hands-free-active.hf-lift-pill #ttsScrubBar {
         pointer-events: auto !important;
@@ -1622,6 +1618,9 @@
 
     if (sendBtn) {
       sendBtn.classList.remove('ready', 'streaming');
+      sendBtn.classList.add('mode-handsfree', 'is-active');
+      sendBtn.setAttribute('aria-pressed', 'true');
+      sendBtn.setAttribute('aria-label', 'Exit Hands Free');
     }
   }
 
@@ -3612,6 +3611,7 @@
       if (!state.handsFree) return;
       e.preventDefault();
       e.stopImmediatePropagation();
+      exitHandsFree();
     }, true);
   }
 

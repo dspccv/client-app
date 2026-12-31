@@ -13,7 +13,7 @@
   const {
     idbGet, idbPut, persistSettings, clampAutoBackupIntervalMin, clampAutoBackupMaxFiles,
     normalizePinMode, getPinDigitLength, normalizePinHash, hashPinCode, isPinLockActive, syncPinLockCacheFlag,
-    clampColorSchemeAxis, clampColorSchemeRimWidth, clampColorSchemePercent, normalizeColorSchemeBgEdgeMode, normalizeColorScheme, applyColorScheme, normalizeHexColor,
+    clampColorSchemeAxis, clampColorSchemeRimWidth, clampColorSchemePercent, normalizeColorSchemeBgEdgeMode, computeDerivedChatBubbleBorder, normalizeColorScheme, applyColorScheme, normalizeHexColor,
     normalizeColorSchemePreset, normalizeColorSchemePresets, buildColorSchemePresetExportPayload, parseColorSchemePresetFile,
     sanitizeApiKey, normalizeEndpointUrl, normalizeSelfHostUrl, detectCustomApiProvider, getProviderDisplayLabel,
     normalizeCustomProviderEntries, normalizeGlobalSelfHost, normalizeCustomStt,
@@ -2480,7 +2480,7 @@
     '#1D272E', '#222C24', '#D8DCE4', '#ECE6DA'
   ]);
   const CS_BUBBLE_BORDER_QUICK_SWATCHES = Object.freeze([
-    '#191920', '#2D2D2D', '#3A3A3F', '#4A4D56',
+    '#30303B', '#2D2D2D', '#3A3A3F', '#4A4D56',
     '#3B3834', '#2E3D47', '#354238', '#C6CAD2'
   ]);
   const CS_PICKER_BG_QUICK_SWATCHES = Object.freeze([
@@ -3255,6 +3255,9 @@
     }
     const next = normalizeColorScheme(state.colorScheme);
     next[field.schemeKey] = norm;
+    if (kind === 'bubble' && typeof computeDerivedChatBubbleBorder === 'function') {
+      next.chatBubbleBorder = computeDerivedChatBubbleBorder(norm);
+    }
     applyColorScheme(next);
     syncColorSchemeUI();
     persistSettings(true);
@@ -3269,7 +3272,9 @@
     if (!scheme.override || (field.requiresGradient && scheme.chatGradient === false)) return;
     if (!APP.modal || typeof APP.modal.openSpectrumColorPicker !== 'function') return;
 
-    const defHex = COLOR_SCHEME_DEFAULTS[field.schemeKey];
+    const defHex = (kind === 'bubbleBorder' && typeof computeDerivedChatBubbleBorder === 'function')
+      ? computeDerivedChatBubbleBorder(scheme.chatBubbleBg)
+      : COLOR_SCHEME_DEFAULTS[field.schemeKey];
     const curHex = scheme[field.schemeKey] || defHex;
     const picked = await APP.modal.openSpectrumColorPicker({
       title: field.title,
@@ -3282,6 +3287,9 @@
     const norm = normalizeHexColor(picked) || defHex;
     const next = normalizeColorScheme(state.colorScheme);
     next[field.schemeKey] = norm;
+    if (kind === 'bubble' && typeof computeDerivedChatBubbleBorder === 'function') {
+      next.chatBubbleBorder = computeDerivedChatBubbleBorder(norm);
+    }
     applyColorScheme(next);
     syncColorSchemeUI();
     persistSettings(true);

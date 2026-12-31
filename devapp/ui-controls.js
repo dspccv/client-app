@@ -1951,14 +1951,7 @@
   }
 
   function syncAutoTtsDebossFilter() {
-    const grp = ensureAutoTtsDebossSvg();
-    if (!grp) return;
-    if (autoTtsDebossLastAttr !== '') {
-      autoTtsDebossLastAttr = '';
-      grp.removeAttribute('filter');
-    } else if (grp.hasAttribute('filter')) {
-      grp.removeAttribute('filter');
-    }
+    // Speaker Auto-Play icon switches waves <-> X natively via CSS without SVG filter wrapping
   }
 
   function applyTier2CollapsedState(collapsed) {
@@ -2175,7 +2168,7 @@
     tier2Row.addEventListener('pointerdown', (e) => {
       if (state.handsFree || state.micState !== 'idle' || state.micStarting) return;
       if (e.pointerType === 'mouse' && e.button !== 0) return;
-      if (e.target && e.target.closest && (e.target.closest('#ttsScrubBar') || e.target.closest('#handsFreeBtn'))) return;
+      if (e.target && e.target.closest && e.target.closest('#ttsScrubBar')) return;
       t2SwipePointerId = e.pointerId;
       t2StartX = e.clientX;
       t2StartY = e.clientY;
@@ -2905,17 +2898,21 @@
   /* =========================================================================
      4D. COMPOSER SEND / STOP & MIC RECORDING LOCK FLOW
      ========================================================================= */
-  const STOP_SQUARE_SVG =
-    '<rect x="5.4" y="5.4" width="13.2" height="13.2" rx="2.8"></rect>';
-  const SEND_ARROW_SVG =
-    '<path d="M12 18.5V6.6"></path><path d="M6.75 11.25L12 6L17.25 11.25"></path>';
-
   function syncSendButton() {
+    if (state.handsFree) {
+      sendBtn.classList.remove('ready', 'streaming');
+      sendBtn.classList.add('mode-handsfree', 'is-active');
+      sendBtn.setAttribute('aria-label', 'Exit Hands Free');
+      sendBtn.setAttribute('aria-pressed', 'true');
+      return;
+    }
+    sendBtn.classList.remove('is-active');
+    sendBtn.setAttribute('aria-pressed', 'false');
+
     if (state.generatingMsgId) {
-      sendBtn.classList.remove('ready');
+      sendBtn.classList.remove('ready', 'mode-handsfree');
       sendBtn.classList.add('streaming');
       sendBtn.setAttribute('aria-label', 'Stop');
-      sendIconSvg.innerHTML = STOP_SQUARE_SVG;
       if (APP.handsFree && typeof APP.handsFree.syncExternalState === 'function') {
         APP.handsFree.syncExternalState();
       }
@@ -2926,9 +2923,9 @@
     if (state.micState === 'recording') {
       sendBtn.disabled = false;
       sendBtn.removeAttribute('aria-disabled');
+      sendBtn.classList.remove('mode-handsfree');
       sendBtn.classList.add('ready');
       sendBtn.setAttribute('aria-label', 'Stop recording and send');
-      sendIconSvg.innerHTML = SEND_ARROW_SVG;
       return;
     }
 
@@ -2937,8 +2934,8 @@
       !state.micStarting &&
       (chatInput.value.trim().length > 0 || (state.pendingAttachments && state.pendingAttachments.length > 0));
     sendBtn.classList.toggle('ready', hasPayload);
-    sendBtn.setAttribute('aria-label', 'Send');
-    sendIconSvg.innerHTML = SEND_ARROW_SVG;
+    sendBtn.classList.toggle('mode-handsfree', !hasPayload);
+    sendBtn.setAttribute('aria-label', hasPayload ? 'Send' : 'Hands Free');
     if (APP.handsFree && typeof APP.handsFree.syncExternalState === 'function') {
       APP.handsFree.syncExternalState();
     }
@@ -3220,20 +3217,39 @@
     return Math.max(0.08, Math.min(0.95, Math.pow(combined, 1.15)));
   }
 
+  const t2PlaybackPillEl = document.getElementById('t2PlaybackPill');
+
+  function syncPlaybackPillExpanded(forceOpen = null) {
+    if (!t2PlaybackPillEl) return;
+    const isOpen = forceOpen !== null
+      ? Boolean(forceOpen)
+      : Boolean(state.ttsPlayingMsgId);
+    t2PlaybackPillEl.classList.toggle('is-playback-open', isOpen);
+  }
+
   if (bus && typeof bus.on === 'function') {
     bus.on('tts:playing', () => {
+      syncPlaybackPillExpanded(true);
       startAudioDockEqLoop();
     });
     bus.on('tts:paused', () => {
+      syncPlaybackPillExpanded(Boolean(state.ttsPlayingMsgId));
+      stopAudioDockEqLoop(false);
+    });
+    bus.on('tts:held', () => {
+      syncPlaybackPillExpanded(Boolean(state.ttsPlayingMsgId));
       stopAudioDockEqLoop(false);
     });
     bus.on('tts:stopped', () => {
+      syncPlaybackPillExpanded(false);
       stopAudioDockEqLoop(false);
     });
     bus.on('tts:ended', () => {
+      syncPlaybackPillExpanded(false);
       stopAudioDockEqLoop(false);
     });
     bus.on('handsfree:changed', (ev) => {
+      syncSendButton();
       if (ev && ev.active) {
         stopAudioDockEqLoop(true);
       } else if (state.ttsPlayingMsgId && !state.ttsPaused) {
@@ -3241,6 +3257,7 @@
       }
     });
   }
+  syncPlaybackPillExpanded();
 
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'hidden') {
@@ -3764,6 +3781,7 @@
   APP.ui = Object.assign(APP.ui || {}, {
     syncHeader: syncHeaderUI,
     syncSendButton,
+    syncPlaybackPill: syncPlaybackPillExpanded,
     updateComposerLayout,
     saveComposerDraft: writeComposerDraftNow,
     clearComposerDraft,
