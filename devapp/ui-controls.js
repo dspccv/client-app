@@ -133,7 +133,7 @@
     if (document.documentElement.classList.contains('t2-collapsed')) {
       return safeBot + 132 + lastFeedComposerExtraPx;
     }
-    return safeBot + 276 + lastFeedComposerExtraPx;
+    return safeBot + 78 + lastFeedComposerExtraPx;
   }
 
   function pulseFeedDockTransition(durationMs = 360) {
@@ -151,10 +151,7 @@
     const attachTray = document.getElementById('attachTray');
     const attachH = attachTray ? Math.round(attachTray.offsetHeight || 0) : 0;
     const capH = Math.round(composerCapsule.offsetHeight || 60);
-    const rawExtra = Math.max(0, (capH - 60) + attachH);
-    const extra = document.documentElement.classList.contains('t2-collapsed')
-      ? rawExtra
-      : Math.max(0, rawExtra - 140);
+    const extra = Math.max(0, (capH - 60) + attachH);
     if (extra === lastFeedComposerExtraPx) return;
     lastFeedComposerExtraPx = extra;
     if (animate) pulseFeedDockTransition(340);
@@ -333,12 +330,14 @@
     const vv = window.visualViewport;
     const vh = vv ? Math.round(vv.height) : window.innerHeight;
     const hdr = document.getElementById('topHeader');
-    const hdrBot = hdr ? Math.ceil(hdr.getBoundingClientRect().bottom) : Math.ceil(getTopSafeInsetPx() + 56);
+    const heroEl = !document.documentElement.classList.contains('t2-collapsed') ? document.getElementById('heroBanner') : null;
+    const heroBot = heroEl ? Math.ceil(heroEl.getBoundingClientRect().bottom) : 0;
+    const hdrBot = Math.max(heroBot, hdr ? Math.ceil(hdr.getBoundingClientRect().bottom) : Math.ceil(getTopSafeInsetPx() + 56));
     const attachTray = document.getElementById('attachTray');
     const attachH = attachTray ? Math.ceil(attachTray.offsetHeight || 0) : 0;
     const chromeH = 44 + 26 + 16 + attachH + 34;
     const avail = Math.floor(vh - hdrBot - chromeH);
-    return Math.max(76, Math.min(204, avail));
+    return Math.max(68, Math.min(204, avail));
   }
 
   function syncKbChatFeedPadding(pinBottom = false) {
@@ -1158,11 +1157,7 @@
 
     const isCollapsed = root.classList.contains('t2-collapsed');
     const isKbChat = document.body.classList.contains('kb-chat-open');
-    const bannerEl = document.getElementById('dockBanner');
-    const dockHasBannerImg = !isCollapsed && Boolean(
-      root.classList.contains('has-dock-banner-bg') ||
-      (bannerEl && bannerEl.classList.contains('has-banner-img'))
-    );
+    const inHeroBanner = !isCollapsed;
 
     const hdrRect = hdrEl ? hdrEl.getBoundingClientRect() : null;
     const dockRect = bottomDock ? bottomDock.getBoundingClientRect() : null;
@@ -1177,7 +1172,11 @@
         hideGlassSlot(t);
         continue;
       }
-      if (t.dock && (dockHasBannerImg || isKbChat)) {
+      if (inHeroBanner && (t.dock || t.hostEl === hdrEl)) {
+        hideGlassSlot(t);
+        continue;
+      }
+      if (t.dock && isKbChat) {
         hideGlassSlot(t);
         continue;
       }
@@ -2388,6 +2387,65 @@
     // Speaker Auto-Play icon switches waves <-> X natively via CSS without SVG filter wrapping
   }
 
+  const heroBannerEl = document.getElementById('heroBanner');
+  const heroPersonaSlotEl = document.getElementById('heroPersonaSlot');
+  const heroVoiceSlotEl = document.getElementById('heroVoiceSlot');
+  const heroPlaySlotEl = document.getElementById('heroPlaySlot');
+  const heroScrubSlotEl = document.getElementById('heroScrubSlot');
+  const heroAutoTtsSlotEl = document.getElementById('heroAutoTtsSlot');
+  const t2AgentPairEl = document.getElementById('t2AgentPair') || (tier2Row ? tier2Row.querySelector('.t2-agent-pair') : null);
+  const t2PlaybackRevealEl = document.getElementById('t2PlaybackReveal');
+  const scrubPlayBtnEl = dom.scrubPlayBtn || document.getElementById('scrubPlayBtn');
+  const ttsScrubBarEl = dom.ttsScrubBar || document.getElementById('ttsScrubBar');
+
+  function mountBannerControls(inBannerMode) {
+    if (heroBannerEl) {
+      heroBannerEl.setAttribute('aria-hidden', String(!inBannerMode));
+    }
+    if (inBannerMode) {
+      if (heroPersonaSlotEl && personaDockBtn && personaDockBtn.parentNode !== heroPersonaSlotEl) {
+        heroPersonaSlotEl.appendChild(personaDockBtn);
+      }
+      if (heroVoiceSlotEl && audioDockBtn && audioDockBtn.parentNode !== heroVoiceSlotEl) {
+        heroVoiceSlotEl.appendChild(audioDockBtn);
+      }
+      if (heroPlaySlotEl && scrubPlayBtnEl && scrubPlayBtnEl.parentNode !== heroPlaySlotEl) {
+        heroPlaySlotEl.appendChild(scrubPlayBtnEl);
+      }
+      if (heroScrubSlotEl && ttsScrubBarEl && ttsScrubBarEl.parentNode !== heroScrubSlotEl) {
+        heroScrubSlotEl.appendChild(ttsScrubBarEl);
+      }
+      if (heroAutoTtsSlotEl && autoTtsBtn && autoTtsBtn.parentNode !== heroAutoTtsSlotEl) {
+        heroAutoTtsSlotEl.appendChild(autoTtsBtn);
+      }
+    } else {
+      if (t2AgentPairEl) {
+        if (personaDockBtn && personaDockBtn.parentNode !== t2AgentPairEl) {
+          t2AgentPairEl.appendChild(personaDockBtn);
+        }
+        if (audioDockBtn && audioDockBtn.parentNode !== t2AgentPairEl) {
+          t2AgentPairEl.appendChild(audioDockBtn);
+        }
+      }
+      const pbPill = document.getElementById('t2PlaybackPill');
+      if (pbPill && autoTtsBtn && autoTtsBtn.parentNode !== pbPill) {
+        if (t2PlaybackRevealEl && t2PlaybackRevealEl.parentNode === pbPill) {
+          pbPill.insertBefore(autoTtsBtn, t2PlaybackRevealEl);
+        } else {
+          pbPill.appendChild(autoTtsBtn);
+        }
+      }
+      if (t2PlaybackRevealEl) {
+        if (scrubPlayBtnEl && scrubPlayBtnEl.parentNode !== t2PlaybackRevealEl) {
+          t2PlaybackRevealEl.appendChild(scrubPlayBtnEl);
+        }
+        if (ttsScrubBarEl && ttsScrubBarEl.parentNode !== t2PlaybackRevealEl) {
+          t2PlaybackRevealEl.appendChild(ttsScrubBarEl);
+        }
+      }
+    }
+  }
+
   function applyTier2CollapsedState(collapsed) {
     document.documentElement.classList.toggle('t2-collapsed', collapsed);
     if (tier2Row) {
@@ -2400,6 +2458,7 @@
         tier2Row.classList.remove('is-t2-morphing');
       }
     }
+    mountBannerControls(!collapsed);
     syncAutoTtsDebossFilter();
   }
 
@@ -2442,8 +2501,13 @@
     }
 
     if (changed) {
-      muteGlassTargetsDuringMotion(['dockAgent', 'dockPlayback'], 340);
-      requestAnimationFrame(syncPlaybackPillOpenWidth);
+      muteGlassTargetsDuringMotion(['dockAgent', 'dockPlayback', 'hdrLeft', 'hdrNew'], 340);
+      requestAnimationFrame(() => {
+        syncPlaybackPillOpenWidth();
+        if (next && typeof syncPlaybackPillExpanded === 'function') {
+          syncPlaybackPillExpanded();
+        }
+      });
     }
 
     if (changed && bus && typeof bus.emit === 'function') {
@@ -2698,6 +2762,99 @@
 
     tier2Row.addEventListener('transitionend', (e) => {
       if (e.target !== tier2Row || e.propertyName !== 'height') return;
+      syncFloatingPanelsPosition();
+      if (kbOverlayActive) syncViewport();
+      updateScrollBottomBtn();
+    });
+  }
+
+  if (heroBannerEl) {
+    const HERO_SWIPE_COLLAPSE_PX = 28;
+    let heroSwipePtrId = null;
+    let heroStartX = 0;
+    let heroStartY = 0;
+    let heroLockedDown = false;
+    let heroSwipeTriggered = false;
+    let heroSuppressClickUntil = 0;
+
+    const resetHeroSwipe = (suppressClick) => {
+      if (suppressClick) {
+        heroSuppressClickUntil = Date.now() + 450;
+      }
+      heroSwipePtrId = null;
+      heroLockedDown = false;
+      heroSwipeTriggered = false;
+      heroBannerEl.classList.remove('is-swiping');
+      heroBannerEl.style.setProperty('--hero-drag-y', '0px');
+    };
+
+    heroBannerEl.addEventListener('pointerdown', (e) => {
+      if (tier2Collapsed || state.handsFree || state.micState !== 'idle' || state.micStarting) return;
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
+      if (e.target && e.target.closest && e.target.closest('#ttsScrubBar')) return;
+      heroSwipePtrId = e.pointerId;
+      heroStartX = e.clientX;
+      heroStartY = e.clientY;
+      heroLockedDown = false;
+      heroSwipeTriggered = false;
+    }, { passive: true });
+
+    window.addEventListener('pointermove', (e) => {
+      if (heroSwipePtrId === null || e.pointerId !== heroSwipePtrId) return;
+      if (heroSwipeTriggered || tier2Collapsed) return;
+
+      const dx = e.clientX - heroStartX;
+      const dy = e.clientY - heroStartY;
+      const absX = Math.abs(dx);
+      const absY = Math.abs(dy);
+
+      if (!heroLockedDown) {
+        if (absX > 10 && absX >= absY) {
+          resetHeroSwipe(false);
+          return;
+        }
+        if (dy < 6 || absY <= absX * 1.15) return;
+        heroLockedDown = true;
+        heroBannerEl.classList.add('is-swiping');
+      }
+
+      if (dy <= 0) {
+        heroBannerEl.style.setProperty('--hero-drag-y', '0px');
+        return;
+      }
+
+      const dragY = Math.min(24, dy * 0.34);
+      heroBannerEl.style.setProperty('--hero-drag-y', `${dragY.toFixed(1)}px`);
+
+      if (dy >= HERO_SWIPE_COLLAPSE_PX) {
+        heroSwipeTriggered = true;
+        heroSuppressClickUntil = Date.now() + 480;
+        heroBannerEl.classList.remove('is-swiping');
+        heroBannerEl.style.setProperty('--hero-drag-y', '0px');
+        setTier2Collapsed(true);
+      }
+    }, { passive: true });
+
+    window.addEventListener('pointerup', (e) => {
+      if (heroSwipePtrId === null || e.pointerId !== heroSwipePtrId) return;
+      resetHeroSwipe(heroLockedDown || heroSwipeTriggered);
+    }, { passive: true });
+
+    window.addEventListener('pointercancel', (e) => {
+      if (heroSwipePtrId === null || e.pointerId !== heroSwipePtrId) return;
+      resetHeroSwipe(heroLockedDown || heroSwipeTriggered);
+    }, { passive: true });
+
+    heroBannerEl.addEventListener('click', (e) => {
+      if (Date.now() < heroSuppressClickUntil) {
+        e.preventDefault();
+        e.stopPropagation();
+        e.stopImmediatePropagation();
+      }
+    }, true);
+
+    heroBannerEl.addEventListener('transitionend', (e) => {
+      if (e.target !== heroBannerEl || e.propertyName !== 'height') return;
       syncFloatingPanelsPosition();
       if (kbOverlayActive) syncViewport();
       updateScrollBottomBtn();

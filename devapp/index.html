@@ -247,6 +247,37 @@
     </div>
 
     <!-- =====================================================================
+         1B. PINNED APPLE MUSIC-STYLE PERSONA HERO BANNER (Banner Mode)
+         ===================================================================== -->
+    <section class="hero-banner" id="heroBanner" aria-label="Persona banner" aria-hidden="true">
+      <div class="hero-banner-stage" id="heroBannerStage">
+        <div class="hero-banner-media" id="heroBannerMedia" aria-hidden="true">
+          <div class="hero-banner-img" id="heroBannerImg"></div>
+          <div class="hero-banner-blur" id="heroBannerBlur">
+            <span></span><span></span><span></span><span></span>
+          </div>
+          <div class="hero-banner-fade" id="heroBannerFade"></div>
+          <div class="hero-banner-top-scrim"></div>
+        </div>
+
+        <div class="hero-banner-overlay" id="heroBannerOverlay">
+          <div class="hero-persona-name" id="heroPersonaName">Persona 1</div>
+          <div class="hero-action-row" id="heroActionRow">
+            <div class="hero-action-slot is-left" id="heroLeftSlot" aria-hidden="true"></div>
+            <div class="hero-action-slot is-center" id="heroPersonaSlot"></div>
+            <div class="hero-action-slot is-right" id="heroVoiceSlot"></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="hero-player-row" id="heroPlayerRow">
+        <div class="hero-player-slot is-play" id="heroPlaySlot"></div>
+        <div class="hero-player-slot is-scrub" id="heroScrubSlot"></div>
+        <div class="hero-player-slot is-autotts" id="heroAutoTtsSlot"></div>
+      </div>
+    </section>
+
+    <!-- =====================================================================
          2. CHAT FEED (SEAMLESS #000000)
          ===================================================================== -->
     <main class="chat-feed" id="chatFeed"></main>
@@ -318,7 +349,7 @@
             <path id="t2PillRimStroke" fill="none" stroke="url(#t2PillRimGrad)" stroke-width="2" clip-path="url(#t2PillRimClip)" d=""></path>
           </svg>
         </div>
-        <div class="t2-agent-pair">
+        <div class="t2-agent-pair" id="t2AgentPair">
           <button class="tier2-btn t2-persona" id="personaDockBtn" aria-label="AI Persona">
             <img class="t2-persona-avatar-img" id="personaDockAvatarImg" alt="" draggable="false" hidden>
             <svg viewBox="0 0 24 24" aria-hidden="true">
