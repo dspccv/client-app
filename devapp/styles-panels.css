@@ -10026,8 +10026,8 @@ html.cs-override #historyDrawer {
   display: block;
 }
 
-/* Divider above first item in main list right after Pinned (at depth 0: start of its icon/title) */
-#historyDrawer #historyPinnedSection:not([hidden]) + .chat-list-section > #chatList > .chat-item:first-child > .chat-item-sep {
+/* Divider above first item in main list right after Pinned ONLY when Pinned accordion is collapsed */
+#historyDrawer #historyPinnedSection:not([hidden]):not(.is-open):not(:has(.history-pinned-collapse.open)) + .chat-list-section > #chatList > .chat-item:first-child > .chat-item-sep {
   display: block;
 }
 

@@ -45,6 +45,9 @@
   const pinnedLinkExpandedFolderIds = new Set();
 
   function syncPinnedAccordionUI() {
+    if (historyPinnedSection) {
+      historyPinnedSection.classList.toggle('is-open', pinnedAccordionOpen);
+    }
     if (historyPinnedToggleBtn) {
       historyPinnedToggleBtn.classList.toggle('open', pinnedAccordionOpen);
       historyPinnedToggleBtn.setAttribute('aria-expanded', String(pinnedAccordionOpen));
@@ -163,28 +166,27 @@
 
   let chatPropsChatId = null;
 
-  const DEFAULT_FOLDER_COLOR = '#76bde9';
+  const DEFAULT_FOLDER_COLOR = '#78bfe9';
   const DEFAULT_CHAT_COLOR = String((APP.modal && APP.modal.DEFAULT_CHAT_COLOR) || '#000000').toLowerCase();
   const newChatBtn = document.getElementById('btn-new-chat');
   const historyBtn = document.getElementById('btn-history');
 
   /* 1:1 34x27 razor-sharp Apple iOS 26 Files folder:
-     - Layer 1 (.folder-svg-back): back tab plate + stationary crisp white paper sheet
-     - Layer 2 (.folder-svg-flap): front blue flap that smoothly hinges open in 3D via CSS */
+     - Layer 1 (.folder-svg-back): low-tab back plate + stationary crisp white paper sheet
+     - Layer 2 (.folder-svg-flap): front flap that smoothly tilts open via CSS while paper stays still */
   const SOLID_FOLDER_ICON =
     '<svg class="folder-svg-back" viewBox="0 0 34 27" shape-rendering="geometricPrecision" aria-hidden="true">' +
-      '<path d="M0.5 3C0.5 1.62 1.62 0.5 3 0.5H10.6C11.65 0.5 12.35 0.92 13.05 1.82L13.75 2.7C14.25 3.28 14.92 3.5 15.75 3.5H31C32.38 3.5 33.5 4.62 33.5 6V24C33.5 25.38 32.38 26.5 31 26.5H3C1.62 26.5 0.5 25.38 0.5 24V3Z" fill="currentColor"/>' +
-      '<path d="M0.5 3C0.5 1.62 1.62 0.5 3 0.5H10.6C11.65 0.5 12.35 0.92 13.05 1.82L13.75 2.7C14.25 3.28 14.92 3.5 15.75 3.5H31C32.38 3.5 33.5 4.62 33.5 6V24C33.5 25.38 32.38 26.5 31 26.5H3C1.62 26.5 0.5 25.38 0.5 24V3Z" fill="url(#folderBackShade)"/>' +
-      '<path class="folder-rim-layer" d="M0.85 5.4V3C0.85 1.82 1.82 0.85 3 0.85H10.6C11.52 0.85 12.14 1.22 12.78 2.04L13.48 2.92C14.04 3.56 14.8 3.85 15.75 3.85H31C32.18 3.85 33.15 4.82 33.15 6" fill="none" stroke="url(#folderBackRim)" stroke-width="0.55"/>' +
-      '<rect class="folder-paper-sheet folder-paper-back" x="2.6" y="4.1" width="28.4" height="19.6" rx="1.4" fill="#d7e4ef" stroke="rgba(0,0,0,0.16)" stroke-width="0.45"/>' +
-      '<rect class="folder-paper-sheet folder-paper-front" x="2.2" y="5.0" width="27.0" height="19.4" rx="1.4" fill="url(#folderPaperGrad)" stroke="rgba(0,0,0,0.18)" stroke-width="0.45"/>' +
-      '<line class="folder-paper-sheet" x1="3.4" y1="4.35" x2="29.8" y2="4.35" stroke="#ffffff" stroke-width="0.55" stroke-linecap="round"/>' +
+      '<path d="M0.5 2.5C0.5 1.4 1.4 0.5 2.5 0.5H9.6C10.45 0.5 11.05 0.82 11.6 1.48L12.15 2.12C12.55 2.48 13.05 2.65 13.7 2.65H31.5C32.6 2.65 33.5 3.55 33.5 4.65V24.3C33.5 25.52 32.52 26.5 31.3 26.5H2.7C1.48 26.5 0.5 25.52 0.5 24.3V2.5Z" fill="currentColor"/>' +
+      '<path d="M0.5 2.5C0.5 1.4 1.4 0.5 2.5 0.5H9.6C10.45 0.5 11.05 0.82 11.6 1.48L12.15 2.12C12.55 2.48 13.05 2.65 13.7 2.65H31.5C32.6 2.65 33.5 3.55 33.5 4.65V24.3C33.5 25.52 32.52 26.5 31.3 26.5H2.7C1.48 26.5 0.5 25.52 0.5 24.3V2.5Z" fill="url(#folderBackShade)"/>' +
+      '<path class="folder-rim-layer" d="M0.85 4.8V2.5C0.85 1.6 1.6 0.85 2.5 0.85H9.6C10.35 0.85 10.88 1.12 11.36 1.7L11.92 2.34C12.38 2.74 12.95 2.98 13.7 2.98H31.5C32.4 2.98 33.15 3.73 33.15 4.65" fill="none" stroke="url(#folderBackRim)" stroke-width="0.55"/>' +
+      '<rect class="folder-paper-sheet" x="1.9" y="3.7" width="30.0" height="19.8" rx="1.4" fill="url(#folderPaperGrad)"/>' +
+      '<line class="folder-paper-sheet" x1="3.1" y1="3.95" x2="30.7" y2="3.95" stroke="#ffffff" stroke-width="0.55" stroke-linecap="round"/>' +
     '</svg>' +
     '<svg class="folder-svg-flap" viewBox="0 0 34 27" shape-rendering="geometricPrecision" aria-hidden="true">' +
-      '<line x1="1.6" y1="5.4" x2="32.4" y2="5.4" stroke="rgba(0,0,0,0.22)" stroke-width="0.65" stroke-linecap="round"/>' +
-      '<rect x="0.5" y="5.5" width="33" height="21" rx="2.6" fill="currentColor"/>' +
-      '<rect class="folder-front-light-layer" x="0.5" y="5.5" width="33" height="21" rx="2.6" fill="url(#folderFrontLight)"/>' +
-      '<rect class="folder-rim-layer" x="0.78" y="5.78" width="32.44" height="20.44" rx="2.32" fill="none" stroke="url(#folderFrontRim)" stroke-width="0.55"/>' +
+      '<line x1="1.6" y1="5.1" x2="32.4" y2="5.1" stroke="rgba(0,0,0,0.08)" stroke-width="0.5" stroke-linecap="round"/>' +
+      '<rect x="0.5" y="5.15" width="33" height="21.35" rx="2.3" fill="currentColor"/>' +
+      '<rect class="folder-front-light-layer" x="0.5" y="5.15" width="33" height="21.35" rx="2.3" fill="url(#folderFrontLight)"/>' +
+      '<rect class="folder-rim-layer" x="0.78" y="5.43" width="32.44" height="20.79" rx="2.02" fill="none" stroke="url(#folderFrontRim)" stroke-width="0.55"/>' +
     '</svg>';
 
   if (!(state.selectedFolderIds instanceof Set)) {
@@ -5815,7 +5817,7 @@
       const { anchorEl, subtreeRows, belowRows } = getVisibleSubtreePartition(folderId);
       if (!anchorEl) return;
 
-      // Start the 3D blue flap closed on frame 0 so it smoothly hinges open over the white paper sheet
+      // Start the front flap closed on frame 0 so it smoothly tilts open over the stationary paper sheet
       anchorEl.classList.add('is-flap-closed');
 
       if (subtreeRows.length === 0) {
@@ -5914,7 +5916,7 @@
       collapseShift = Math.max(0, firstBelow.offsetTop - targetFirstBelowTop);
     }
 
-    // Smooth 3D flap close (CSS transition on .folder-svg-flap)
+    // Smooth flap close (CSS transition on .folder-svg-flap)
     anchorEl.classList.remove('is-expanded');
     anchorEl.classList.add('is-folder-anim-anchor');
 
