@@ -10801,11 +10801,18 @@ html.cs-override .mic-cancel-pill:active .rec-screen-hint {
 }
 
 #chatFeed .chat-empty {
+  position: relative;
+  z-index: 1;
+  flex: 0 0 auto;
+  margin: auto 0;
+  padding: 20px 20px 24px;
+  opacity: 1;
+  visibility: visible;
   color: var(--cs-chat-text, var(--text-chat));
 }
 
 #chatFeed .chat-empty > div:not(.chat-empty-title) {
-  opacity: 0.72;
+  opacity: 0.78;
 }
 
 #chatFeed .chat-empty-title {
@@ -10814,7 +10821,18 @@ html.cs-override .mic-cancel-pill:active .rec-screen-hint {
   line-height: 25px;
   font-weight: 600;
   letter-spacing: -0.02em;
+  opacity: 1;
   color: var(--cs-chat-strong, var(--text-header));
+}
+
+html.cs-chat-light.t2-collapsed #chatFeed .chat-empty,
+html.cs-chat-light:not(.has-dock-banner-bg) #chatFeed .chat-empty {
+  color: color-mix(in srgb, var(--cs-chat-bg, #ffffff) 16%, #000000);
+}
+
+html.cs-chat-light.t2-collapsed #chatFeed .chat-empty-title,
+html.cs-chat-light:not(.has-dock-banner-bg) #chatFeed .chat-empty-title {
+  color: color-mix(in srgb, var(--cs-chat-bg, #ffffff) 8%, #000000);
 }
 
 /* Composer input (hard 16px floor against iOS Safari auto-zoom, SF Pro 400) */
@@ -12030,24 +12048,24 @@ html:not(.t2-collapsed) body:not(.kb-chat-open):not(.mic-recording):not(.mic-tra
 
 html:not(.t2-collapsed) .scroll-bottom-btn {
   bottom: calc(100% + 10px);
-  left: auto;
-  right: 16px;
-  width: 38px;
-  height: 38px;
-  transform: translate3d(0, 8px, 0) scale(0.92);
+  left: 50%;
+  right: auto;
+  width: 44px;
+  height: 44px;
+  transform: translate3d(-50%, 8px, 0) scale(0.92);
 }
 
 html:not(.t2-collapsed) .scroll-bottom-btn.visible {
-  transform: translate3d(0, 0, 0) scale(1);
+  transform: translate3d(-50%, 0, 0) scale(1);
 }
 
 html:not(.t2-collapsed) .scroll-bottom-btn:active {
-  transform: translate3d(0, 0, 0) scale(0.92);
+  transform: translate3d(-50%, 0, 0) scale(0.93);
 }
 
 html:not(.t2-collapsed) .scroll-bottom-btn svg {
-  width: 17px;
-  height: 17px;
+  width: 19px;
+  height: 19px;
 }
 
 /* Strict / Collapsed Mode: System Glass Plaque for #scrollBottomBtn (--sys-btn-* + ~20% shadow) */

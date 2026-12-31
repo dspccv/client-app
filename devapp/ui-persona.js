@@ -3183,7 +3183,7 @@
 
 
   const MAX_PILL_BG_LIGHT_CACHE = 16;
-  const BANNER_CACHE_VER = 7;
+  const BANNER_CACHE_VER = 8;
   const BANNER_CACHE_PREFIX = 'bannerCache:';
   const BANNER_CACHE_INDEX_KEY = 'bannerCache:index';
   const BANNER_TAME_MAX_DIM = 960;
@@ -3706,16 +3706,18 @@
     const neutralGate = Math.max(0, Math.min(1, (meanC - 0.007) / 0.014));
     let rawC = Math.min(0.095, 0.45 * Math.hypot(meanA, meanB) + 0.55 * domC);
 
-    // Warm-ochre refinement for darkened yellow/olive hues (prevents green-brown olive shift on yellow backdrops)
+    // Yellow/olive chroma control: keep warm-yellow hue (~93 deg) without brown/ochre shift or olive mud
     const acidStr = Math.max(0, Math.min(1, Number(acidStrength) || 0));
     const hueDeg0 = ((hue * 180) / Math.PI + 360) % 360;
     const angYellow = ((hueDeg0 - 106 + 540) % 360) - 180;
     const yellowBell = Math.exp(-0.5 * (angYellow / 21) * (angYellow / 21));
-    const yellowW = yellowBell * neutralGate * (0.72 + 0.28 * acidStr);
+    const yellowW = yellowBell * neutralGate;
     if (yellowW > 0.01) {
-      const shiftedDeg = hueDeg0 - (27 + 5 * acidStr) * yellowW;
+      const shiftedDeg = hueDeg0 - (8.5 + 2.5 * acidStr) * yellowW;
       hue = (shiftedDeg * Math.PI) / 180;
-      rawC *= (1 - (0.16 + 0.08 * acidStr) * yellowW);
+      const targetC = 0.031 - 0.004 * acidStr;
+      rawC = rawC * (1 - yellowW) + Math.min(rawC, targetC) * yellowW;
+      botL = Math.max(0.025, botL - (0.022 + 0.010 * acidStr) * yellowW);
     }
 
     // Dark hyper-saturated micro-softening: gentle gamma lift & chroma trim for comfortable reading on vivid dark art
@@ -3893,7 +3895,7 @@
           const hDeg = ((Math.atan2(b, a) * 180) / Math.PI + 360) % 360;
           const hueW = strength * bannerSmoothstep(0.50, 0.86, L) * (C / (C + 0.055));
           const angY = ((hDeg - 104 + 540) % 360) - 180;
-          const dhY = -14.0 * Math.exp(-0.5 * (angY / 24) * (angY / 24));
+          const dhY = -8.0 * Math.exp(-0.5 * (angY / 24) * (angY / 24));
           const angG = ((hDeg - 144 + 540) % 360) - 180;
           const dhG = 4.0 * Math.exp(-0.5 * (angG / 18) * (angG / 18));
           const h2Rad = ((hDeg + (dhY + dhG) * hueW) * Math.PI) / 180;
