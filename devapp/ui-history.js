@@ -176,7 +176,7 @@
       '<path d="M0.5 3C0.5 1.62 1.62 0.5 3 0.5H10.6C11.65 0.5 12.35 0.92 13.05 1.82L13.75 2.7C14.25 3.28 14.92 3.5 15.75 3.5H31C32.38 3.5 33.5 4.62 33.5 6V24C33.5 25.38 32.38 26.5 31 26.5H3C1.62 26.5 0.5 25.38 0.5 24V3Z" fill="currentColor"/>' +
       '<path d="M0.5 3C0.5 1.62 1.62 0.5 3 0.5H10.6C11.65 0.5 12.35 0.92 13.05 1.82L13.75 2.7C14.25 3.28 14.92 3.5 15.75 3.5H31C32.38 3.5 33.5 4.62 33.5 6V24C33.5 25.38 32.38 26.5 31 26.5H3C1.62 26.5 0.5 25.38 0.5 24V3Z" fill="url(#folderBackShade)"/>' +
       '<path class="folder-rim-layer" d="M0.85 5.4V3C0.85 1.82 1.82 0.85 3 0.85H10.6C11.52 0.85 12.14 1.22 12.78 2.04L13.48 2.92C14.04 3.56 14.8 3.85 15.75 3.85H31C32.18 3.85 33.15 4.82 33.15 6" fill="none" stroke="url(#folderBackRim)" stroke-width="0.55"/>' +
-      '<rect class="folder-paper-sheet" x="2" y="4" width="30" height="20" rx="1.6" fill="url(#folderPaperGrad)"/>' +
+      '<rect class="folder-paper-sheet" x="2" y="4" width="30" height="21" rx="1.6" fill="url(#folderPaperGrad)"/>' +
       '<line class="folder-paper-sheet" x1="3.4" y1="4.25" x2="30.6" y2="4.25" stroke="#ffffff" stroke-width="0.6" stroke-linecap="round"/>' +
     '</svg>' +
     '<svg class="folder-svg-flap" viewBox="0 0 34 27" shape-rendering="geometricPrecision" aria-hidden="true">' +
@@ -5908,7 +5908,7 @@
       const firstBelow = belowRows[0];
       const firstBelowDepth = Number(firstBelow.dataset.depth) || 0;
       const becomesTail = anchorDepth > 0 && firstBelowDepth < anchorDepth;
-      const gapAfterAnchor = DND_ROW_GAP + (becomesTail ? 10 : 0);
+      const gapAfterAnchor = DND_ROW_GAP + (becomesTail ? 16 : 0);
       const targetFirstBelowTop = anchorTop + anchorEl.offsetHeight + gapAfterAnchor;
       collapseShift = Math.max(0, firstBelow.offsetTop - targetFirstBelowTop);
     }
@@ -6023,14 +6023,14 @@
         id: root.id,
         item: root.item,
         parentId: null,
-        depth: 0,
+        depth: 1,
         pinned: true,
         expanded,
         isPinnedLink: true,
         isPinnedRoot: true
       });
       if (expanded) {
-        emitLinkSubtree(root.id, 1, new Set([root.id]));
+        emitLinkSubtree(root.id, 2, new Set([root.id]));
       }
     }
 
@@ -6116,6 +6116,7 @@
     const isExpanded = isFolder && entry.expanded;
     const hasVisibleChildren = Boolean(isFolder && isExpanded && nextEntry && nextEntry.parentId === item.id);
     const isFolderTail = Boolean(entry.depth > 0 && nextEntry && nextEntry.depth < entry.depth);
+    const isFolderGroupEnd = Boolean(entry.depth > 0 && (!nextEntry || nextEntry.depth < entry.depth));
 
     const effectiveColor = getEffectiveItemColor(entry.type, item);
     const rawColor = effectiveColor ? effectiveColor.toUpperCase() : '';
@@ -6173,6 +6174,13 @@
     sepEl.setAttribute('aria-hidden', 'true');
     row.appendChild(sepEl);
 
+    if (isFolderGroupEnd) {
+      const sepEndEl = document.createElement('div');
+      sepEndEl.className = 'chat-item-sep-end';
+      sepEndEl.setAttribute('aria-hidden', 'true');
+      row.appendChild(sepEndEl);
+    }
+
     row.appendChild(mainArea);
 
     if (item.pinned && !entry.isPinnedRoot) {
@@ -6208,6 +6216,15 @@
       if (state.micState !== 'idle') return;
       if (isFolder) {
         clearPendingChatTap();
+        const animateFlapSnap = (listHost, fid, opening) => {
+          if (!listHost) return;
+          const targetRow = listHost.querySelector(`.chat-item[data-item-type="folder"][data-item-id="${fid}"]`);
+          if (!targetRow) return;
+          const snapCls = opening ? 'is-flap-closed' : 'is-flap-open-snap';
+          targetRow.classList.add(snapCls);
+          void targetRow.offsetWidth;
+          requestAnimationFrame(() => targetRow.classList.remove(snapCls));
+        };
         if (isPinnedLink) {
           const opening = !pinnedLinkExpandedFolderIds.has(item.id);
           if (!opening) {
@@ -6217,36 +6234,33 @@
             pinnedLinkExpandedFolderIds.add(item.id);
           }
           renderChatList();
-          if (opening && historyPinnedListEl) {
-            const pRow = historyPinnedListEl.querySelector(`.chat-item[data-item-type="folder"][data-item-id="${item.id}"]`);
-            if (pRow) {
-              pRow.classList.add('is-flap-closed');
-              void pRow.offsetWidth;
-              requestAnimationFrame(() => pRow.classList.remove('is-flap-closed'));
-            }
-          }
+          animateFlapSnap(historyPinnedListEl, item.id, opening);
           return;
         }
         if (isSearchActive()) {
           if (entry.searchHasChildren) {
-            if (searchCollapsedFolderIds.has(item.id)) {
+            const opening = searchCollapsedFolderIds.has(item.id);
+            if (opening) {
               searchCollapsedFolderIds.delete(item.id);
             } else {
               searchCollapsedFolderIds.add(item.id);
               clearFolderSubtreeSelections(item.id);
             }
             renderChatList();
+            animateFlapSnap(chatListEl, item.id, opening);
           }
           return;
         }
         if (isColorFilterActive()) {
-          if (colorFilterExpandedFolderIds.has(item.id)) {
+          const opening = !colorFilterExpandedFolderIds.has(item.id);
+          if (!opening) {
             colorFilterExpandedFolderIds.delete(item.id);
             clearFolderSubtreeSelections(item.id);
           } else {
             colorFilterExpandedFolderIds.add(item.id);
           }
           renderChatList();
+          animateFlapSnap(chatListEl, item.id, opening);
           return;
         }
         toggleFolderAnimated(item.id);

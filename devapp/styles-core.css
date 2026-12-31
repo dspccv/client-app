@@ -7442,53 +7442,53 @@ html.cs-override .fab-cluster.is-preview-mode:not([data-fab-dir="static"]) .fab-
      playback progress line (gray buffered chunks + bright white active playback)
    ========================================================================== */
 :root {
-  /* "System" button style (1:1 iOS 26 `<` button: flat #141414 smoked glass + 135deg diagonal specular rim) */
-  --sys-btn-bg: rgba(24, 24, 26, 0.78);
-  --sys-btn-bg-press: rgba(46, 46, 50, 0.84);
-  --sys-btn-blur: blur(18px) saturate(140%);
-  --sys-btn-color: #f3f3f5;
+  /* "System" button style (Apple iOS 26 dark rhythm: quiet #141416 smoked glass + subtle 135deg specular rim) */
+  --sys-btn-bg: rgba(21, 21, 23, 0.80);
+  --sys-btn-bg-press: rgba(40, 40, 44, 0.86);
+  --sys-btn-blur: blur(18px) saturate(130%);
+  --sys-btn-color: rgba(235, 235, 245, 0.82);
   --sys-btn-shadow: 0 2px 10px rgba(0, 0, 0, 0.34);
   --sys-btn-rim:
     radial-gradient(
       ellipse 46% 62% at 14% 14%,
-      rgba(255, 255, 255, 0.22) 0%,
-      rgba(255, 255, 255, 0.08) 48%,
+      rgba(255, 255, 255, 0.085) 0%,
+      rgba(255, 255, 255, 0.032) 48%,
       rgba(255, 255, 255, 0) 100%
     ),
     radial-gradient(
       ellipse 44% 60% at 86% 86%,
-      rgba(255, 255, 255, 0.18) 0%,
-      rgba(255, 255, 255, 0.06) 48%,
+      rgba(255, 255, 255, 0.070) 0%,
+      rgba(255, 255, 255, 0.025) 48%,
       rgba(255, 255, 255, 0) 100%
     ),
     linear-gradient(
       135deg,
-      rgba(255, 255, 255, 0.15) 0%,
-      rgba(255, 255, 255, 0.085) 22%,
-      rgba(255, 255, 255, 0.025) 50%,
-      rgba(255, 255, 255, 0.080) 78%,
-      rgba(255, 255, 255, 0.135) 100%
+      rgba(255, 255, 255, 0.055) 0%,
+      rgba(255, 255, 255, 0.028) 22%,
+      rgba(255, 255, 255, 0.012) 50%,
+      rgba(255, 255, 255, 0.026) 78%,
+      rgba(255, 255, 255, 0.048) 100%
     );
   --sys-btn-rim-circle:
     radial-gradient(
-      circle 56% at 18% 18%,
-      rgba(255, 255, 255, 0.23) 0%,
-      rgba(255, 255, 255, 0.085) 48%,
+      ellipse 56% 56% at 18% 18%,
+      rgba(255, 255, 255, 0.090) 0%,
+      rgba(255, 255, 255, 0.034) 48%,
       rgba(255, 255, 255, 0) 100%
     ),
     radial-gradient(
-      circle 54% at 82% 82%,
-      rgba(255, 255, 255, 0.185) 0%,
-      rgba(255, 255, 255, 0.065) 48%,
+      ellipse 54% 54% at 82% 82%,
+      rgba(255, 255, 255, 0.074) 0%,
+      rgba(255, 255, 255, 0.026) 48%,
       rgba(255, 255, 255, 0) 100%
     ),
     linear-gradient(
       135deg,
-      rgba(255, 255, 255, 0.15) 0%,
-      rgba(255, 255, 255, 0.085) 22%,
-      rgba(255, 255, 255, 0.025) 50%,
-      rgba(255, 255, 255, 0.080) 78%,
-      rgba(255, 255, 255, 0.135) 100%
+      rgba(255, 255, 255, 0.055) 0%,
+      rgba(255, 255, 255, 0.028) 22%,
+      rgba(255, 255, 255, 0.012) 50%,
+      rgba(255, 255, 255, 0.026) 78%,
+      rgba(255, 255, 255, 0.048) 100%
     );
 
   --dock-glass-bg: rgba(25, 25, 28, 0.56);
@@ -10117,13 +10117,13 @@ html.cs-override .header-burger-menu::before {
 html.cs-override #bottomDock .scroll-bottom-btn::before {
   background:
     radial-gradient(
-      circle 54% at 20% 16%,
+      ellipse 54% 54% at 20% 16%,
       rgba(255, 255, 255, 0.20) 0%,
       rgba(235, 243, 255, 0.07) 46%,
       rgba(255, 255, 255, 0) 100%
     ),
     radial-gradient(
-      circle 50% at 80% 84%,
+      ellipse 50% 50% at 80% 84%,
       rgba(220, 234, 255, 0.16) 0%,
       rgba(220, 234, 255, 0.055) 48%,
       rgba(255, 255, 255, 0) 100%
