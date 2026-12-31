@@ -3183,7 +3183,7 @@
 
 
   const MAX_PILL_BG_LIGHT_CACHE = 16;
-  const BANNER_CACHE_VER = 3;
+  const BANNER_CACHE_VER = 4;
   const BANNER_CACHE_PREFIX = 'bannerCache:';
   const BANNER_CACHE_INDEX_KEY = 'bannerCache:index';
   const BANNER_TAME_MAX_DIM = 960;
@@ -3563,11 +3563,11 @@
   }
 
   function extractBannerToneFromImage(img, nw, nh) {
-    const posY = (nw / nh) < 0.95 ? 0.14 : 0.20;
-    const pos = (nw / nh) < 0.95 ? 'center 14%' : 'center 20%';
-    // Sample strictly the visible hero banner crop (~390x264 => AR ~1.48) so the lower seam matches on-screen melt
-    const targetAr = 390 / 264;
     const srcAr = nw / Math.max(1, nh);
+    const posY = srcAr < 0.85 ? 0.06 : 0;
+    const pos = srcAr < 0.85 ? 'center 6%' : 'center top';
+    // Sample strictly the visible hero banner crop (~390x264 => AR ~1.48) so framing & lower seam match on-screen melt
+    const targetAr = 390 / 264;
     let sx = 0;
     let sy = 0;
     let sw = nw;
@@ -3723,6 +3723,22 @@
     const borderC = Math.min(maxSrgbChromaAt(borderL, hue) * 0.85, botC * 0.72);
     const borderRgb = oklabTripleToSrgb(borderL, Math.cos(hue) * borderC, Math.sin(hue) * borderC);
 
+    // Measure effective OKLab lightness behind hero title, model subtitle & action row (accounting for tightened bottom fade)
+    let ovLSum = 0;
+    let ovCnt = 0;
+    for (let y = 17; y < 30; y++) {
+      const fadeT = Math.max(0, Math.min(1, (y - 15.8) / 16.6));
+      const fadeA = fadeT * fadeT * (3 - 2 * fadeT);
+      for (let x = 7; x < 29; x++) {
+        const idx = (y * cw + x) * 4;
+        const pxL = rgbToOklabTriple(data[idx], data[idx + 1], data[idx + 2])[0];
+        ovLSum += pxL * (1 - fadeA) + botL * fadeA;
+        ovCnt += 1;
+      }
+    }
+    const effOverlayL = ovCnt > 0 ? (ovLSum / ovCnt) : botL;
+    const heroLight = effOverlayL > 0.66;
+
     return {
       toneRgb: `${toneRgb[0]}, ${toneRgb[1]}, ${toneRgb[2]}`,
       botRgb: `${botRgb[0]}, ${botRgb[1]}, ${botRgb[2]}`,
@@ -3730,14 +3746,15 @@
       scrubRgb: `${scrubRgb[0]}, ${scrubRgb[1]}, ${scrubRgb[2]}`,
       composerBg: rgbTupleToHexStr(compRgb),
       composerBorder: rgbTupleToHexStr(borderRgb),
+      heroLight,
       pos
     };
   }
 
   function measureBannerAcidArea(img, nw, nh) {
-    const posY = (nw / nh) < 0.95 ? 0.12 : 0.20;
-    const targetAr = 390 / 313;
-    const srcAr = nw / nh;
+    const srcAr = nw / Math.max(1, nh);
+    const posY = srcAr < 0.85 ? 0.06 : 0;
+    const targetAr = 390 / 264;
     let sx = 0;
     let sy = 0;
     let sw = nw;
@@ -4022,7 +4039,7 @@
     if (!dataUrl) {
       activeBannerChatHex = '';
       for (let i = 0; i < targets.length; i++) {
-        targets[i].classList.remove('has-banner-img');
+        targets[i].classList.remove('has-banner-img', 'is-hero-light');
         targets[i].style.removeProperty('--dock-banner-img');
         targets[i].style.removeProperty('--dock-banner-tone-rgb');
         targets[i].style.removeProperty('--dock-banner-tone-bot-rgb');
@@ -4060,6 +4077,9 @@
         targets[i].style.setProperty('--dock-banner-tone-rgb', tone.toneRgb);
         targets[i].style.setProperty('--dock-banner-tone-bot-rgb', tone.botRgb);
         targets[i].style.setProperty('--dock-banner-pos', tone.pos);
+      }
+      if (heroBannerEl) {
+        heroBannerEl.classList.toggle('is-hero-light', Boolean(tone.heroLight));
       }
       if (bottomDockEl && tone.scrubRgb) {
         bottomDockEl.style.setProperty('--dock-banner-scrub-rgb', tone.scrubRgb);

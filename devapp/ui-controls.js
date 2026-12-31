@@ -2390,6 +2390,9 @@
   }
 
   const heroBannerEl = document.getElementById('heroBanner');
+  const heroModelSlotEl = document.getElementById('heroModelSlot');
+  const headerCenterSlotEl = document.getElementById('headerCenterSlot') || document.querySelector('#topHeader .header-center');
+  const headerModelTriggersEl = document.getElementById('headerModelTriggers') || document.querySelector('#topHeader .gemini-header-triggers');
   const heroPersonaSlotEl = document.getElementById('heroPersonaSlot');
   const heroVoiceSlotEl = document.getElementById('heroVoiceSlot');
   const heroPlaySlotEl = document.getElementById('heroPlaySlot');
@@ -2405,6 +2408,9 @@
       heroBannerEl.setAttribute('aria-hidden', String(!inBannerMode));
     }
     if (inBannerMode) {
+      if (heroModelSlotEl && headerModelTriggersEl && headerModelTriggersEl.parentNode !== heroModelSlotEl) {
+        heroModelSlotEl.appendChild(headerModelTriggersEl);
+      }
       if (heroPersonaSlotEl && personaDockBtn && personaDockBtn.parentNode !== heroPersonaSlotEl) {
         heroPersonaSlotEl.appendChild(personaDockBtn);
       }
@@ -2421,6 +2427,9 @@
         heroAutoTtsSlotEl.appendChild(autoTtsBtn);
       }
     } else {
+      if (headerCenterSlotEl && headerModelTriggersEl && headerModelTriggersEl.parentNode !== headerCenterSlotEl) {
+        headerCenterSlotEl.appendChild(headerModelTriggersEl);
+      }
       if (t2AgentPairEl) {
         if (personaDockBtn && personaDockBtn.parentNode !== t2AgentPairEl) {
           t2AgentPairEl.appendChild(personaDockBtn);
@@ -2471,6 +2480,10 @@
       changed && !next && chatFeed &&
       (chatFeed.scrollHeight - chatFeed.scrollTop - chatFeed.clientHeight) <= 36
     );
+
+    if (changed && state.openPopover && ui.closePopover) {
+      ui.closePopover();
+    }
 
     tier2Collapsed = next;
 

@@ -180,8 +180,8 @@
         </div>
       </div>
 
-      <div class="header-center">
-        <div class="gemini-header-triggers">
+      <div class="header-center" id="headerCenterSlot">
+        <div class="gemini-header-triggers" id="headerModelTriggers">
           <button class="gemini-model-trigger gmt-part-model" id="modelDropdownBtn" data-popover="model" aria-label="Select model">
             <span class="gmt-model" id="modelBtnLabel">4 Argon</span>
           </button>
@@ -261,7 +261,10 @@
         </div>
 
         <div class="hero-banner-overlay" id="heroBannerOverlay">
-          <div class="hero-persona-name" id="heroPersonaName">Persona 1</div>
+          <div class="hero-title-stack" id="heroTitleStack">
+            <div class="hero-persona-name" id="heroPersonaName">Persona 1</div>
+            <div class="hero-model-slot" id="heroModelSlot"></div>
+          </div>
           <div class="hero-action-row" id="heroActionRow">
             <div class="hero-action-slot is-left" id="heroLeftSlot">
               <button class="hero-info-btn" id="heroInfoBtn" type="button" title="Persona Settings" aria-label="Persona Settings">

@@ -11076,12 +11076,14 @@ html.cs-chat-light .glass-fake-text-layer.is-dock-ft .glass-ft-line {
 
 /* ==========================================================================
    PINNED APPLE MUSIC-STYLE TOP PERSONA HERO BANNER (Banner Mode)
-   - Fixed ~30dvh portrait stage under floating #topHeader with 4-layer
-     progressive downward blur & C2-continuous melt into extracted backdrop tone
-   - Centered SF Pro Bold persona title + 60px white Persona button + 44px
-     frosted glass Voice button (with live 5-bar EQ)
+   - Fixed ~30dvh portrait stage under floating #topHeader with tightened
+     4-layer progressive downward blur & C2 melt hiding bottom seam completely
+   - Centered SF Pro Bold persona title + live Model/Thinking trigger below
+   - Auto dark-ink inversion (.is-hero-light) when image behind text/icons is light
+   - 54px white Persona button (~20% soft shadow) flanked by bare 'i' & Voice
    - Always-visible iOS 26/27 player row right below: [Play] [Scrub Bar] [AutoPlay]
-   - Bottom dock shows strictly the flat matte composer (no tier-2 row)
+   - Bottom dock holds strictly the flat matte composer; blur/fade ends at composer midpoint
+   - Scroll-to-bottom button uses System Glass plaque (--sys-btn-*) w/ ~20% shadow
    ========================================================================== */
 .hero-banner {
   --hero-stage-h: clamp(244px, 30dvh, 286px);
@@ -11170,18 +11172,18 @@ body.mic-transcribing:not(.hands-free-active) .hero-banner {
   background-color: var(--dock-banner-chat-bg, #0B0B0E);
   background-image: var(--dock-banner-img);
   background-size: cover;
-  background-position: var(--dock-banner-pos, center 18%);
+  background-position: var(--dock-banner-pos, center top);
   background-repeat: no-repeat;
 }
 
-/* 4-layer progressive downward Gaussian blur (Apple Music portrait melt) */
+/* Tightened 4-layer progressive downward blur (preserves sharp upper portrait, dissolves bottom cleanly) */
 .hero-banner-blur {
   display: none;
   position: absolute;
   left: 0;
   right: 0;
   bottom: 0;
-  height: 64%;
+  height: 48%;
   z-index: 1;
   pointer-events: none;
 }
@@ -11197,51 +11199,51 @@ body.mic-transcribing:not(.hands-free-active) .hero-banner {
 }
 
 .hero-banner-blur span:nth-child(1) {
-  backdrop-filter: blur(3px);
-  -webkit-backdrop-filter: blur(3px);
-  -webkit-mask-image: linear-gradient(to bottom, transparent 0%, #000 32%, #000 100%);
-  mask-image: linear-gradient(to bottom, transparent 0%, #000 32%, #000 100%);
+  backdrop-filter: blur(2.5px);
+  -webkit-backdrop-filter: blur(2.5px);
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0%, #000 30%, #000 100%);
+  mask-image: linear-gradient(to bottom, transparent 0%, #000 30%, #000 100%);
 }
 
 .hero-banner-blur span:nth-child(2) {
-  backdrop-filter: blur(7px);
-  -webkit-backdrop-filter: blur(7px);
-  -webkit-mask-image: linear-gradient(to bottom, transparent 22%, #000 58%, #000 100%);
-  mask-image: linear-gradient(to bottom, transparent 22%, #000 58%, #000 100%);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+  -webkit-mask-image: linear-gradient(to bottom, transparent 22%, #000 54%, #000 100%);
+  mask-image: linear-gradient(to bottom, transparent 22%, #000 54%, #000 100%);
 }
 
 .hero-banner-blur span:nth-child(3) {
-  backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
-  -webkit-mask-image: linear-gradient(to bottom, transparent 44%, #000 80%, #000 100%);
-  mask-image: linear-gradient(to bottom, transparent 44%, #000 80%, #000 100%);
+  backdrop-filter: blur(13px);
+  -webkit-backdrop-filter: blur(13px);
+  -webkit-mask-image: linear-gradient(to bottom, transparent 42%, #000 72%, #000 100%);
+  mask-image: linear-gradient(to bottom, transparent 42%, #000 72%, #000 100%);
 }
 
 .hero-banner-blur span:nth-child(4) {
-  backdrop-filter: blur(24px) saturate(112%);
-  -webkit-backdrop-filter: blur(24px) saturate(112%);
-  -webkit-mask-image: linear-gradient(to bottom, transparent 62%, #000 94%, #000 100%);
-  mask-image: linear-gradient(to bottom, transparent 62%, #000 94%, #000 100%);
+  backdrop-filter: blur(22px) saturate(110%);
+  -webkit-backdrop-filter: blur(22px) saturate(110%);
+  -webkit-mask-image: linear-gradient(to bottom, transparent 58%, #000 84%, #000 100%);
+  mask-image: linear-gradient(to bottom, transparent 58%, #000 84%, #000 100%);
 }
 
-/* C2-continuous smootherstep melt into solid extracted banner ambient color */
+/* Tightened C2-continuous smootherstep melt hitting 100% solid at 82% so bottom image edge never shows */
 .hero-banner-fade {
   position: absolute;
   left: 0;
   right: 0;
   bottom: 0;
-  height: 70%;
+  height: 56%;
   z-index: 2;
   pointer-events: none;
   background: linear-gradient(
     to bottom,
     rgba(var(--dock-banner-chat-bg-rgb, var(--cs-chat-bg-rgb, 11, 11, 14)), 0) 0%,
-    rgba(var(--dock-banner-chat-bg-rgb, var(--cs-chat-bg-rgb, 11, 11, 14)), 0.04) 14%,
-    rgba(var(--dock-banner-chat-bg-rgb, var(--cs-chat-bg-rgb, 11, 11, 14)), 0.14) 28%,
-    rgba(var(--dock-banner-chat-bg-rgb, var(--cs-chat-bg-rgb, 11, 11, 14)), 0.32) 44%,
-    rgba(var(--dock-banner-chat-bg-rgb, var(--cs-chat-bg-rgb, 11, 11, 14)), 0.56) 60%,
-    rgba(var(--dock-banner-chat-bg-rgb, var(--cs-chat-bg-rgb, 11, 11, 14)), 0.78) 76%,
-    rgba(var(--dock-banner-chat-bg-rgb, var(--cs-chat-bg-rgb, 11, 11, 14)), 0.94) 90%,
+    rgba(var(--dock-banner-chat-bg-rgb, var(--cs-chat-bg-rgb, 11, 11, 14)), 0.05) 14%,
+    rgba(var(--dock-banner-chat-bg-rgb, var(--cs-chat-bg-rgb, 11, 11, 14)), 0.18) 28%,
+    rgba(var(--dock-banner-chat-bg-rgb, var(--cs-chat-bg-rgb, 11, 11, 14)), 0.42) 44%,
+    rgba(var(--dock-banner-chat-bg-rgb, var(--cs-chat-bg-rgb, 11, 11, 14)), 0.70) 58%,
+    rgba(var(--dock-banner-chat-bg-rgb, var(--cs-chat-bg-rgb, 11, 11, 14)), 0.92) 72%,
+    rgb(var(--dock-banner-chat-bg-rgb, var(--cs-chat-bg-rgb, 11, 11, 14))) 82%,
     rgb(var(--dock-banner-chat-bg-rgb, var(--cs-chat-bg-rgb, 11, 11, 14))) 100%
   );
 }
@@ -11251,18 +11253,18 @@ body.mic-transcribing:not(.hands-free-active) .hero-banner {
   top: 0;
   left: 0;
   right: 0;
-  height: calc(max(10px, var(--safe-top)) + 58px);
+  height: calc(max(10px, var(--safe-top)) + 48px);
   z-index: 3;
   pointer-events: none;
   background: linear-gradient(
     to bottom,
-    rgba(0, 0, 0, 0.42) 0%,
-    rgba(0, 0, 0, 0.18) 54%,
+    rgba(0, 0, 0, 0.30) 0%,
+    rgba(0, 0, 0, 0.10) 52%,
     rgba(0, 0, 0, 0) 100%
   );
 }
 
-/* Persona Name + Centered 3-Slot Action Row ([empty] [Persona 60px] [Voice 44px]) */
+/* Persona Name + Model Subtitle + Centered 3-Slot Action Row (['i'] [Persona 54px] [Voice]) */
 .hero-banner-overlay {
   position: relative;
   z-index: 4;
@@ -11271,13 +11273,21 @@ body.mic-transcribing:not(.hands-free-active) .hero-banner {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 11px;
+  gap: 10px;
+}
+
+.hero-title-stack {
+  max-width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1px;
 }
 
 .hero-persona-name {
   max-width: 100%;
   font-family: var(--chat-font-sans);
-  font-size: 27px;
+  font-size: 26px;
   font-weight: 700;
   line-height: 1.12;
   letter-spacing: -0.022em;
@@ -11286,16 +11296,106 @@ body.mic-transcribing:not(.hands-free-active) .hero-banner {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  text-shadow: 0 2px 14px rgba(0, 0, 0, 0.34);
+  text-shadow: 0 1px 10px rgba(0, 0, 0, 0.24);
   pointer-events: none;
+  transition: color 0.24s ease;
+}
+
+.hero-model-slot {
+  max-width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 24px;
+  pointer-events: auto;
+}
+
+#heroBanner .gemini-header-triggers {
+  justify-content: center;
+  gap: 0;
+}
+
+#heroBanner .gemini-model-trigger {
+  gap: 4px;
+  padding: 2px 3px;
+  border-radius: 8px;
+  line-height: 1.2;
+}
+
+#heroBanner .gemini-model-trigger.gmt-part-model {
+  padding: 2px 4px 2px 2px;
+}
+
+#heroBanner .gemini-model-trigger.gmt-part-thinking {
+  padding: 2px 3px 2px 1px;
+  gap: 3px;
+}
+
+#heroBanner .gmt-model {
+  font-family: var(--chat-font-sans);
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 1.2;
+  letter-spacing: -0.012em;
+  color: rgba(255, 255, 255, 0.88);
+  text-shadow: 0 1px 6px rgba(0, 0, 0, 0.24);
+  transition: color 0.24s ease;
+}
+
+#heroBanner .gmt-level {
+  font-family: var(--chat-font-sans);
+  font-size: 14px;
+  font-weight: 400;
+  line-height: 1.2;
+  letter-spacing: -0.01em;
+  color: rgba(255, 255, 255, 0.64);
+  text-shadow: 0 1px 6px rgba(0, 0, 0, 0.22);
+  transition: color 0.24s ease;
+}
+
+#heroBanner .gmt-vendor-ico {
+  height: 13px;
+  color: rgba(255, 255, 255, 0.78);
+  margin-left: 3px;
+  pointer-events: none;
+  transition: color 0.24s ease;
+}
+
+#heroBanner .gmt-vendor-ico svg {
+  width: 13px;
+  height: 13px;
+}
+
+#heroBanner .gmt-vendor-ico svg.pp-vendor-wide {
+  width: 17px;
+  height: 12px;
+}
+
+#heroBanner .gmt-vendor-ico svg.pp-vendor-eleven {
+  width: 23px;
+  height: 11px;
+}
+
+#heroBanner .gmt-vendor-ico svg.pp-vendor-fish {
+  width: 15px;
+  height: 15px;
+}
+
+#heroBanner .gmt-chev {
+  width: 12px;
+  height: 12px;
+  color: rgba(255, 255, 255, 0.68);
+  stroke-width: 2;
+  margin-left: 0;
+  transition: color 0.24s ease, transform 0.16s ease;
 }
 
 .hero-action-row {
   display: grid;
-  grid-template-columns: 44px 60px 44px;
+  grid-template-columns: 44px 54px 44px;
   align-items: center;
   justify-content: center;
-  gap: 22px;
+  gap: 24px;
 }
 
 .hero-action-slot {
@@ -11304,20 +11404,20 @@ body.mic-transcribing:not(.hands-free-active) .hero-banner {
   justify-content: center;
 }
 
-/* Center Big Persona Button (60px crisp white circle echoing Apple Music hero Play) */
+/* Center Persona Button (54px crisp white circle w/ subtle ~20% density shadow) */
 #heroBanner .t2-persona {
   position: relative;
-  width: 60px;
-  min-width: 60px;
-  height: 60px;
-  min-height: 60px;
+  width: 54px;
+  min-width: 54px;
+  height: 54px;
+  min-height: 54px;
   border-radius: 50%;
   background-color: #ffffff;
   color: var(--dock-banner-chat-bg, #141519);
-  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.28);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.06);
   overflow: hidden;
   touch-action: none;
-  transition: transform 0.14s ease, background-color 0.18s ease, box-shadow 0.2s ease;
+  transition: transform 0.14s ease, background-color 0.18s ease, box-shadow 0.2s ease, color 0.2s ease;
 }
 
 #heroBanner .t2-persona::before,
@@ -11333,13 +11433,13 @@ body.mic-transcribing:not(.hands-free-active) .hero-banner {
 #heroBanner .t2-persona.is-active {
   background-color: #ffffff;
   color: var(--dock-banner-chat-bg, #141519);
-  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.34), 0 0 0 2.5px rgba(255, 255, 255, 0.42);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.07), 0 0 0 2px rgba(255, 255, 255, 0.42);
 }
 
 #heroBanner .t2-persona.has-avatar,
 #heroBanner .t2-persona.has-avatar.is-active {
   background-color: transparent;
-  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.34), 0 0 0 2px rgba(255, 255, 255, 0.90);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.07), 0 0 0 1.75px rgba(255, 255, 255, 0.88);
 }
 
 #heroBanner .t2-persona.has-avatar .t2-persona-avatar-img {
@@ -11354,8 +11454,8 @@ body.mic-transcribing:not(.hands-free-active) .hero-banner {
 }
 
 #heroBanner .t2-persona svg {
-  width: 28px;
-  height: 28px;
+  width: 25px;
+  height: 25px;
   stroke-width: 2.05;
   filter: none;
 }
@@ -11374,7 +11474,7 @@ body.mic-transcribing:not(.hands-free-active) .hero-banner {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  transition: transform 0.12s ease, background-color 0.16s ease, color 0.16s ease;
+  transition: transform 0.12s ease, background-color 0.16s ease, color 0.2s ease;
 }
 
 #heroBanner .hero-info-btn:active {
@@ -11389,10 +11489,10 @@ body.mic-transcribing:not(.hands-free-active) .hero-banner {
 }
 
 #heroBanner .hero-info-btn svg {
-  width: 22px;
-  height: 22px;
+  width: 21px;
+  height: 21px;
   display: block;
-  filter: drop-shadow(0 1px 4px rgba(0, 0, 0, 0.28));
+  filter: drop-shadow(0 1px 3px rgba(0, 0, 0, 0.18));
 }
 
 /* Right Voice Button (bare white waveform icon without plaque, symmetric to left 'i') */
@@ -11409,7 +11509,7 @@ body.mic-transcribing:not(.hands-free-active) .hero-banner {
   box-shadow: none;
   color: rgba(255, 255, 255, 0.94);
   overflow: visible;
-  transition: transform 0.12s ease, background-color 0.16s ease, color 0.16s ease;
+  transition: transform 0.12s ease, background-color 0.16s ease, color 0.2s ease;
 }
 
 #heroBanner .t2-audio::before,
@@ -11436,9 +11536,9 @@ body.mic-transcribing:not(.hands-free-active) .hero-banner {
 #heroBanner .t2-audio-icon-stage,
 #heroBanner .t2-audio svg,
 #heroBanner .t2-audio-speaker {
-  width: 23px;
-  height: 23px;
-  filter: drop-shadow(0 1px 4px rgba(0, 0, 0, 0.28));
+  width: 22px;
+  height: 22px;
+  filter: drop-shadow(0 1px 3px rgba(0, 0, 0, 0.18));
 }
 
 #heroBanner .t2-audio svg.t2-audio-wave {
@@ -11446,13 +11546,72 @@ body.mic-transcribing:not(.hands-free-active) .hero-banner {
 }
 
 #heroBanner .t2-audio-eq {
-  gap: 2.8px;
-  filter: drop-shadow(0 1px 4px rgba(0, 0, 0, 0.28));
+  gap: 2.6px;
+  filter: drop-shadow(0 1px 3px rgba(0, 0, 0, 0.18));
 }
 
 #heroBanner .t2-audio-bar {
-  width: 2.25px;
-  height: 18px;
+  width: 2.2px;
+  height: 17.5px;
+}
+
+/* Auto dark-ink contrast inversion on very bright / pastel hero images */
+#heroBanner.is-hero-light .hero-persona-name {
+  color: #111216;
+  text-shadow: 0 1px 8px rgba(255, 255, 255, 0.36);
+}
+
+#heroBanner.is-hero-light .gmt-model {
+  color: rgba(17, 18, 22, 0.90);
+  text-shadow: none;
+}
+
+#heroBanner.is-hero-light .gmt-level {
+  color: rgba(17, 18, 22, 0.60);
+  text-shadow: none;
+}
+
+#heroBanner.is-hero-light .gmt-vendor-ico,
+#heroBanner.is-hero-light .gmt-chev {
+  color: rgba(17, 18, 22, 0.72);
+}
+
+#heroBanner.is-hero-light .hero-info-btn,
+#heroBanner.is-hero-light .t2-audio,
+#heroBanner.is-hero-light .t2-audio.is-speaking {
+  color: rgba(17, 18, 22, 0.90);
+}
+
+#heroBanner.is-hero-light .hero-info-btn:active,
+#heroBanner.is-hero-light .hero-info-btn.is-active,
+#heroBanner.is-hero-light .t2-audio:active,
+#heroBanner.is-hero-light .t2-audio.is-active {
+  background-color: rgba(17, 18, 22, 0.10);
+  color: #0b0c10;
+}
+
+#heroBanner.is-hero-light .hero-info-btn svg,
+#heroBanner.is-hero-light .t2-audio-icon-stage,
+#heroBanner.is-hero-light .t2-audio svg,
+#heroBanner.is-hero-light .t2-audio-speaker,
+#heroBanner.is-hero-light .t2-audio-eq {
+  filter: none;
+}
+
+#heroBanner.is-hero-light .t2-persona:not(.has-avatar),
+#heroBanner.is-hero-light .t2-persona.is-active:not(.has-avatar) {
+  background-color: #141519;
+  color: #ffffff;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.08);
+}
+
+#heroBanner.is-hero-light .t2-persona:not(.has-avatar):active {
+  background-color: #262830;
+}
+
+#heroBanner.is-hero-light .t2-persona.has-avatar,
+#heroBanner.is-hero-light .t2-persona.has-avatar.is-active {
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.08), 0 0 0 1.75px rgba(17, 18, 22, 0.24);
 }
 
 /* Always-Visible Apple iOS 26/27 Player Row directly under Banner: [Play] [Scrub Bar] [AutoPlay] */
@@ -11668,6 +11827,7 @@ body.mic-transcribing:not(.hands-free-active) .hero-banner {
    - Bottom dock holds ONLY flat matte composer (strict-mode geometry)
    - Top header floats crisply over portrait (no cloudy blur strip)
    - Chat feed scrolls cleanly below #heroBanner down to bottom composer
+   - Bottom blur & scrim terminate at the vertical midpoint of the composer
    ========================================================================== */
 html:not(.t2-collapsed) #dockBanner,
 html:not(.t2-collapsed) #bottomDock .tier2-row {
@@ -11685,6 +11845,57 @@ html:not(.t2-collapsed) .scroll-bottom-btn {
   bottom: calc(100% + 10px);
 }
 
+/* Unified System Glass Plaque for #scrollBottomBtn (1:1 --sys-btn-* + ~20% density shadow) */
+html #bottomDock .scroll-bottom-btn,
+html.cs-override #bottomDock .scroll-bottom-btn,
+html.has-dock-banner-bg:not(.t2-collapsed) #bottomDock .scroll-bottom-btn,
+html.cs-override.has-dock-banner-bg:not(.t2-collapsed) #bottomDock .scroll-bottom-btn {
+  position: absolute;
+  isolation: isolate;
+  overflow: hidden;
+  background-color: var(--sys-btn-bg);
+  background-image: none;
+  backdrop-filter: var(--sys-btn-blur);
+  -webkit-backdrop-filter: var(--sys-btn-blur);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.11);
+  color: var(--sys-btn-color-bright);
+}
+
+html #bottomDock .scroll-bottom-btn:active,
+html.cs-override #bottomDock .scroll-bottom-btn:active,
+html.has-dock-banner-bg:not(.t2-collapsed) #bottomDock .scroll-bottom-btn:active {
+  background-color: var(--sys-btn-bg-press);
+  color: #ffffff;
+}
+
+html #bottomDock .scroll-bottom-btn::before,
+html.cs-override #bottomDock .scroll-bottom-btn::before,
+html.cs-override.cs-no-dock-effect #bottomDock .scroll-bottom-btn::before,
+html.has-dock-banner-bg:not(.t2-collapsed) #bottomDock .scroll-bottom-btn::before {
+  content: "";
+  display: block !important;
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  padding: var(--sys-btn-rim-w, 1.25px);
+  pointer-events: none;
+  z-index: 2;
+  background: var(--sys-btn-rim-circle);
+  -webkit-mask:
+    linear-gradient(#fff 0 0) content-box,
+    linear-gradient(#fff 0 0);
+  -webkit-mask-composite: xor;
+  mask:
+    linear-gradient(#fff 0 0) content-box,
+    linear-gradient(#fff 0 0);
+  mask-composite: exclude;
+}
+
+html #bottomDock .scroll-bottom-btn svg {
+  position: relative;
+  z-index: 1;
+}
+
 html:not(.t2-collapsed) .hands-free-overlay {
   --hf-dock-clearance: calc(max(49px, calc(var(--safe-bottom, 0px) + 23px)) + 84px);
 }
@@ -11698,11 +11909,6 @@ html.has-dock-banner-bg:not(.t2-collapsed) .top-header::after {
   pointer-events: none;
 }
 
-html:not(.t2-collapsed) .top-header .gmt-model,
-html:not(.t2-collapsed) .top-header .gmt-level {
-  text-shadow: 0 1px 8px rgba(0, 0, 0, 0.45);
-}
-
 /* Chat feed starts right under pinned #heroBanner and clears only the bottom composer */
 html:not(.t2-collapsed) .chat-feed {
   margin-bottom: 0;
@@ -11710,11 +11916,12 @@ html:not(.t2-collapsed) .chat-feed {
   padding-bottom: calc(max(49px, calc(var(--safe-bottom) + 23px)) + 78px + var(--feed-composer-extra) + var(--feed-top-snap-pad, 0px));
 }
 
-/* Subtle bottom blur & ambient scrim behind bottom composer in banner mode */
+/* Lowered bottom blur & ambient scrim in banner mode: ends cleanly at midpoint of composer input */
 html:not(.t2-collapsed) body:not(.kb-chat-open):not(.mic-recording):not(.mic-transcribing):not(.hands-free-active) .bottom-dock-blur {
   display: block;
-  top: -16px;
+  top: auto;
   bottom: 0;
+  height: calc(max(49px, calc(var(--safe-bottom) + 23px)) + 30px);
 }
 
 html:not(.t2-collapsed) body:not(.kb-chat-open):not(.mic-recording):not(.mic-transcribing):not(.hands-free-active) .bottom-dock::after,
@@ -11724,19 +11931,18 @@ html.has-dock-banner-bg:not(.t2-collapsed) body:not(.kb-chat-open):not(.mic-reco
   position: absolute;
   left: 0;
   right: 0;
-  top: -16px;
+  top: auto;
   bottom: 0;
-  height: auto;
+  height: calc(max(49px, calc(var(--safe-bottom) + 23px)) + 30px);
   z-index: 1;
   opacity: 1;
   pointer-events: none;
   background: linear-gradient(
     to bottom,
-    rgba(var(--dock-banner-chat-bg-rgb, var(--cs-chat-bg-rgb, 11, 11, 14)), 0) 0px,
-    rgba(var(--dock-banner-chat-bg-rgb, var(--cs-chat-bg-rgb, 11, 11, 14)), 0.08) 6px,
-    rgba(var(--dock-banner-chat-bg-rgb, var(--cs-chat-bg-rgb, 11, 11, 14)), 0.34) 14px,
-    rgba(var(--dock-banner-chat-bg-rgb, var(--cs-chat-bg-rgb, 11, 11, 14)), 0.70) 26px,
-    rgba(var(--dock-banner-chat-bg-rgb, var(--cs-chat-bg-rgb, 11, 11, 14)), 0.88) 44px,
+    rgba(var(--dock-banner-chat-bg-rgb, var(--cs-chat-bg-rgb, 11, 11, 14)), 0) 0%,
+    rgba(var(--dock-banner-chat-bg-rgb, var(--cs-chat-bg-rgb, 11, 11, 14)), 0.24) 24%,
+    rgba(var(--dock-banner-chat-bg-rgb, var(--cs-chat-bg-rgb, 11, 11, 14)), 0.64) 52%,
+    rgba(var(--dock-banner-chat-bg-rgb, var(--cs-chat-bg-rgb, 11, 11, 14)), 0.88) 78%,
     rgba(var(--dock-banner-chat-bg-rgb, var(--cs-chat-bg-rgb, 11, 11, 14)), 0.94) 100%
   );
 }
