@@ -1351,14 +1351,14 @@
     override: false,
     warmth: 0,
     tint: 0,
-    chatBg: '#000000',
+    chatBg: '#0B0B0E',
     menuBg: '#000000',
     panelBg: '#2D2D2D',
-    pillBg: '#181818',
-    collapsedBtnBg: '#181818',
-    composerBg: '#2D2D2D',
-    chatBubbleBg: '#1F1F1F',
-    chatBubbleBorder: '#2D2D2D',
+    pillBg: '#14141A',
+    collapsedBtnBg: '#14141A',
+    composerBg: '#1A1A22',
+    chatBubbleBg: '#191920',
+    chatBubbleBorder: '#191920',
     personaPickerBg: '#292929',
     voicePickerBg: '#292929',
     noteBg: '#151515',
@@ -1390,7 +1390,7 @@
     bgEdgeHairline: 50,
     bgEdgeOpacity: 100,
     chatGradient: true,
-    chatGradientColor: '#1E1E1E',
+    chatGradientColor: '#121217',
     chatTextBright: 0,
     historyTitleBright: 0,
     headerIconBright: 0,
@@ -1539,18 +1539,26 @@
     const src = raw && typeof raw === 'object' ? raw : {};
     const isUntouchedLegacy =
       !src.override &&
-      !src.composerBg &&
       (
-        (!src.pillBg &&
-          Number(src.warmth) === -42 &&
-          Number(src.tint) === 18 &&
-          (!src.chatBg || String(src.chatBg).toUpperCase() === '#000000') &&
-          (!src.menuBg || String(src.menuBg).toUpperCase() === '#0C0C10')) ||
-        (String(src.pillBg || '').toUpperCase() === '#2D2D2D' &&
-          Number(src.warmth) === 0 &&
+        (!src.composerBg &&
+          (
+            (!src.pillBg &&
+              Number(src.warmth) === -42 &&
+              Number(src.tint) === 18 &&
+              (!src.chatBg || String(src.chatBg).toUpperCase() === '#000000') &&
+              (!src.menuBg || String(src.menuBg).toUpperCase() === '#0C0C10')) ||
+            (String(src.pillBg || '').toUpperCase() === '#2D2D2D' &&
+              Number(src.warmth) === 0 &&
+              Number(src.tint) === 0 &&
+              (!src.chatBg || String(src.chatBg).toUpperCase() === '#000000') &&
+              (!src.menuBg || String(src.menuBg).toUpperCase() === '#000000'))
+          )) ||
+        (Number(src.warmth) === 0 &&
           Number(src.tint) === 0 &&
-          (!src.chatBg || String(src.chatBg).toUpperCase() === '#000000') &&
-          (!src.menuBg || String(src.menuBg).toUpperCase() === '#000000'))
+          String(src.chatBg || '').toUpperCase() === '#000000' &&
+          String(src.pillBg || '').toUpperCase() === '#181818' &&
+          String(src.composerBg || '').toUpperCase() === '#2D2D2D' &&
+          String(src.chatBubbleBg || '').toUpperCase() === '#1F1F1F')
       );
     if (isUntouchedLegacy) {
       return Object.assign({}, COLOR_SCHEME_DEFAULTS);
@@ -1786,6 +1794,8 @@
     '--cs-bg-bevel-width', '--cs-bg-bevel-light', '--cs-bg-bevel-shadow', '--cs-bg-bevel-smooth', '--cs-bg-bevel-opacity',
     '--cs-chat-text', '--cs-chat-strong', '--cs-note-text', '--cs-note-card-text', '--cs-note-strong', '--cs-note-code',
     '--cs-history-title', '--cs-history-title-sel', '--cs-header-icon', '--cs-folder-icon-filter',
+    '--cs-header-model', '--cs-header-level', '--cs-header-icons', '--cs-code-bg',
+    '--cs-accent-tts', '--cs-accent-stt', '--cs-accent-danger',
     '--cs-brand-logo', '--cs-accordion-bright',
     '--cs-g0', '--cs-g0-rgb', '--cs-g1', '--cs-g1-rgb', '--cs-g2', '--cs-g2-rgb',
     '--cs-g3', '--cs-g3-rgb', '--cs-g4', '--cs-g4-rgb', '--cs-g5', '--cs-g5-rgb',
@@ -1801,18 +1811,18 @@
 
   function buildColorSchemeCssVars(scheme) {
     const s = normalizeColorScheme(scheme);
-    const chatRgb = parseHexToRgbTuple(s.chatBg, [0, 0, 0]);
+    const chatRgb = parseHexToRgbTuple(s.chatBg, [11, 11, 14]);
     const menuRgb = parseHexToRgbTuple(s.menuBg, [0, 0, 0]);
     const panelRgb = parseHexToRgbTuple(s.panelBg, [45, 45, 45]);
-    const pillRgb = parseHexToRgbTuple(s.pillBg, [24, 24, 24]);
-    const composerRgb = parseHexToRgbTuple(s.composerBg, [45, 45, 45]);
+    const pillRgb = parseHexToRgbTuple(s.pillBg, [20, 20, 26]);
+    const composerRgb = parseHexToRgbTuple(s.composerBg, [26, 26, 34]);
     const stops = [10, 14, 18, 21, 28, 36, 45, 56, 68, 84];
     const gTuples = stops.map((v) => computePanelAnchoredGreyTuple(v, panelRgb, s.warmth, s.tint));
     const gHex = gTuples.map((t) => rgbTupleToHex(t[0], t[1], t[2]));
     const gRgbStr = gTuples.map((t) => `${t[0]}, ${t[1]}, ${t[2]}`);
     const hiTuple = computeTintedGreyTuple(158, s.warmth, s.tint);
     const selTuple = computeTintedGreyTuple(228, s.warmth, s.tint);
-    const dockBase = parseHexToRgbTuple(s.chatGradientColor, [30, 30, 30]);
+    const dockBase = parseHexToRgbTuple(s.chatGradientColor, [18, 18, 23]);
 
     const dockCurve = [
       [1.00, 0], [0.90, 8], [0.80, 16], [0.70, 24], [0.60, 32],
@@ -1877,8 +1887,8 @@
       '--cs-bg-edge-vignette': (s.bgEdgeVignette / 100).toFixed(3),
       '--cs-bg-edge-hairline': (s.bgEdgeHairline / 100).toFixed(3),
       '--cs-bg-edge-opacity': (s.bgEdgeOpacity / 100).toFixed(3),
-      '--cs-chat-text': adjustColorBrightnessHex([211, 213, 217], s.chatTextBright, 0.42),
-      '--cs-chat-strong': adjustColorBrightnessHex([227, 227, 227], s.chatTextBright, 0.44),
+      '--cs-chat-text': adjustColorBrightnessHex([223, 223, 230], s.chatTextBright, 0.42),
+      '--cs-chat-strong': adjustColorBrightnessHex([245, 245, 247], s.chatTextBright, 0.44),
       '--cs-note-text': adjustColorBrightnessHex([194, 195, 199], s.chatTextBright, 0.42),
       '--cs-note-card-text': adjustColorBrightnessHex([164, 166, 171], s.chatTextBright, 0.42),
       '--cs-note-strong': adjustColorBrightnessHex([216, 217, 221], s.chatTextBright, 0.44),
@@ -1886,6 +1896,13 @@
       '--cs-history-title': adjustColorBrightnessHex([228, 229, 234], s.historyTitleBright, 0.40),
       '--cs-history-title-sel': adjustColorBrightnessHex([255, 255, 255], s.historyTitleBright, 0.46),
       '--cs-header-icon': adjustColorBrightnessHex([209, 209, 209], s.headerIconBright, 0.35),
+      '--cs-header-model': adjustColorBrightnessHex([245, 245, 247], s.headerIconBright, 0.35),
+      '--cs-header-level': 'rgba(235, 235, 245, 0.48)',
+      '--cs-header-icons': 'rgba(235, 235, 245, 0.72)',
+      '--cs-code-bg': '#121217',
+      '--cs-accent-tts': '#64D2FF',
+      '--cs-accent-stt': '#FF9F0A',
+      '--cs-accent-danger': '#FF453A',
       '--cs-folder-icon-filter': buildFolderIconBrightnessFilter(s.folderIconBright),
       '--cs-brand-logo': adjustColorBrightnessHex([209, 209, 209], s.brandLogoBright, 0.12),
       '--cs-accordion-bright': adjustColorBrightnessHex([236, 236, 239], s.accordionBright, 0.12),
@@ -1898,7 +1915,7 @@
       '--menu-dark': gHex[3],
       '--surface-composer': gHex[6],
       '--composer-btn': gHex[8],
-      '--bg-code': gHex[4],
+      '--bg-code': '#121217',
       '--bg-header-btn': gHex[5],
       '--bg-header-btn-active': gHex[6],
       '--bg-surface-hover': gHex[7],
@@ -4363,57 +4380,7 @@
     globalHistoryAccess: true,
     privacyAccordionOpen: false,
 
-    colorScheme: {
-      override: false,
-      warmth: 0,
-      tint: 0,
-      chatBg: '#000000',
-      menuBg: '#000000',
-      panelBg: '#2D2D2D',
-      pillBg: '#181818',
-      collapsedBtnBg: '#181818',
-      composerBg: '#2D2D2D',
-      chatBubbleBg: '#1F1F1F',
-      chatBubbleBorder: '#2D2D2D',
-      personaPickerBg: '#292929',
-      voicePickerBg: '#292929',
-      noteBg: '#151515',
-      noteBubbleBg: '#1F1F1F',
-      noteBubbleBorder: '#2D2D2D',
-      noteInputBg: '#252525',
-      noteBtnBg: '#212121',
-      composerRim: true,
-      collapsedBtnEffect: true,
-      rimStyle: 'rim',
-      rimWidth: 1.0,
-      rimGamma: 0,
-      rimBrightness: 0,
-      glassWidth: 1.0,
-      glassHighlight: 0,
-      glassBaseEdge: 0,
-      glassSpread: 0,
-      glassInnerGlow: 25,
-      bgGlassEnabled: false,
-      bgGlassWidth: 1.0,
-      bgGlassHighlight: 0,
-      bgGlassBaseEdge: 0,
-      bgGlassSpread: 0,
-      bgGlassInnerGlow: 25,
-      bgGlassOpacity: 100,
-      bgEdgeMode: 'off',
-      bgEdgeFeather: 55,
-      bgEdgeVignette: 45,
-      bgEdgeHairline: 50,
-      bgEdgeOpacity: 100,
-      chatGradient: true,
-      chatGradientColor: '#1E1E1E',
-      chatTextBright: 0,
-      historyTitleBright: 0,
-      headerIconBright: 0,
-      folderIconBright: 0,
-      brandLogoBright: 0,
-      accordionBright: 0
-    },
+    colorScheme: Object.assign({}, COLOR_SCHEME_DEFAULTS),
     colorSchemePresets: [],
     activeColorSchemePreset: 'default',
     colorSchemeAccordionOpen: false,

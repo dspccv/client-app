@@ -8745,8 +8745,74 @@ html.cs-override .chat-search-bar:not(.is-preview-search) {
 }
 
 .top-header .hdr-newchat-btn svg {
-  width: 19px;
-  height: 19px;
+  width: 20px;
+  height: 20px;
+}
+
+/* Merged Left Header Pill (Burger + Chat History 4-squares inside one 42px dark glass capsule) */
+.top-header .hdr-left-pill {
+  position: relative;
+  isolation: isolate;
+  height: 42px;
+  min-height: 42px;
+  padding: 0 3px;
+  gap: 2px;
+  border-radius: 9999px;
+  overflow: hidden;
+  display: inline-flex;
+  align-items: center;
+  background-color: rgba(12, 12, 15, 0.62);
+  background-image: var(--dock-glass-sheen);
+  backdrop-filter: blur(7px) brightness(0.86) saturate(116%);
+  -webkit-backdrop-filter: blur(7px) brightness(0.86) saturate(116%);
+  box-shadow:
+    0 2px 8px rgba(0, 0, 0, 0.28),
+    inset 0 0.5px 0 rgba(241, 242, 246, 0.11);
+}
+
+.top-header .hdr-left-pill::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  padding: 0.9px;
+  pointer-events: none;
+  z-index: 2;
+  background-color: transparent;
+  background-image: var(--dock-glass-rim-local), var(--dock-glass-rim);
+  background-repeat: no-repeat;
+  background-size: 100% 100%, 100% 100%;
+  -webkit-mask:
+    linear-gradient(#fff 0 0) content-box,
+    linear-gradient(#fff 0 0);
+  -webkit-mask-composite: xor;
+  mask:
+    linear-gradient(#fff 0 0) content-box,
+    linear-gradient(#fff 0 0);
+  mask-composite: exclude;
+}
+
+.top-header .hdr-left-pill .hdr-ico-btn {
+  width: 36px;
+  height: 36px;
+  min-width: 36px;
+  min-height: 36px;
+  flex: 0 0 36px;
+  background-color: transparent;
+  background-image: none;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  box-shadow: none;
+}
+
+.top-header .hdr-left-pill .hdr-ico-btn::before {
+  display: none;
+}
+
+.top-header .hdr-left-pill .hdr-ico-btn:active,
+.top-header .hdr-left-pill .hdr-ico-btn.is-active {
+  background-color: var(--dock-glass-bg-press);
+  color: #ffffff;
 }
 
 /* Google-style Model + Reasoning Typography + Vendor Icon after Reasoning */
@@ -9630,4 +9696,317 @@ html.t2-collapsed .header-burger-menu {
 
 .popover-menu.gemini-model-menu .mdd-flex-item.is-disabled {
   color: rgba(255, 255, 255, 0.30);
+}
+
+/* ==========================================================================
+   CUSTOM COLOR SCHEME — MAIN CHAT DEFAULT PALETTE & OPTICAL EFFECTS
+   Scoped strictly to Main Chat under html.cs-override (Note Mode untouched).
+   - Screen canvas (#chatFeed): #0B0B0E (deep titanium obsidian)
+   - Header: model #F5F5F7, level rgba(235,235,245,0.48), icons rgba(235,235,245,0.72),
+     backdrop linear-gradient(180deg, #0B0B0E 35%, rgba(11,11,14,0) 100%)
+   - User bubble: #191920 + inset 0 1px 0 rgba(255,255,255,0.05)
+   - Code block / system card: #121217 + inset 0 0 0 1px rgba(255,255,255,0.05)
+   - Main text: #DFDFE6, Bold / Headings: #F5F5F7
+   - Dock glass (composer + pills): 3-stop gradient, blur(28px) saturate(175%),
+     shadow 0 14px 36px rgba(0,0,0,0.72), rim top 0.14 / sides 0.03 / bottom 0
+   - Placeholder: rgba(235,235,245,0.32), secondary icons: rgba(235,235,245,0.62)
+   - Primary action (Hands-Free / Send / Pause): #F5F5F7 fill, #0B0B0E icon
+   - Semantic accents (live states only): TTS/Links #64D2FF, STT Rec #FF9F0A, Destructive #FF453A
+   ========================================================================== */
+html.cs-override {
+  --fab-delete-bg: var(--cs-accent-danger, #FF453A);
+  --fab-delete-bg-active: #ff5c52;
+  --rec-red: var(--cs-accent-danger, #FF453A);
+}
+
+/* Header backdrop & typography/icons */
+html.cs-override:not(.has-dock-banner-bg) .top-header::after,
+html.cs-override.t2-collapsed .top-header::after {
+  background: linear-gradient(
+    180deg,
+    rgba(var(--cs-chat-bg-rgb, 11, 11, 14), 1) 35%,
+    rgba(var(--cs-chat-bg-rgb, 11, 11, 14), 0) 100%
+  );
+}
+
+html.cs-override .top-header .gmt-model {
+  color: var(--cs-header-model, #F5F5F7);
+}
+
+html.cs-override .top-header .gmt-level {
+  color: var(--cs-header-level, rgba(235, 235, 245, 0.48));
+}
+
+html.cs-override .top-header .gmt-vendor-ico,
+html.cs-override .top-header .gmt-chev,
+html.cs-override .top-header .hdr-ico-btn {
+  color: var(--cs-header-icons, rgba(235, 235, 245, 0.72));
+}
+
+html.cs-override .top-header .hdr-ico-btn:active,
+html.cs-override .top-header .hdr-ico-btn.is-active {
+  color: #F5F5F7;
+}
+
+/* Main text (AI / User) & Bold / Headings */
+html.cs-override #chatFeed .msg-body,
+html.cs-override:not(.cs-bubble-light) #chatFeed .msg-user-card .msg-body {
+  color: var(--cs-chat-text, #DFDFE6);
+}
+
+html.cs-override #chatFeed .ai-content strong,
+html.cs-override #chatFeed .ai-content b,
+html.cs-override #chatFeed .ai-content h1,
+html.cs-override #chatFeed .ai-content h2,
+html.cs-override #chatFeed .ai-content h3,
+html.cs-override #chatFeed .ai-content h4 {
+  color: var(--cs-chat-strong, #F5F5F7);
+}
+
+/* User message bubble (matte cool titanium #191920 + top catchlight) */
+html.cs-override.t2-collapsed:not(.cs-chat-light) #chatFeed .msg-user-card,
+html.cs-override:not(.has-dock-banner-bg):not(.cs-chat-light) #chatFeed .msg-user-card {
+  background-color: var(--chat-user-bubble-bg, #191920);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.05),
+    inset 0 0 0 1px var(--chat-user-bubble-border, #191920);
+}
+
+html.cs-override.t2-collapsed:not(.cs-chat-light) #chatFeed .msg-user-card .msg-collapsible::after,
+html.cs-override.t2-collapsed:not(.cs-chat-light) #chatFeed .msg-user-card .clamped::after,
+html.cs-override:not(.has-dock-banner-bg):not(.cs-chat-light) #chatFeed .msg-user-card .msg-collapsible::after,
+html.cs-override:not(.has-dock-banner-bg):not(.cs-chat-light) #chatFeed .msg-user-card .clamped::after {
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--chat-user-bubble-bg, #191920) 0%, transparent) 0%,
+    color-mix(in srgb, var(--chat-user-bubble-bg, #191920) 12%, transparent) 30%,
+    color-mix(in srgb, var(--chat-user-bubble-bg, #191920) 42%, transparent) 60%,
+    color-mix(in srgb, var(--chat-user-bubble-bg, #191920) 78%, transparent) 86%,
+    var(--chat-user-bubble-bg, #191920) 100%
+  );
+}
+
+/* Code blocks & system / note cards in main chat (#121217 recessed inset) */
+html.cs-override:not(.cs-chat-light) #chatFeed .code-block-wrap {
+  background-color: var(--cs-code-bg, #121217);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.05);
+}
+
+html.cs-override:not(.cs-chat-light) #chatFeed .code-block-head {
+  background-color: rgba(255, 255, 255, 0.025);
+  color: rgba(235, 235, 245, 0.48);
+}
+
+html.cs-override:not(.cs-chat-light) #chatFeed .code-copy-btn {
+  background-color: rgba(235, 235, 245, 0.07);
+  color: rgba(235, 235, 245, 0.62);
+}
+
+html.cs-override:not(.cs-chat-light) #chatFeed .code-copy-btn:active {
+  background-color: rgba(235, 235, 245, 0.14);
+  color: #F5F5F7;
+}
+
+html.cs-override:not(.cs-chat-light) #chatFeed .msg-body code {
+  background-color: var(--cs-code-bg, #121217);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.05);
+  color: var(--cs-chat-text, #DFDFE6);
+}
+
+html.cs-override:not(.cs-chat-light) #chatFeed .ai-content pre code {
+  background-color: transparent;
+  box-shadow: none;
+  color: var(--cs-chat-text, #DFDFE6);
+}
+
+html.cs-override.t2-collapsed:not(.cs-chat-light) #chatFeed .msg-note-card,
+html.cs-override:not(.has-dock-banner-bg):not(.cs-chat-light) #chatFeed .msg-note-card,
+html.cs-override:not(.cs-chat-light) #chatFeed .archive-load-banner {
+  background-color: var(--cs-code-bg, #121217);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.05);
+}
+
+html.cs-override.t2-collapsed:not(.cs-chat-light) #chatFeed .msg-note-card .msg-collapsible::after,
+html.cs-override.t2-collapsed:not(.cs-chat-light) #chatFeed .msg-note-card .clamped::after,
+html.cs-override:not(.has-dock-banner-bg):not(.cs-chat-light) #chatFeed .msg-note-card .msg-collapsible::after,
+html.cs-override:not(.has-dock-banner-bg):not(.cs-chat-light) #chatFeed .msg-note-card .clamped::after {
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--cs-code-bg, #121217) 0%, transparent) 0%,
+    color-mix(in srgb, var(--cs-code-bg, #121217) 12%, transparent) 30%,
+    color-mix(in srgb, var(--cs-code-bg, #121217) 42%, transparent) 60%,
+    color-mix(in srgb, var(--cs-code-bg, #121217) 78%, transparent) 86%,
+    var(--cs-code-bg, #121217) 100%
+  );
+}
+
+/* Dock glass (composer + pills + header glass controls + scroll button) */
+html.cs-override #bottomDock .tier2-row .t2-agent-pair,
+html.cs-override #bottomDock .tier2-row .t2-playback-pill,
+html.cs-override:not(.cs-composer-light) body:not(.mic-recording):not(.mic-transcribing) #bottomDock .composer-capsule,
+html.cs-override #bottomDock .scroll-bottom-btn,
+html.cs-override .top-header .hdr-left-pill,
+html.cs-override .top-header .hdr-newchat-btn,
+html.cs-override .header-burger-menu {
+  background-color: transparent;
+  background-image: linear-gradient(
+    180deg,
+    rgba(40, 40, 50, 0.68) 0%,
+    rgba(20, 20, 26, 0.76) 55%,
+    rgba(26, 26, 34, 0.72) 100%
+  );
+  backdrop-filter: blur(28px) saturate(175%);
+  -webkit-backdrop-filter: blur(28px) saturate(175%);
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.72);
+}
+
+html.cs-override #bottomDock .tier2-row .t2-agent-pair::before,
+html.cs-override #bottomDock .tier2-row .t2-playback-pill::before,
+html.cs-override:not(.cs-no-composer-rim):not(.cs-no-dock-effect) body:not(.mic-recording):not(.mic-transcribing) #bottomDock .composer-capsule::before,
+html.cs-override #bottomDock .scroll-bottom-btn::before,
+html.cs-override .top-header .hdr-left-pill::before,
+html.cs-override .top-header .hdr-newchat-btn::before,
+html.cs-override .header-burger-menu::before {
+  content: "";
+  display: block !important;
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  padding: 1px;
+  pointer-events: none;
+  z-index: 3;
+  background: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.14) 0%,
+    rgba(255, 255, 255, 0.03) 50%,
+    rgba(255, 255, 255, 0) 100%
+  );
+  -webkit-mask:
+    linear-gradient(#fff 0 0) content-box,
+    linear-gradient(#fff 0 0);
+  -webkit-mask-composite: xor;
+  mask:
+    linear-gradient(#fff 0 0) content-box,
+    linear-gradient(#fff 0 0);
+  mask-composite: exclude;
+}
+
+html.cs-override.cs-no-dock-effect #bottomDock .tier2-row .t2-agent-pair::before,
+html.cs-override.cs-no-dock-effect #bottomDock .tier2-row .t2-playback-pill::before,
+html.cs-override.cs-no-dock-effect #bottomDock .scroll-bottom-btn::before {
+  display: none !important;
+}
+
+html.cs-override.t2-collapsed body.hands-free-active #bottomDock .tier2-row .t2-agent-pair,
+html.cs-override.t2-collapsed body.hands-free-active #bottomDock .tier2-row .t2-playback-pill,
+html.cs-override.t2-collapsed body.hands-free-active #bottomDock .composer-capsule {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
+/* Placeholder & secondary icons */
+html.cs-override:not(.cs-composer-light) body:not(.mic-recording):not(.mic-transcribing) #bottomDock .composer-capsule .chat-textarea {
+  color: var(--cs-chat-text, #DFDFE6);
+  caret-color: #F5F5F7;
+}
+
+html.cs-override:not(.cs-composer-light) body:not(.mic-recording):not(.mic-transcribing) #bottomDock .composer-capsule .chat-textarea::placeholder {
+  color: rgba(235, 235, 245, 0.32);
+}
+
+html.cs-override:not(.cs-composer-light) body:not(.mic-recording):not(.mic-transcribing) #bottomDock .composer-capsule .cap-btn,
+html.cs-override #bottomDock .tier2-row .t2-persona,
+html.cs-override #bottomDock .tier2-row .t2-audio,
+html.cs-override #bottomDock .tier2-row .t2-scrub-play,
+html.cs-override #bottomDock .scroll-bottom-btn {
+  color: rgba(235, 235, 245, 0.62);
+}
+
+html.cs-override:not(.cs-composer-light) body:not(.mic-recording):not(.mic-transcribing) #bottomDock .composer-capsule .cap-btn.send-btn:not(.ready):not(.streaming),
+html.cs-override #bottomDock .tier2-row .tier2-btn.t2-mode-pill.t2-autotts:not(.is-active),
+html.cs-override #bottomDock .tier2-row .tier2-btn.t2-mode-pill.t2-autotts:not(.is-active):active {
+  color: rgba(235, 235, 245, 0.32);
+}
+
+html.cs-override.t2-collapsed:not(.cs-chat-light) #chatFeed .msg-icon-btn,
+html.cs-override:not(.has-dock-banner-bg):not(.cs-chat-light) #chatFeed .msg-icon-btn {
+  color: rgba(235, 235, 245, 0.62);
+}
+
+/* Primary action focal point (Hands-Free / Ready Send / Active Pause): #F5F5F7 fill, #0B0B0E icon */
+html.cs-override #bottomDock .tier2-row .tier2-btn.t2-mode-pill.t2-handsfree,
+html.cs-override #bottomDock .tier2-row .tier2-btn.t2-mode-pill.t2-handsfree:active,
+html.cs-override #bottomDock .tier2-row .tier2-btn.t2-mode-pill.t2-handsfree.is-active,
+html.cs-override #bottomDock .tier2-row .tier2-btn.t2-mode-pill.t2-handsfree.is-active:active {
+  background-color: #F5F5F7;
+  background-image: none;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  color: #0B0B0E;
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.72);
+}
+
+html.cs-override #bottomDock .tier2-row .tier2-btn.t2-mode-pill.t2-handsfree::before {
+  display: none !important;
+}
+
+html.cs-override body:not(.mic-recording):not(.mic-transcribing) #bottomDock .composer-capsule .cap-btn.send-btn.ready,
+html.cs-override body:not(.mic-recording):not(.mic-transcribing) #bottomDock .composer-capsule .cap-btn.send-btn.streaming {
+  width: 40px;
+  height: 40px;
+  margin: 2px;
+  background-color: #F5F5F7;
+  color: #0B0B0E;
+}
+
+html.cs-override body:not(.mic-recording):not(.mic-transcribing) #bottomDock .composer-capsule .cap-btn.send-btn.ready:active,
+html.cs-override body:not(.mic-recording):not(.mic-transcribing) #bottomDock .composer-capsule .cap-btn.send-btn.streaming:active {
+  background-color: #dfdfe6;
+  color: #0B0B0E;
+}
+
+html.cs-override #bottomDock .tier2-row .t2-scrub-play.is-playing,
+html.cs-override #bottomDock .tier2-row .t2-scrub-play.is-playing:active {
+  background-color: #F5F5F7;
+  color: #0B0B0E;
+}
+
+/* Semantic accents — strictly live states, zero decorative usage */
+html.cs-override #chatFeed .ai-content a,
+html.cs-override #chatFeed .msg-body a,
+html.cs-override #chatFeed .msg-icon-btn.speaking,
+html.cs-override #bottomDock .tier2-row .t2-audio.is-speaking,
+html.cs-override #bottomDock .tier2-row .tier2-btn.t2-mode-pill.t2-autotts.is-active,
+html.cs-override #bottomDock .tier2-row .tier2-btn.t2-mode-pill.t2-autotts.is-active:active {
+  color: var(--cs-accent-tts, #64D2FF);
+}
+
+html.cs-override #bottomDock .tier2-row .t2-scrub-fill {
+  background-color: var(--cs-accent-tts, #64D2FF);
+}
+
+html.cs-override body:not(.mic-recording):not(.mic-transcribing) #bottomDock .composer-capsule .cap-btn.mic-btn.recording {
+  background-color: rgba(255, 159, 10, 0.16);
+  color: var(--cs-accent-stt, #FF9F0A);
+  box-shadow: 0 0 0 2px rgba(255, 159, 10, 0.28);
+}
+
+html.cs-override #bottomDock .rec-dot {
+  background-color: var(--cs-accent-stt, #FF9F0A);
+}
+
+html.cs-override #bottomDock .mic-swipe-plaque.is-armed {
+  background-color: var(--cs-accent-stt, #FF9F0A);
+  color: #0B0B0E;
+}
+
+html.cs-override body.mic-recording:not(.hands-free-active) .mic-cancel-pill:active .rec-screen-face,
+html.cs-override body.mic-transcribing:not(.hands-free-active) .mic-cancel-pill:active .rec-screen-face {
+  box-shadow:
+    inset 0 2px 10px rgba(0, 0, 0, 0.75),
+    inset 0 0 0 1px rgba(255, 69, 58, 0.52);
+}
+
+html.cs-override .mic-cancel-pill:active .rec-screen-hint {
+  color: var(--cs-accent-danger, #FF453A);
 }

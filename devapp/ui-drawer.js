@@ -2456,7 +2456,7 @@
      COLOR SCHEME OVERRIDE ACCORDION & SPECTRUM PICKER BINDINGS
      ========================================================================= */
   const CS_CHAT_BG_QUICK_SWATCHES = Object.freeze([
-    '#000000', '#06070A', '#0A0A0D', '#0D0E12',
+    '#0B0B0E', '#000000', '#06070A', '#0D0E12',
     '#101014', '#141312', '#0B1114', '#120D14'
   ]);
   const CS_MENU_BG_QUICK_SWATCHES = Object.freeze([
@@ -2468,19 +2468,19 @@
     '#2C2A28', '#222D33', '#28302A', '#302833'
   ]);
   const CS_PILL_BG_QUICK_SWATCHES = Object.freeze([
-    '#181818', '#2D2D2D', '#1E1E24', '#2C2A28',
+    '#14141A', '#181818', '#2D2D2D', '#1E1E24',
     '#222D33', '#28302A', '#D6D8DE', '#EAE4D8'
   ]);
   const CS_COMPOSER_BG_QUICK_SWATCHES = Object.freeze([
-    '#2D2D2D', '#181818', '#1E1E24', '#2C2A28',
+    '#1A1A22', '#2D2D2D', '#181818', '#1E1E24',
     '#222D33', '#28302A', '#D6D8DE', '#EAE4D8'
   ]);
   const CS_BUBBLE_BG_QUICK_SWATCHES = Object.freeze([
-    '#1F1F1F', '#1E1F24', '#262830', '#2C2A28',
+    '#191920', '#1F1F1F', '#262830', '#2C2A28',
     '#1D272E', '#222C24', '#D8DCE4', '#ECE6DA'
   ]);
   const CS_BUBBLE_BORDER_QUICK_SWATCHES = Object.freeze([
-    '#2D2D2D', '#1F1F1F', '#3A3A3F', '#4A4D56',
+    '#191920', '#2D2D2D', '#3A3A3F', '#4A4D56',
     '#3B3834', '#2E3D47', '#354238', '#C6CAD2'
   ]);
   const CS_PICKER_BG_QUICK_SWATCHES = Object.freeze([
@@ -2488,7 +2488,7 @@
     '#222D33', '#28302A', '#D6D8DE', '#EAE4D8'
   ]);
   const CS_GRADIENT_COLOR_QUICK_SWATCHES = Object.freeze([
-    '#1E1E1E', '#1E1F23', '#15161B', '#22201E',
+    '#121217', '#1E1E1E', '#1E1F23', '#15161B',
     '#182026', '#1B221D', '#261C26', '#000000'
   ]);
   const CS_NOTE_BG_QUICK_SWATCHES = Object.freeze([

@@ -168,21 +168,23 @@
         <span></span><span></span><span></span>
       </div>
       <div class="header-left">
-        <button class="hdr-ico-btn hdr-burger-btn" id="btn-header-burger" type="button" title="Menu" aria-label="Menu" aria-haspopup="menu" aria-expanded="false" aria-controls="headerBurgerMenu">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" aria-hidden="true">
-            <line x1="4.5" y1="9.2" x2="19.5" y2="9.2"></line>
-            <line x1="4.5" y1="14.8" x2="19.5" y2="14.8"></line>
-          </svg>
-        </button>
+        <div class="hdr-left-pill">
+          <button class="hdr-ico-btn hdr-burger-btn" id="btn-header-burger" type="button" title="Menu" aria-label="Menu" aria-haspopup="menu" aria-expanded="false" aria-controls="headerBurgerMenu">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" aria-hidden="true">
+              <line x1="4.5" y1="9.2" x2="19.5" y2="9.2"></line>
+              <line x1="4.5" y1="14.8" x2="19.5" y2="14.8"></line>
+            </svg>
+          </button>
 
-        <button class="hdr-ico-btn hdr-library-btn" id="btn-history" type="button" title="Chat History" aria-label="Chat History">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <rect x="4.5" y="4.5" width="6.2" height="6.2" rx="1.4"></rect>
-            <rect x="13.3" y="4.5" width="6.2" height="6.2" rx="1.4"></rect>
-            <rect x="4.5" y="13.3" width="6.2" height="6.2" rx="1.4"></rect>
-            <rect x="13.3" y="13.3" width="6.2" height="6.2" rx="1.4"></rect>
-          </svg>
-        </button>
+          <button class="hdr-ico-btn hdr-library-btn" id="btn-history" type="button" title="Chat History" aria-label="Chat History">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <rect x="4.5" y="4.5" width="6.2" height="6.2" rx="1.4"></rect>
+              <rect x="13.3" y="4.5" width="6.2" height="6.2" rx="1.4"></rect>
+              <rect x="4.5" y="13.3" width="6.2" height="6.2" rx="1.4"></rect>
+              <rect x="13.3" y="13.3" width="6.2" height="6.2" rx="1.4"></rect>
+            </svg>
+          </button>
+        </div>
       </div>
 
       <div class="header-center">
@@ -200,10 +202,10 @@
 
       <div class="header-right">
         <button class="hdr-ico-btn hdr-newchat-btn" id="btn-new-chat" type="button" title="New Chat" aria-label="New Chat">
-          <svg viewBox="0 0 24 24" aria-hidden="true">
-            <path fill="currentColor" d="M3.68 19.44L4.87 15.61L13.21 7.26L16.54 10.59L8.19 18.93L4.36 20.12Q3.35 20.45 3.68 19.44Z"></path>
-            <path fill="currentColor" d="M14.49 5.99L15.90 4.58Q17.00 3.48 18.09 4.58L19.22 5.71Q20.32 6.80 19.22 7.90L17.81 9.31Z"></path>
-            <path fill="currentColor" d="M12.2 18.45H20.4A1.15 1.15 0 0 1 20.4 20.75H12.2A1.15 1.15 0 0 1 12.2 18.45Z"></path>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M16.15 4.85a2.12 2.12 0 0 1 3 3L8.35 18.65l-3.85.85.85-3.85Z"></path>
+            <line x1="14.2" y1="6.8" x2="17.2" y2="9.8"></line>
+            <line x1="12.5" y1="19.5" x2="19.5" y2="19.5"></line>
           </svg>
         </button>
       </div>
@@ -2133,8 +2135,8 @@
                                     <div class="cs-color-row-right">
                                       <button class="audio-select-btn tagpack-direction-btn persona-ring-color-btn cs-color-pick-btn" id="csMainChatBgBtn" type="button" aria-label="Main chat background color" disabled>
                                         <span class="persona-ring-color-val">
-                                          <span class="persona-ring-color-dot cs-bg-swatch-dot" id="csMainChatBgSwatch" aria-hidden="true"></span>
-                                          <span class="persona-ring-color-hex" id="csMainChatBgLabel">#000000</span>
+                                          <span class="persona-ring-color-dot cs-bg-swatch-dot" id="csMainChatBgSwatch" style="background-color:#0B0B0E;" aria-hidden="true"></span>
+                                          <span class="persona-ring-color-hex" id="csMainChatBgLabel">#0B0B0E</span>
                                         </span>
                                       </button>
                                       <div class="cs-color-clip-actions">
@@ -2193,8 +2195,8 @@
                                     <div class="cs-color-row-right">
                                       <button class="audio-select-btn tagpack-direction-btn persona-ring-color-btn cs-color-pick-btn" id="csPillBgBtn" type="button" aria-label="Pill and avatar color" disabled>
                                         <span class="persona-ring-color-val">
-                                          <span class="persona-ring-color-dot cs-bg-swatch-dot" id="csPillBgSwatch" style="background-color:#181818;" aria-hidden="true"></span>
-                                          <span class="persona-ring-color-hex" id="csPillBgLabel">#181818</span>
+                                          <span class="persona-ring-color-dot cs-bg-swatch-dot" id="csPillBgSwatch" style="background-color:#14141A;" aria-hidden="true"></span>
+                                          <span class="persona-ring-color-hex" id="csPillBgLabel">#14141A</span>
                                         </span>
                                       </button>
                                       <div class="cs-color-clip-actions">
@@ -2213,8 +2215,8 @@
                                     <div class="cs-color-row-right">
                                       <button class="audio-select-btn tagpack-direction-btn persona-ring-color-btn cs-color-pick-btn" id="csCollapsedBtnBgBtn" type="button" aria-label="Collapsed persona and voice buttons color" disabled>
                                         <span class="persona-ring-color-val">
-                                          <span class="persona-ring-color-dot cs-bg-swatch-dot" id="csCollapsedBtnBgSwatch" style="background-color:#181818;" aria-hidden="true"></span>
-                                          <span class="persona-ring-color-hex" id="csCollapsedBtnBgLabel">#181818</span>
+                                          <span class="persona-ring-color-dot cs-bg-swatch-dot" id="csCollapsedBtnBgSwatch" style="background-color:#14141A;" aria-hidden="true"></span>
+                                          <span class="persona-ring-color-hex" id="csCollapsedBtnBgLabel">#14141A</span>
                                         </span>
                                       </button>
                                       <div class="cs-color-clip-actions">
@@ -2233,8 +2235,8 @@
                                     <div class="cs-color-row-right">
                                       <button class="audio-select-btn tagpack-direction-btn persona-ring-color-btn cs-color-pick-btn" id="csComposerBgBtn" type="button" aria-label="Chat input background color" disabled>
                                         <span class="persona-ring-color-val">
-                                          <span class="persona-ring-color-dot cs-bg-swatch-dot" id="csComposerBgSwatch" style="background-color:#2D2D2D;" aria-hidden="true"></span>
-                                          <span class="persona-ring-color-hex" id="csComposerBgLabel">#2D2D2D</span>
+                                          <span class="persona-ring-color-dot cs-bg-swatch-dot" id="csComposerBgSwatch" style="background-color:#1A1A22;" aria-hidden="true"></span>
+                                          <span class="persona-ring-color-hex" id="csComposerBgLabel">#1A1A22</span>
                                         </span>
                                       </button>
                                       <div class="cs-color-clip-actions">
@@ -2253,8 +2255,8 @@
                                     <div class="cs-color-row-right">
                                       <button class="audio-select-btn tagpack-direction-btn persona-ring-color-btn cs-color-pick-btn" id="csChatBubbleBgBtn" type="button" aria-label="Chat bubbles and notes color" disabled>
                                         <span class="persona-ring-color-val">
-                                          <span class="persona-ring-color-dot cs-bg-swatch-dot" id="csChatBubbleBgSwatch" style="background-color:#1F1F1F;" aria-hidden="true"></span>
-                                          <span class="persona-ring-color-hex" id="csChatBubbleBgLabel">#1F1F1F</span>
+                                          <span class="persona-ring-color-dot cs-bg-swatch-dot" id="csChatBubbleBgSwatch" style="background-color:#191920;" aria-hidden="true"></span>
+                                          <span class="persona-ring-color-hex" id="csChatBubbleBgLabel">#191920</span>
                                         </span>
                                       </button>
                                       <div class="cs-color-clip-actions">
@@ -2273,8 +2275,8 @@
                                     <div class="cs-color-row-right">
                                       <button class="audio-select-btn tagpack-direction-btn persona-ring-color-btn cs-color-pick-btn" id="csChatBubbleBorderBtn" type="button" aria-label="Chat bubble border color" disabled>
                                         <span class="persona-ring-color-val">
-                                          <span class="persona-ring-color-dot cs-bg-swatch-dot" id="csChatBubbleBorderSwatch" style="background-color:#2D2D2D;" aria-hidden="true"></span>
-                                          <span class="persona-ring-color-hex" id="csChatBubbleBorderLabel">#2D2D2D</span>
+                                          <span class="persona-ring-color-dot cs-bg-swatch-dot" id="csChatBubbleBorderSwatch" style="background-color:#191920;" aria-hidden="true"></span>
+                                          <span class="persona-ring-color-hex" id="csChatBubbleBorderLabel">#191920</span>
                                         </span>
                                       </button>
                                       <div class="cs-color-clip-actions">
@@ -2357,8 +2359,8 @@
                                     <div class="cs-color-row-right">
                                       <button class="audio-select-btn tagpack-direction-btn persona-ring-color-btn cs-color-pick-btn" id="csChatGradientColorBtn" type="button" aria-label="Main chat bottom gradient color" disabled>
                                         <span class="persona-ring-color-val">
-                                          <span class="persona-ring-color-dot cs-bg-swatch-dot" id="csChatGradientColorSwatch" style="background-color:#1E1E1E;" aria-hidden="true"></span>
-                                          <span class="persona-ring-color-hex" id="csChatGradientColorLabel">#1E1E1E</span>
+                                          <span class="persona-ring-color-dot cs-bg-swatch-dot" id="csChatGradientColorSwatch" style="background-color:#121217;" aria-hidden="true"></span>
+                                          <span class="persona-ring-color-hex" id="csChatGradientColorLabel">#121217</span>
                                         </span>
                                       </button>
                                       <div class="cs-color-clip-actions">
