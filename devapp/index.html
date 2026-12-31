@@ -120,40 +120,40 @@
   <svg id="folderSvgDefs" aria-hidden="true" focusable="false" style="position:absolute;width:0;height:0;overflow:hidden;pointer-events:none;">
     <defs>
       <linearGradient id="folderBackShade" x1="0" y1="0" x2="0" y2="1">
-        <stop offset="0%" stop-color="#000000" stop-opacity="0.12"/>
-        <stop offset="55%" stop-color="#000000" stop-opacity="0.19"/>
-        <stop offset="100%" stop-color="#000000" stop-opacity="0.26"/>
+        <stop offset="0%" stop-color="#000000" stop-opacity="0.14"/>
+        <stop offset="48%" stop-color="#000000" stop-opacity="0.22"/>
+        <stop offset="100%" stop-color="#000000" stop-opacity="0.30"/>
       </linearGradient>
       <linearGradient id="folderBackOpenShade" x1="0" y1="0" x2="0" y2="1">
-        <stop offset="0%" stop-color="#000000" stop-opacity="0.15"/>
-        <stop offset="46%" stop-color="#000000" stop-opacity="0.28"/>
-        <stop offset="100%" stop-color="#000000" stop-opacity="0.40"/>
+        <stop offset="0%" stop-color="#000000" stop-opacity="0.18"/>
+        <stop offset="46%" stop-color="#000000" stop-opacity="0.32"/>
+        <stop offset="100%" stop-color="#000000" stop-opacity="0.44"/>
       </linearGradient>
       <linearGradient id="folderCreaseShade" x1="0" y1="0" x2="0" y2="1">
-        <stop offset="0%" stop-color="#000000" stop-opacity="0.12"/>
+        <stop offset="0%" stop-color="#000000" stop-opacity="0.16"/>
         <stop offset="100%" stop-color="#000000" stop-opacity="0"/>
       </linearGradient>
       <linearGradient id="folderFrontLight" x1="0" y1="0" x2="0" y2="1">
-        <stop offset="0%" stop-color="#ffffff" stop-opacity="0.026"/>
-        <stop offset="28%" stop-color="#ffffff" stop-opacity="0.006"/>
-        <stop offset="72%" stop-color="#000000" stop-opacity="0.02"/>
-        <stop offset="100%" stop-color="#000000" stop-opacity="0.12"/>
+        <stop offset="0%" stop-color="#ffffff" stop-opacity="0.22"/>
+        <stop offset="18%" stop-color="#ffffff" stop-opacity="0.09"/>
+        <stop offset="56%" stop-color="#ffffff" stop-opacity="0"/>
+        <stop offset="100%" stop-color="#000000" stop-opacity="0.14"/>
       </linearGradient>
       <linearGradient id="folderOpenFlapLight" x1="0" y1="0" x2="0" y2="1">
-        <stop offset="0%" stop-color="#ffffff" stop-opacity="0.03"/>
-        <stop offset="30%" stop-color="#ffffff" stop-opacity="0.008"/>
-        <stop offset="74%" stop-color="#000000" stop-opacity="0.02"/>
-        <stop offset="100%" stop-color="#000000" stop-opacity="0.11"/>
+        <stop offset="0%" stop-color="#ffffff" stop-opacity="0.24"/>
+        <stop offset="22%" stop-color="#ffffff" stop-opacity="0.09"/>
+        <stop offset="60%" stop-color="#ffffff" stop-opacity="0"/>
+        <stop offset="100%" stop-color="#000000" stop-opacity="0.13"/>
       </linearGradient>
       <linearGradient id="folderFrontRim" x1="0" y1="0" x2="0" y2="1">
-        <stop offset="0%" stop-color="#ffffff" stop-opacity="0.058"/>
-        <stop offset="22%" stop-color="#ffffff" stop-opacity="0.02"/>
-        <stop offset="78%" stop-color="#ffffff" stop-opacity="0.006"/>
-        <stop offset="100%" stop-color="#000000" stop-opacity="0.12"/>
+        <stop offset="0%" stop-color="#ffffff" stop-opacity="0.34"/>
+        <stop offset="18%" stop-color="#ffffff" stop-opacity="0.08"/>
+        <stop offset="82%" stop-color="#ffffff" stop-opacity="0.01"/>
+        <stop offset="100%" stop-color="#000000" stop-opacity="0.16"/>
       </linearGradient>
       <linearGradient id="folderBackRim" x1="0" y1="0" x2="0" y2="1">
-        <stop offset="0%" stop-color="#ffffff" stop-opacity="0.055"/>
-        <stop offset="32%" stop-color="#ffffff" stop-opacity="0.016"/>
+        <stop offset="0%" stop-color="#ffffff" stop-opacity="0.22"/>
+        <stop offset="32%" stop-color="#ffffff" stop-opacity="0.05"/>
         <stop offset="100%" stop-color="#ffffff" stop-opacity="0"/>
       </linearGradient>
     </defs>
@@ -3030,6 +3030,21 @@
 
       <div class="history-sheet-body" id="historySheetBody">
         <div class="audio-panel-scroll drawer-panel-scroll" id="historyPanelScroll">
+          <section class="history-pinned-section" id="historyPinnedSection" hidden>
+            <button class="history-pinned-trigger open" id="historyPinnedToggleBtn" type="button" aria-expanded="true" aria-controls="historyPinnedCollapse">
+              <span class="history-pinned-title-wrap">
+                <span class="history-pinned-title">Pinned</span>
+                <span class="history-pinned-count" id="historyPinnedCount">0</span>
+              </span>
+              <svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><polyline points="6 9 12 15 18 9"></polyline></svg>
+            </button>
+            <div class="history-pinned-collapse open" id="historyPinnedCollapse">
+              <div class="history-pinned-inner">
+                <div class="chat-list history-pinned-list" id="historyPinnedList"></div>
+              </div>
+            </div>
+          </section>
+
           <div class="chat-list-section">
             <div class="chat-list" id="chatList"></div>
           </div>
@@ -3216,28 +3231,18 @@
                 </svg>
               </button>
 
-              <div class="history-dock-fourth-slot" id="historyDockFourthSlot">
-                <button class="history-ico-btn is-rename-slot" id="historyFabRenameBtn" type="button" title="Rename selected" aria-label="Rename selected item" aria-hidden="true" tabindex="-1">
-                  <svg viewBox="0 0 24 24" aria-hidden="true">
-                    <path d="M13.5 7H4.5a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2h9"></path>
-                    <path d="M19.5 7h.5a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2h-.5"></path>
-                    <path d="M5.5 14.5L7.5 9.5l2 5"></path>
-                    <line x1="6.2" y1="13" x2="8.8" y2="13"></line>
-                    <line x1="11" y1="14.5" x2="13" y2="14.5"></line>
-                    <line x1="16.5" y1="4" x2="16.5" y2="20"></line>
-                    <line x1="14.5" y1="4" x2="18.5" y2="4"></line>
-                    <line x1="14.5" y1="20" x2="18.5" y2="20"></line>
-                  </svg>
-                </button>
-
-                <button class="history-ico-btn is-sort-slot" id="historyDockSortBtn" type="button" title="Sort selected" aria-label="Sort selected items" aria-haspopup="menu" aria-expanded="false" aria-controls="historySortMenu" aria-hidden="true" tabindex="-1" hidden>
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true">
-                    <line x1="4" y1="6.9" x2="20" y2="6.9"></line>
-                    <line x1="4" y1="12" x2="15" y2="12"></line>
-                    <line x1="4" y1="17.1" x2="10.2" y2="17.1"></line>
-                  </svg>
-                </button>
-              </div>
+              <button class="history-ico-btn" id="historyFabRenameBtn" type="button" title="Rename selected" aria-label="Rename selected chats" aria-hidden="true" tabindex="-1">
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M13.5 7H4.5a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2h9"></path>
+                  <path d="M19.5 7h.5a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2h-.5"></path>
+                  <path d="M5.5 14.5L7.5 9.5l2 5"></path>
+                  <line x1="6.2" y1="13" x2="8.8" y2="13"></line>
+                  <line x1="11" y1="14.5" x2="13" y2="14.5"></line>
+                  <line x1="16.5" y1="4" x2="16.5" y2="20"></line>
+                  <line x1="14.5" y1="4" x2="18.5" y2="4"></line>
+                  <line x1="14.5" y1="20" x2="18.5" y2="20"></line>
+                </svg>
+              </button>
             </div>
           </div>
 

@@ -940,7 +940,7 @@
     const availW = Math.floor(t2ModesPairEl.getBoundingClientRect().width || t2ModesPairEl.clientWidth || 0);
     if (availW >= 64) {
       const isCollapsed = document.documentElement.classList.contains('t2-collapsed');
-      const headOccupied = isCollapsed ? 42 : 60;
+      const headOccupied = isCollapsed ? 44 : 60;
       const revealW = Math.max(48, availW - headOccupied);
       pbEl.style.setProperty('--pb-open-w', `${availW}px`);
       pbEl.style.setProperty('--pb-reveal-w', `${revealW}px`);
@@ -1091,8 +1091,13 @@
 
     if (activeTargets.length === 0) return;
 
-    const listEl = dom.chatListEl || document.getElementById('chatList');
-    if (listEl) {
+    const listHosts = [
+      document.getElementById('historyPinnedList'),
+      dom.chatListEl || document.getElementById('chatList')
+    ];
+    for (let hi = 0; hi < listHosts.length; hi++) {
+      const listEl = listHosts[hi];
+      if (!listEl) continue;
       const rows = listEl.querySelectorAll('.chat-item, .folder-item, .folder-header, .chat-row');
       const items = rows.length > 0 ? rows : listEl.children;
       for (let i = 0; i < items.length; i++) {
@@ -1242,10 +1247,12 @@
       const glassMo = new MutationObserver(() => scheduleGlassScatterSync(0));
       if (chatFeed) glassMo.observe(chatFeed, { childList: true, characterData: true, subtree: true });
       if (dom.chatListEl) glassMo.observe(dom.chatListEl, { childList: true });
+      const histPinnedListEl = document.getElementById('historyPinnedList');
+      if (histPinnedListEl) glassMo.observe(histPinnedListEl, { childList: true });
       if (historyDrawerEl) glassMo.observe(historyDrawerEl, { attributes: true, attributeFilter: ['class'] });
       if (historyBottomDockBarEl) {
         const histDockMo = new MutationObserver(() => {
-          muteGlassTargetsDuringMotion(['histDockLeft', 'histDockCenter'], 230);
+          muteGlassTargetsDuringMotion(['histDockLeft', 'histDockCenter'], 540);
         });
         histDockMo.observe(historyBottomDockBarEl, { attributes: true, attributeFilter: ['class'] });
       }

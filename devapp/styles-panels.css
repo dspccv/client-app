@@ -9463,13 +9463,14 @@ html.cs-chat-light #chatFeed .msg-master-badge {
 /* styles-panels */
 /* ==========================================================================
    APPLE LIQUID GLASS REDESIGN — CHAT HISTORY (#historyDrawer)
-   Compact floating header (title + quiet utility pill) + safe-area bottom
-   3-island Liquid Glass dock cloned 1:1 from Main Chat tier-2 glass plaques
-   with 220ms in-place spring morphing (Idle / Search / Selection) and inline
-   color-filter dot ribbon. (Note Mode, Color Picker & Chat Properties untouched.)
+   Apple Notes large title + Global Pinned Accordion + Apple Files compact rows
+   & folder icons + 44px iOS 26 calibrated glass pills + Main-Chat Scrub Bar
+   Dynamic Island spring morphing (Idle / Search / Selection) + Dim-dot ->
+   Bright-circle aligned selectors. (Note Mode, Color Picker & Chat Properties untouched.)
    ========================================================================== */
 #historyDrawer {
   --history-bg: #000000;
+  --history-row-h: 50px;
   /* 1:1 Main Chat Tier-2 Liquid Glass material tokens */
   --hist-glass-bg: rgba(14, 14, 17, 0.44);
   --hist-glass-bg-press: rgba(255, 255, 255, 0.12);
@@ -9497,8 +9498,17 @@ html.cs-chat-light #chatFeed .msg-master-badge {
     0 2px 6px rgba(0, 0, 0, 0.36),
     inset 0 0 0 0.75px var(--hist-glass-rim);
   --hist-dock-pad-b: max(20px, calc(var(--safe-bottom) + 10px));
-  --hist-morph-spring: cubic-bezier(0.28, 1.18, 0.36, 1);
+  /* 1:1 Main Chat #t2PlaybackPill Dynamic Island damped spring curves */
+  --hist-ease-open: cubic-bezier(0.22, 1.07, 0.36, 1);
+  --hist-ease-close: cubic-bezier(0.28, 1.04, 0.36, 1);
   background-color: var(--history-bg);
+}
+
+@supports (animation-timing-function: linear(0, 1)) {
+  #historyDrawer {
+    --hist-ease-open: linear(0, 0.0445, 0.1518, 0.2901, 0.4368, 0.5764, 0.6996, 0.8021, 0.8832, 0.9442, 0.9877, 1.0165, 1.0334, 1.0411, 1.0422, 1.0389, 1.0331, 1.0262, 1.0191, 1.0127, 1.0072, 1.0030, 1);
+    --hist-ease-close: linear(0, 0.0398, 0.1361, 0.2611, 0.3951, 0.5245, 0.6414, 0.7418, 0.8245, 0.8899, 0.9396, 0.9756, 1.0002, 1.0155, 1.0235, 1.0261, 1.0250, 1.0216, 1.0169, 1.0119, 1.0072, 1.0032, 1);
+  }
 }
 
 html.cs-override #historyDrawer {
@@ -9506,7 +9516,7 @@ html.cs-override #historyDrawer {
   background-color: var(--history-bg);
 }
 
-/* ---------- 1. Compact Floating Header: Title Left + Single Quiet Utility Pill Right ---------- */
+/* ---------- 1. Floating Header: Apple Notes Large Title Left + 44px Utility Pill Right ---------- */
 #historyDrawer .history-panel-header {
   position: absolute;
   top: 0;
@@ -9594,29 +9604,30 @@ html.cs-override #historyDrawer {
   pointer-events: none;
 }
 
+/* Large Apple Notes-style display title */
 #historyDrawer .audio-panel-title {
-  min-height: 38px;
+  min-height: 44px;
   display: inline-flex;
   align-items: center;
   justify-content: flex-start;
   font-family: var(--font-sans);
-  font-size: 20px;
-  font-weight: 600;
-  line-height: 1.2;
-  letter-spacing: -0.022em;
-  color: rgba(246, 247, 250, 0.96);
+  font-size: 30px;
+  font-weight: 700;
+  line-height: 1.12;
+  letter-spacing: -0.028em;
+  color: rgba(248, 249, 252, 0.98);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
-/* Quiet Secondary Header Utility Pill: [(i?) · Share · Sort] */
+/* Quiet Secondary Header Utility Pill: 44px iOS 26 calibrated [(i?) · Share · Sort] */
 #historyDrawer .history-header-pill {
   position: relative;
   isolation: isolate;
   overflow: hidden;
-  height: 38px;
-  min-height: 38px;
+  height: 44px;
+  min-height: 44px;
   padding: 0 3px;
   gap: 2px;
   border-radius: var(--radius-pill);
@@ -9634,19 +9645,19 @@ html.cs-override #historyDrawer {
 }
 
 #historyDrawer .history-header-pill .history-ico-btn {
-  width: 34px;
-  height: 34px;
-  min-width: 34px;
-  min-height: 34px;
+  width: 38px;
+  height: 38px;
+  min-width: 38px;
+  min-height: 38px;
   border-radius: 50%;
   background-color: transparent;
-  color: rgba(235, 238, 246, 0.80);
+  color: rgba(235, 238, 246, 0.84);
   transition: background-color 0.14s ease, color 0.14s ease, transform 0.1s ease;
 }
 
 #historyDrawer .history-header-pill .history-ico-btn svg {
-  width: 18px;
-  height: 18px;
+  width: 19px;
+  height: 19px;
 }
 
 #historyDrawer .history-header-pill .history-ico-btn:active:not(:disabled) {
@@ -9666,7 +9677,7 @@ html.cs-override #historyDrawer {
   pointer-events: none;
 }
 
-/* ---------- 2. List Viewport Flowing Under Top Header & Bottom Glass Islands ---------- */
+/* ---------- 2. List Viewport & Global Pinned Accordion ---------- */
 #historyDrawer .history-sheet-body {
   position: relative;
 }
@@ -9677,14 +9688,102 @@ html.cs-override #historyDrawer {
 }
 
 #historyDrawer #historyPanelScroll {
-  padding-top: calc(max(10px, var(--safe-top)) + 64px);
+  padding-top: calc(max(10px, var(--safe-top)) + 68px);
+  gap: 0;
 }
 
 #historyDrawer #historyPanelScroll::after {
   flex: 0 0 calc(var(--hist-dock-pad-b) + 74px);
 }
 
-/* ---------- 3. Sort & Share Menus — Apple Liquid Glass Popovers (Drop-Down & Drop-Up) ---------- */
+/* Global Pinned Accordion — title matches former Chat History header typography;
+   exact 0.8 × chat tile height gap below section whether collapsed or expanded */
+#historyDrawer .history-pinned-section {
+  width: 100%;
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  margin-bottom: calc(var(--history-row-h, 50px) * 0.8);
+}
+
+#historyDrawer .history-pinned-trigger {
+  width: 100%;
+  padding: 2px 6px 8px 6px;
+  border-radius: 10px;
+  background: transparent;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  text-align: left;
+  transition: opacity 0.14s ease;
+}
+
+#historyDrawer .history-pinned-trigger:active {
+  opacity: 0.68;
+}
+
+#historyDrawer .history-pinned-title-wrap {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 7px;
+  min-width: 0;
+}
+
+#historyDrawer .history-pinned-title {
+  font-family: var(--font-sans);
+  font-size: 20px;
+  font-weight: 600;
+  line-height: 1.2;
+  letter-spacing: -0.022em;
+  color: rgba(246, 247, 250, 0.96);
+}
+
+#historyDrawer .history-pinned-count {
+  font-family: var(--font-sans);
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 1;
+  color: rgba(164, 168, 182, 0.56);
+  font-variant-numeric: tabular-nums;
+}
+
+#historyDrawer .history-pinned-trigger .chev {
+  width: 16px;
+  height: 16px;
+  flex-shrink: 0;
+  stroke: rgba(180, 184, 198, 0.68);
+  fill: none;
+  stroke-width: 2.15;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+#historyDrawer .history-pinned-trigger.open .chev {
+  transform: rotate(180deg);
+}
+
+#historyDrawer .history-pinned-collapse {
+  display: grid;
+  grid-template-rows: 0fr;
+  transition: grid-template-rows 0.26s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+#historyDrawer .history-pinned-collapse.open {
+  grid-template-rows: 1fr;
+}
+
+#historyDrawer .history-pinned-inner {
+  overflow: hidden;
+  min-height: 0;
+}
+
+#historyDrawer .history-pinned-list {
+  padding-bottom: 0;
+}
+
+/* ---------- 3. Sort & Share Menus — Apple Liquid Glass Popovers ---------- */
 #historyDrawer .history-sort-backdrop {
   background: rgba(0, 0, 0, 0.24);
 }
@@ -9704,15 +9803,6 @@ html.cs-override #historyDrawer {
     0 12px 32px rgba(0, 0, 0, 0.56),
     0 2px 8px rgba(0, 0, 0, 0.34),
     inset 0 0 0 0.75px rgba(236, 240, 250, 0.115);
-}
-
-#historyDrawer .history-sort-menu.is-drop-up {
-  transform-origin: center bottom;
-  transform: translate3d(0, 6px, 0) scale(0.95);
-}
-
-#historyDrawer .history-sort-menu.is-drop-up.open {
-  transform: translate3d(0, 0, 0) scale(1);
 }
 
 #historyDrawer .history-sort-menu::after {
@@ -9748,49 +9838,80 @@ html.cs-override #historyDrawer {
   color: #ffffff;
 }
 
-/* ---------- 5. Refined iOS Chat & Folder Rows, Checkboxes, Badges & DnD ---------- */
+/* ---------- 5. Apple Files Calibrated Rows, Folder Icons, Clean Selection Plaque & Dim-Dot Selectors ---------- */
 #historyDrawer .chat-list {
-  --history-row-h: 58px;
-  gap: 4px;
+  width: 100%;
+  --history-row-h: 50px;
+  gap: 3px;
 }
 
 #historyDrawer .chat-item {
-  min-height: 58px;
-  border-radius: 18px;
+  width: calc(100% - min(var(--tree-depth, 0), 5) * 16px);
+  max-width: calc(100% - min(var(--tree-depth, 0), 5) * 16px);
+  min-height: var(--history-row-h, 50px);
+  border-radius: 14px;
+  align-items: center;
 }
 
 #historyDrawer .chat-item.is-folder {
-  min-height: 52px;
+  min-height: 46px;
 }
 
 #historyDrawer .chat-item-main {
-  padding: 9px 6px 9px 14px;
-  gap: 2.5px;
+  flex: 1 1 0%;
+  min-width: 0;
+  overflow: hidden;
+  padding: 6.5px 6px 6.5px 12px;
+  gap: 1.5px;
 }
 
 #historyDrawer .chat-item.is-folder .chat-item-main {
-  padding: 0 6px 0 4px;
+  padding: 0 6px 0 6px;
   gap: 11px;
+}
+
+#historyDrawer .chat-item.is-folder .chat-item-text {
+  flex: 1 1 0%;
+  min-width: 0;
+  overflow: hidden;
+}
+
+/* Apple iOS Files folder icon sizing (calibrated to 33pt × 27pt on iPhone 15 Pro Max) */
+#historyDrawer .chat-folder-icon {
+  width: 33px;
+  height: 27px;
+  flex: 0 0 33px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+#historyDrawer .chat-folder-icon svg {
+  width: 33px;
+  height: 27px;
+  display: block;
+  overflow: visible;
 }
 
 /* Base typography (uncolored rows & folders) */
 #historyDrawer .chat-title {
-  font-size: 16.5px;
-  font-weight: 470;
-  line-height: 1.24;
-  letter-spacing: -0.016em;
+  font-size: 15.5px;
+  font-weight: 460;
+  line-height: 1.22;
+  letter-spacing: -0.014em;
   color: rgba(244, 246, 250, 0.94);
 }
 
 #historyDrawer .chat-item.is-folder .chat-title,
 #historyDrawer .chat-item.is-folder.has-color .chat-title {
-  font-weight: 530;
+  font-weight: 510;
   color: rgba(248, 249, 252, 0.97);
 }
 
 #historyDrawer .chat-item-meta {
-  font-size: 12.5px;
+  font-size: 11.5px;
   font-weight: 440;
+  line-height: 1.22;
   color: rgba(164, 168, 180, 0.56);
   font-variant-numeric: tabular-nums;
 }
@@ -9800,11 +9921,17 @@ html.cs-override #historyDrawer {
   background-color: rgba(255, 255, 255, 0.028);
 }
 
+/* Preserve original radiant "Go to active chat" glow pulse intact */
+#historyDrawer .chat-item.is-active-locate-pulse {
+  z-index: 2;
+  animation: historyActiveLocatePulse 2.3s cubic-bezier(0.22, 0.85, 0.36, 1) both;
+}
+
 /* Ultra-fine iOS hairline separators */
 #historyDrawer .chat-item > .chat-item-sep {
-  left: 14px;
-  right: 14px;
-  top: -2.5px;
+  left: 12px;
+  right: 12px;
+  top: -2px;
   height: 1px;
   background: linear-gradient(
     90deg,
@@ -9815,7 +9942,7 @@ html.cs-override #historyDrawer {
   );
 }
 
-/* Folder rows (default & colored): ALWAYS identical transparent row + identical Liquid Glass selection plaque */
+/* Folder rows (default & colored): ALWAYS identical transparent base + clean Apple selection plaque */
 #historyDrawer .chat-item.is-folder,
 #historyDrawer .chat-item.is-folder.active,
 #historyDrawer .chat-item.is-folder.selected,
@@ -9827,58 +9954,44 @@ html.cs-override #historyDrawer {
   background-color: transparent;
 }
 
-/* Cool-graphite Liquid Glass selection highlight with subtle dimmed horizontal mirror sheen */
+/* Clean Apple-style selection plaque (no shimmer/mirror gradient — matches DnD plaque aesthetic) */
 #historyDrawer .chat-item::before,
 #historyDrawer .chat-item.is-folder::before,
 #historyDrawer .chat-item.is-folder.has-color::before,
 #historyDrawer .chat-item.is-folder.has-color.is-dark-color::before {
-  background-color: rgba(25, 25, 28, 0.62);
-  background-image: linear-gradient(
-    180deg,
-    rgba(255, 255, 255, 0.034) 0%,
-    rgba(255, 255, 255, 0.008) 18%,
-    rgba(0, 0, 0, 0.12) 46%,
-    rgba(0, 0, 0, 0.23) 66%,
-    rgba(0, 0, 0, 0.12) 86%,
-    rgba(255, 255, 255, 0.014) 100%
-  );
+  background-color: rgba(26, 27, 34, 0.86);
+  background-image: none;
 }
 
 #historyDrawer .chat-item.has-color:not(.is-folder)::before {
-  background-color: rgba(241, 242, 246, 0.105);
-  background-image: linear-gradient(
-    180deg,
-    rgba(255, 255, 255, 0.038) 0%,
-    rgba(255, 255, 255, 0.006) 20%,
-    rgba(0, 0, 0, 0.095) 56%,
-    rgba(255, 255, 255, 0.012) 100%
-  );
+  background-color: rgba(255, 255, 255, 0.11);
+  background-image: none;
 }
 
 #historyDrawer .chat-item.selected:not(.is-hidden),
 #historyDrawer .chat-item.is-folder.selected:not(.is-hidden),
 #historyDrawer .chat-item.is-folder.has-color.selected:not(.is-hidden),
 #historyDrawer .chat-item.is-folder.has-color.is-dark-color.selected:not(.is-hidden) {
-  box-shadow: inset 0 0 0 0.75px rgba(241, 242, 246, 0.135);
+  box-shadow: inset 0 0 0 0.9px rgba(255, 255, 255, 0.18);
 }
 
 #historyDrawer .chat-item.has-color:not(.is-folder):not(.is-dark-color).selected:not(.is-hidden) {
-  box-shadow: inset 0 0 0 1px rgba(18, 20, 26, 0.24);
+  box-shadow: inset 0 0 0 1px rgba(18, 20, 26, 0.28);
 }
 
 #historyDrawer .chat-item.selected:not(.is-hidden):not(.is-drop-into)::after {
   display: none;
 }
 
-/* Selected text for uncolored chats & all folders (default and colored) */
+/* Selected text for uncolored chats & all folders (keep weight stable to prevent micro-reflow) */
 #historyDrawer .chat-item.selected:not(.is-folder):not(.has-color) .chat-title {
-  font-weight: 510;
+  font-weight: 460;
   color: #ffffff;
 }
 
 #historyDrawer .chat-item.is-folder.selected:not(.is-hidden) .chat-title,
 #historyDrawer .chat-item.is-folder.has-color.selected:not(.is-hidden) .chat-title {
-  font-weight: 530;
+  font-weight: 510;
   color: #ffffff;
 }
 
@@ -9892,7 +10005,7 @@ html.cs-override #historyDrawer {
 }
 
 #historyDrawer .chat-item.has-color:not(.is-folder):not(.is-dark-color).selected .chat-title {
-  font-weight: 510;
+  font-weight: 460;
   color: #0e1015;
 }
 
@@ -9911,7 +10024,7 @@ html.cs-override #historyDrawer {
 }
 
 #historyDrawer .chat-item.has-color:not(.is-folder).is-dark-color.selected .chat-title {
-  font-weight: 510;
+  font-weight: 460;
   color: #ffffff;
 }
 
@@ -9944,21 +10057,21 @@ html.cs-override #historyDrawer .chat-item.is-folder.has-color.selected:not(.is-
 
 /* Pill-shaped ACTIVE badge & slot tags */
 #historyDrawer .chat-active-badge {
-  margin-left: 6px;
+  margin-left: 4px;
   margin-right: 2px;
-  padding: 2.5px 8px;
+  padding: 2px 7px;
   border-radius: var(--radius-pill);
   background-color: rgba(255, 255, 255, 0.09);
   box-shadow: inset 0 0 0 0.75px rgba(255, 255, 255, 0.14);
   color: rgba(242, 244, 250, 0.92);
-  font-size: 9.5px;
+  font-size: 9px;
   font-weight: 600;
   letter-spacing: 0.05em;
 }
 
 #historyDrawer .chat-slot-tag {
   border-radius: var(--radius-pill);
-  padding: 1.5px 6px;
+  padding: 1px 5.5px;
   background-color: rgba(255, 255, 255, 0.085);
   box-shadow: inset 0 0 0 0.6px rgba(255, 255, 255, 0.12);
   color: rgba(226, 230, 240, 0.80);
@@ -9983,83 +10096,127 @@ html.cs-override #historyDrawer .chat-item.is-folder.has-color.selected:not(.is-
   color: rgba(184, 188, 202, 0.66);
 }
 
-/* Native Apple hollow-ring -> pearl-filled circular checkboxes (vector-centered ring prevents 3x inset-shadow eccentricity) */
+/* Apple Dim-Dot -> Bright-Circle Selector Column (strictly right-locked for 0px horizontal drift) */
 #historyDrawer .chat-check-col {
-  width: 40px;
+  width: 38px;
+  min-width: 38px;
+  flex: 0 0 38px;
+  margin-left: auto;
+  align-self: stretch;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
 }
 
 #historyDrawer .ios-checkbox,
 #historyDrawer .chat-item.is-folder.has-color .ios-checkbox,
-#historyDrawer .chat-item.is-hidden .ios-checkbox {
+#historyDrawer .chat-item.is-hidden .ios-checkbox,
+#historyDrawer .chat-item.has-color:not(.is-folder) .ios-checkbox,
+#historyDrawer .chat-item.has-color:not(.is-folder).is-dark-color .ios-checkbox {
+  position: relative;
   width: 20px;
   height: 20px;
   border-radius: 50%;
   background-color: transparent;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Ccircle cx='10' cy='10' r='9.15' fill='rgb(25,25,28)' fill-opacity='0.44' stroke='rgb(241,242,246)' stroke-opacity='0.24' stroke-width='1.5'/%3E%3C/svg%3E");
-  background-repeat: no-repeat;
-  background-position: center;
-  background-size: 20px 20px;
+  background-image: none;
   box-shadow: none;
-  transition:
-    background-color 160ms cubic-bezier(0.22, 1, 0.36, 1),
-    box-shadow 160ms cubic-bezier(0.22, 1, 0.36, 1),
-    transform 160ms cubic-bezier(0.22, 1, 0.36, 1);
+  transform: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: none;
 }
 
-#historyDrawer .chat-item.has-color:not(.is-folder).is-dark-color:not(.is-hidden):not(.selected) .ios-checkbox {
-  background-color: transparent;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Ccircle cx='10' cy='10' r='9.15' fill='none' stroke='rgb(241,242,246)' stroke-opacity='0.34' stroke-width='1.5'/%3E%3C/svg%3E");
+#historyDrawer .ios-checkbox::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background-color: rgba(235, 238, 248, 0.22);
+  transform: scale(0.32);
+  transform-origin: center;
   box-shadow: none;
+  transition:
+    transform 230ms cubic-bezier(0.28, 1.24, 0.36, 1),
+    background-color 160ms ease,
+    box-shadow 160ms ease;
+}
+
+#historyDrawer .chat-item.has-color:not(.is-folder).is-dark-color:not(.is-hidden):not(.selected) .ios-checkbox::before {
+  background-color: rgba(241, 242, 246, 0.34);
+}
+
+#historyDrawer .chat-item.has-color:not(.is-folder):not(.is-dark-color):not(.is-hidden):not(.selected) .ios-checkbox::before {
+  background-color: rgba(18, 20, 26, 0.34);
+}
+
+#historyDrawer .chat-item.is-hidden:not(.selected) .ios-checkbox::before {
+  background-color: rgba(235, 238, 248, 0.16);
 }
 
 #historyDrawer .ios-checkbox svg {
+  position: relative;
+  z-index: 1;
   width: 11px;
   height: 11px;
-  stroke: #16161a;
+  stroke: #14151a;
   stroke-width: 2.75;
+  opacity: 0;
+  transform: scale(0.35);
+  transition:
+    opacity 150ms ease,
+    transform 230ms cubic-bezier(0.28, 1.24, 0.36, 1);
 }
 
 #historyDrawer .chat-item.selected .ios-checkbox,
 #historyDrawer .chat-item.is-folder.has-color.selected .ios-checkbox,
 #historyDrawer .chat-item.has-color.is-dark-color.selected .ios-checkbox,
-#historyDrawer .chat-item.is-hidden.selected .ios-checkbox {
-  background-color: #f1f2f6;
+#historyDrawer .chat-item.is-hidden.selected .ios-checkbox,
+#historyDrawer .chat-item.has-color:not(.is-folder):not(.is-dark-color):not(.is-hidden).selected .ios-checkbox {
+  background-color: transparent;
   background-image: none;
-  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.38);
+  box-shadow: none;
   transform: none;
+}
+
+#historyDrawer .chat-item.selected .ios-checkbox::before,
+#historyDrawer .chat-item.is-folder.has-color.selected .ios-checkbox::before,
+#historyDrawer .chat-item.has-color.is-dark-color.selected .ios-checkbox::before,
+#historyDrawer .chat-item.is-hidden.selected .ios-checkbox::before {
+  background-color: #f4f5f9;
+  transform: scale(1);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.36);
 }
 
 #historyDrawer .chat-item.selected .ios-checkbox svg,
 #historyDrawer .chat-item.is-folder.has-color.selected .ios-checkbox svg,
 #historyDrawer .chat-item.has-color.is-dark-color.selected .ios-checkbox svg,
 #historyDrawer .chat-item.is-hidden.selected .ios-checkbox svg {
-  stroke: #16161a;
+  stroke: #14151a;
+  opacity: 1;
+  transform: scale(1);
 }
 
-#historyDrawer .chat-item.has-color:not(.is-folder):not(.is-dark-color):not(.is-hidden):not(.selected) .ios-checkbox {
-  background-color: transparent;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Ccircle cx='10' cy='10' r='9.15' fill='none' stroke='rgb(18,20,26)' stroke-opacity='0.44' stroke-width='1.5'/%3E%3C/svg%3E");
-  box-shadow: none;
-}
-
-#historyDrawer .chat-item.has-color:not(.is-folder):not(.is-dark-color):not(.is-hidden).selected .ios-checkbox {
+#historyDrawer .chat-item.has-color:not(.is-folder):not(.is-dark-color):not(.is-hidden).selected .ios-checkbox::before {
   background-color: #16181e;
-  background-image: none;
+  transform: scale(1);
   box-shadow: 0 2px 6px rgba(0, 0, 0, 0.26);
-  transform: none;
 }
 
 #historyDrawer .chat-item.has-color:not(.is-folder):not(.is-dark-color):not(.is-hidden).selected .ios-checkbox svg {
-  stroke: #f2f4f8;
+  stroke: #f4f5f9;
+  opacity: 1;
+  transform: scale(1);
 }
 
 /* Drag & Drop Glass Ghost & Drop-Into Highlight */
 #historyDrawer .dnd-drag-ghost-card {
-  border-radius: 18px;
+  border-radius: 14px;
 }
 
 #historyDrawer .dnd-drag-ghost-shadow {
-  border-radius: 17px;
+  border-radius: 13px;
 }
 
 #historyDrawer .dnd-drag-ghost .chat-item:not(.is-hidden) {
@@ -10088,7 +10245,7 @@ html.cs-override #historyDrawer .chat-item.is-folder.has-color.selected:not(.is-
   box-shadow: inset 0 0 0 0.75px rgba(255, 255, 255, 0.18);
 }
 
-/* ---------- 6. Bottom Safe-Area 3-Island Liquid Glass Dock (220ms In-Place Spring Morph) ---------- */
+/* ---------- 6. Bottom Safe-Area 3-Island Liquid Glass Dock (44px iOS 26 + Scrub-Bar Spring Morph) ---------- */
 #historyDrawer .history-bottom-dock {
   position: absolute;
   left: 0;
@@ -10180,12 +10337,12 @@ html.cs-override #historyDrawer .chat-item.is-folder.has-color.selected:not(.is-
   align-items: center;
   justify-content: space-between;
   width: 100%;
-  height: 46px;
-  min-height: 46px;
+  height: 44px;
+  min-height: 44px;
   pointer-events: none;
 }
 
-/* Shared 46px Main-Chat Tier-2 Liquid Glass surface for all 3 bottom islands + color ribbon */
+/* Shared 44px Main-Chat Liquid Glass surface for all 3 bottom islands + color ribbon */
 #historyDrawer .history-dock-island,
 #historyDrawer .history-dock-circle,
 #historyDrawer .history-color-ribbon {
@@ -10201,42 +10358,49 @@ html.cs-override #historyDrawer .chat-item.is-folder.has-color.selected:not(.is-
   pointer-events: auto;
 }
 
-/* Island geometry + 220ms in-place spring morph */
+/* Island geometry + 1:1 Main-Chat #t2PlaybackPill Dynamic Island spring expand/collapse */
 #historyDrawer .history-dock-island {
-  height: 46px;
-  min-height: 46px;
+  height: 44px;
+  min-height: 44px;
   flex: 0 0 auto;
+  will-change: width;
   transition:
-    width 220ms var(--hist-morph-spring),
-    opacity 180ms ease,
-    transform 220ms var(--hist-morph-spring),
-    background-color 220ms ease,
-    box-shadow 220ms ease;
+    width 0.48s var(--hist-ease-close),
+    opacity 0.22s ease,
+    transform 0.48s var(--hist-ease-close),
+    background-color 0.28s ease,
+    box-shadow 0.28s ease;
 }
 
 #historyDrawer .history-dock-island.is-left {
-  width: 134px;
+  width: 128px;
 }
 
 #historyDrawer .history-dock-island.is-center {
-  width: 90px;
+  width: 86px;
 }
 
-/* Search State: Left expands full width minus 46px Exit + 10px gap; Center collapses in place */
+/* Search State: Left expands with 0.54s spring; Center collapses cleanly */
 #historyDrawer .history-dock-bar.is-searching:not(.is-selecting) .history-dock-island.is-left {
-  width: calc(100% - 56px);
+  width: calc(100% - 54px);
+  transition:
+    width 0.54s var(--hist-ease-open),
+    opacity 0.22s ease,
+    transform 0.54s var(--hist-ease-open),
+    background-color 0.28s ease,
+    box-shadow 0.28s ease;
 }
 
 #historyDrawer .history-dock-bar.is-searching:not(.is-selecting) .history-dock-island.is-center {
   width: 0px;
   opacity: 0;
-  transform: scale(0.78);
+  transform: scale(0.84);
   pointer-events: none;
 }
 
-/* Selection State (1+ selected): Left -> 46px Red Glass Delete circle; Center -> 184px 4-action pill */
+/* Selection State (1+ selected): Left -> 44px Red Glass Delete circle; Center -> 172px 4-action pill (0.54s spring) */
 #historyDrawer .history-dock-bar.is-selecting .history-dock-island.is-left {
-  width: 46px;
+  width: 44px;
   background-color: rgba(154, 34, 42, 0.44);
   box-shadow:
     0 6px 20px rgba(0, 0, 0, 0.56),
@@ -10245,7 +10409,13 @@ html.cs-override #historyDrawer .chat-item.is-folder.has-color.selected:not(.is-
 }
 
 #historyDrawer .history-dock-bar.is-selecting .history-dock-island.is-center {
-  width: 184px;
+  width: 172px;
+  transition:
+    width 0.54s var(--hist-ease-open),
+    opacity 0.22s ease,
+    transform 0.54s var(--hist-ease-open),
+    background-color 0.28s ease,
+    box-shadow 0.28s ease;
 }
 
 /* Note Mode open: hide left & center islands, keep far-right Exit anchor intact */
@@ -10256,7 +10426,7 @@ html.cs-override #historyDrawer .chat-item.is-folder.has-color.selected:not(.is-
   transform: scale(0.86);
 }
 
-/* Overlaid state layers inside morphing islands (prevents vertical jump or wrap during 220ms width tween) */
+/* Overlaid state layers cloned 1:1 from #t2PlaybackPill .t2-playback-reveal transition timing */
 #historyDrawer .history-dock-layer {
   position: absolute;
   inset: 0;
@@ -10267,55 +10437,65 @@ html.cs-override #historyDrawer .chat-item.is-folder.has-color.selected:not(.is-
   padding: 0 3px;
   opacity: 0;
   pointer-events: none;
-  transform: scale(0.84);
+  transform: translate3d(-8px, 0, 0) scale(0.95);
+  transform-origin: center;
+  will-change: transform, opacity;
   transition:
-    opacity 160ms ease,
-    transform 220ms var(--hist-morph-spring);
+    opacity 0.15s ease-out,
+    transform 0.26s cubic-bezier(0.32, 0.08, 0.24, 1);
 }
 
 #historyDrawer .history-dock-island.is-left .history-dock-layer.is-idle {
   gap: 0;
   justify-content: space-between;
   padding: 0 4px;
+  transform: translate3d(0, 0, 0) scale(0.94);
 }
 
 #historyDrawer .history-dock-island.is-center .history-dock-layer.is-idle {
   gap: 0;
   justify-content: space-between;
   padding: 0 3px;
+  transform: translate3d(0, 0, 0) scale(0.94);
 }
 
 #historyDrawer .history-dock-island.is-left .history-dock-layer.is-search {
   padding: 0;
   justify-content: stretch;
-  transform: translate3d(-6px, 0, 0) scale(0.96);
+  transform-origin: left center;
+  transform: translate3d(-10px, 0, 0) scale(0.95);
 }
 
 #historyDrawer .history-dock-island.is-left .history-dock-layer.is-selection {
   padding: 0;
+  transform: translate3d(0, 0, 0) scale(0.88);
 }
 
 #historyDrawer .history-dock-island.is-center .history-dock-layer.is-selection {
   gap: 0;
   justify-content: space-between;
   padding: 0 4px;
+  transform: translate3d(0, 0, 0) scale(0.94);
 }
 
-/* Active layer visibility per dock state */
+/* Active layer reveal (matches .t2-playback-pill.is-playback-open .t2-playback-reveal) */
 #historyDrawer .history-dock-bar:not(.is-searching):not(.is-selecting) .history-dock-layer.is-idle,
 #historyDrawer .history-dock-bar.is-searching:not(.is-selecting) .history-dock-layer.is-search,
 #historyDrawer .history-dock-bar.is-selecting .history-dock-layer.is-selection {
   opacity: 1;
   pointer-events: auto;
   transform: translate3d(0, 0, 0) scale(1);
+  transition:
+    opacity 0.24s ease-out 0.07s,
+    transform 0.52s var(--hist-ease-open) 0.02s;
 }
 
-/* Inner dock icon buttons: 42-44px hitboxes inside 46px capsules */
+/* Inner dock icon buttons: 38px-40px hitboxes inside 44px capsules (1:1 w/ .top-header .hdr-left-pill) */
 #historyDrawer .history-dock-island .history-ico-btn {
-  width: 42px;
-  height: 42px;
-  min-width: 42px;
-  min-height: 42px;
+  width: 38px;
+  height: 38px;
+  min-width: 38px;
+  min-height: 38px;
   border-radius: 50%;
   background-color: transparent;
   color: #f2f4f8;
@@ -10337,6 +10517,12 @@ html.cs-override #historyDrawer .chat-item.is-folder.has-color.selected:not(.is-
   color: #ffffff;
 }
 
+#historyDrawer .history-dock-island .history-ico-btn:disabled {
+  opacity: 1;
+  color: var(--dock-icon-inactive, #5a5e66);
+  pointer-events: none;
+}
+
 #historyDrawer .history-dock-island .history-ico-btn svg,
 #historyDrawer .history-dock-island .history-search-ico {
   width: 20px;
@@ -10350,19 +10536,19 @@ html.cs-override #historyDrawer .chat-item.is-folder.has-color.selected:not(.is-
   transform: none;
 }
 
-/* Selection mode 44px hitboxes & crisp stroke defaults */
+/* Selection mode 40px hitboxes & crisp stroke defaults */
 #historyDrawer .history-dock-island.is-center .history-dock-layer.is-selection .history-ico-btn {
+  width: 40px;
+  height: 40px;
+  min-width: 40px;
+  min-height: 40px;
+}
+
+#historyDrawer .history-dock-island.is-left .history-dock-delete-btn {
   width: 44px;
   height: 44px;
   min-width: 44px;
   min-height: 44px;
-}
-
-#historyDrawer .history-dock-island.is-left .history-dock-delete-btn {
-  width: 46px;
-  height: 46px;
-  min-width: 46px;
-  min-height: 46px;
   color: #ffd8dc;
 }
 
@@ -10373,8 +10559,8 @@ html.cs-override #historyDrawer .chat-item.is-folder.has-color.selected:not(.is-
 }
 
 #historyDrawer .history-dock-layer.is-selection .history-ico-btn svg {
-  width: 20.5px;
-  height: 20.5px;
+  width: 20px;
+  height: 20px;
   stroke: currentColor;
   fill: none;
   stroke-width: 1.75;
@@ -10382,21 +10568,7 @@ html.cs-override #historyDrawer .chat-item.is-folder.has-color.selected:not(.is-
   stroke-linejoin: round;
 }
 
-#historyDrawer .history-dock-layer.is-selection #historyDockSortBtn svg {
-  stroke-width: 2.2;
-}
-
-/* 4th Selection slot container: holds Rename (1 item) or Sort (2+ items) */
-#historyDrawer .history-dock-fourth-slot {
-  width: 44px;
-  height: 44px;
-  flex: 0 0 44px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-}
-
-/* Active color filter highlight on 🎨 button so user never forgets active filter */
+/* Active color filter highlight on color button so user never forgets active filter */
 #historyDrawer .history-color-filter-btn.is-filtered {
   background-color: color-mix(in srgb, var(--history-filter-color, #ffffff) 22%, rgba(255, 255, 255, 0.12));
   color: var(--history-filter-color, #ffffff);
@@ -10417,8 +10589,8 @@ html.cs-override #historyDrawer .chat-item.is-folder.has-color.selected:not(.is-
 #historyDrawer .history-dock-layer.is-search .history-search-pill {
   flex: 1 1 auto;
   width: 100%;
-  height: 46px;
-  min-height: 46px;
+  height: 44px;
+  min-height: 44px;
   border-radius: var(--radius-pill);
   background-color: transparent;
   display: flex;
@@ -10474,20 +10646,20 @@ html.cs-override #historyDrawer .chat-item.is-folder.has-color.selected:not(.is-
   color: rgba(226, 229, 238, 0.78);
 }
 
-/* Far-Right Anchor (46px Dark Glass Exit / Cancel Circle + Micro-Badge Count) */
+/* Far-Right Anchor (44px iOS 26 Dark Glass Exit / Cancel Circle + Micro-Badge Count) */
 #historyDrawer .history-dock-right-wrap {
   position: relative;
-  width: 46px;
-  height: 46px;
-  flex: 0 0 46px;
+  width: 44px;
+  height: 44px;
+  flex: 0 0 44px;
   pointer-events: none;
 }
 
 #historyDrawer .history-dock-circle.history-exit-btn {
-  width: 46px;
-  height: 46px;
-  min-width: 46px;
-  min-height: 46px;
+  width: 44px;
+  height: 44px;
+  min-width: 44px;
+  min-height: 44px;
   border-radius: 50%;
   color: #f2f4f8;
   display: inline-flex;
@@ -10538,7 +10710,7 @@ html.cs-override #historyDrawer .chat-item.is-folder.has-color.selected:not(.is-
     0 0 0 1.5px rgba(10, 10, 14, 0.55);
   pointer-events: none;
   transform-origin: center;
-  animation: histBadgePop 220ms var(--hist-morph-spring);
+  animation: histBadgePop 320ms var(--hist-ease-open);
 }
 
 @keyframes histBadgePop {
@@ -10546,16 +10718,16 @@ html.cs-override #historyDrawer .chat-item.is-folder.has-color.selected:not(.is-
   100% { opacity: 1; transform: scale(1); }
 }
 
-/* Inline Horizontal Color Dot Ribbon directly above Left island (no modal) */
+/* Inline Horizontal Color Dot Ribbon directly above Left island (Scrub-bar spring reveal) */
 #historyDrawer .history-color-ribbon {
   position: absolute;
   left: 16px;
   bottom: calc(100% - 2px);
   z-index: 4;
   max-width: calc(100% - 32px);
-  height: 40px;
-  min-height: 40px;
-  padding: 0 6px;
+  height: 44px;
+  min-height: 44px;
+  padding: 0 7px;
   display: inline-flex;
   align-items: center;
   gap: 4px;
@@ -10565,9 +10737,9 @@ html.cs-override #historyDrawer .chat-item.is-folder.has-color.selected:not(.is-
   transform-origin: left bottom;
   transform: translate3d(0, 8px, 0) scale(0.94);
   transition:
-    opacity 160ms ease,
-    transform 200ms var(--hist-morph-spring),
-    visibility 0s linear 200ms;
+    opacity 0.16s ease-out,
+    transform 0.34s var(--hist-ease-close),
+    visibility 0s linear 0.34s;
 }
 
 #historyDrawer .history-color-ribbon.open {
@@ -10576,8 +10748,8 @@ html.cs-override #historyDrawer .chat-item.is-folder.has-color.selected:not(.is-
   pointer-events: auto;
   transform: translate3d(0, 0, 0) scale(1);
   transition:
-    opacity 160ms ease,
-    transform 200ms var(--hist-morph-spring),
+    opacity 0.20s ease-out,
+    transform 0.46s var(--hist-ease-open),
     visibility 0s linear 0s;
 }
 
@@ -10605,10 +10777,10 @@ html.cs-override #historyDrawer .chat-item.is-folder.has-color.selected:not(.is-
 }
 
 #historyDrawer .history-color-dot-btn {
-  width: 30px;
-  height: 30px;
-  min-width: 30px;
-  min-height: 30px;
+  width: 32px;
+  height: 32px;
+  min-width: 32px;
+  min-height: 32px;
   border-radius: 50%;
   display: inline-flex;
   align-items: center;
@@ -10623,14 +10795,14 @@ html.cs-override #historyDrawer .chat-item.is-folder.has-color.selected:not(.is-
 }
 
 #historyDrawer .history-color-dot {
-  width: 19px;
-  height: 19px;
+  width: 20px;
+  height: 20px;
   border-radius: 50%;
   display: block;
   box-shadow:
     inset 0 0 0 0.75px rgba(255, 255, 255, 0.24),
     0 1px 4px rgba(0, 0, 0, 0.42);
-  transition: transform 160ms var(--hist-morph-spring), box-shadow 140ms ease;
+  transition: transform 240ms var(--hist-ease-open), box-shadow 140ms ease;
 }
 
 #historyDrawer .history-color-dot-btn.is-selected .history-color-dot {
@@ -10654,10 +10826,10 @@ html.cs-override #historyDrawer .chat-item.is-folder.has-color.selected:not(.is-
 #historyDrawer .history-color-ribbon-clear {
   position: relative;
   z-index: 1;
-  width: 28px;
-  height: 28px;
-  min-width: 28px;
-  min-height: 28px;
+  width: 30px;
+  height: 30px;
+  min-width: 30px;
+  min-height: 30px;
   margin-left: 2px;
   border-radius: 50%;
   background-color: rgba(255, 255, 255, 0.10);
@@ -10802,7 +10974,7 @@ html.cs-override.cs-no-dock-effect #historyDrawer .history-color-ribbon::before 
 }
 
 html.cs-override #historyDrawer .history-header-pill .history-ico-btn:not(:disabled),
-html.cs-override #historyDrawer .history-dock-island .history-ico-btn:not(.history-dock-delete-btn):not(.is-filtered),
+html.cs-override #historyDrawer .history-dock-island .history-ico-btn:not(.history-dock-delete-btn):not(.is-filtered):not(:disabled),
 html.cs-override #historyDrawer .history-dock-circle.history-exit-btn {
   color: rgba(235, 235, 245, 0.68);
 }
@@ -10815,12 +10987,15 @@ html.cs-override #historyDrawer .history-dock-circle.history-exit-btn:active {
 
 @media (max-width: 395px) {
   #historyDrawer .audio-panel-title {
-    font-size: 19px;
+    font-size: 27px;
+  }
+  #historyDrawer .history-pinned-title {
+    font-size: 18.5px;
   }
   #historyDrawer .chat-title {
-    font-size: 16px;
+    font-size: 15px;
   }
   #historyDrawer .chat-item-meta {
-    font-size: 12px;
+    font-size: 11px;
   }
 }

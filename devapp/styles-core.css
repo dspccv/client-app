@@ -2451,14 +2451,14 @@ html.t2-collapsed .bottom-dock::after {
   }
 }
 
-/* Centered 38x38 Circular Scroll-to-Bottom Button */
+/* Centered 44x44 Circular Scroll-to-Bottom Button (iOS 26 44pt calibration) */
 .scroll-bottom-btn {
   position: absolute;
   bottom: calc(100% + 10px);
   left: 50%;
   z-index: 6;
-  width: 38px;
-  height: 38px;
+  width: 44px;
+  height: 44px;
   border-radius: 50%;
   background-color: var(--panel-plaque-bg);
   box-shadow: 0 3px 10px rgba(0, 0, 0, 0.55);
@@ -8036,8 +8036,8 @@ html #bottomDock .tier2-row {
   align-items: center;
   justify-content: flex-start;
   gap: var(--t2-gap);
-  height: 42px;
-  min-height: 42px;
+  height: 44px;
+  min-height: 44px;
   margin: 0 0 10px;
   padding: 0 16px;
   border-radius: 0;
@@ -8060,15 +8060,15 @@ html body.kb-chat-open:not(.mic-recording):not(.mic-transcribing) #bottomDock .c
     box-shadow 0.16s ease;
 }
 
-/* Shared 42px dark glass capsule style: Left [Persona+Voice] & Dynamic [AutoPlay Speaker -> Play + Scrub] */
+/* Shared 44px dark glass capsule style (iOS 26 44pt calibration): Left [Persona+Voice] & Dynamic [AutoPlay -> Play + Scrub] */
 html #bottomDock .tier2-row .t2-agent-pair,
 html #bottomDock .tier2-row .t2-playback-pill {
   position: relative;
   isolation: isolate;
   pointer-events: auto;
   touch-action: none;
-  height: 42px;
-  min-height: 42px;
+  height: 44px;
+  min-height: 44px;
   padding: 0 5px;
   gap: 4px;
   flex: 0 0 auto;
@@ -8089,8 +8089,8 @@ html #bottomDock .tier2-row .t2-playback-pill {
   --pb-ease-open: cubic-bezier(0.22, 1.07, 0.36, 1);
   --pb-ease-close: cubic-bezier(0.28, 1.04, 0.36, 1);
   flex: 0 0 auto;
-  width: 42px;
-  min-width: 34px;
+  width: 44px;
+  min-width: 36px;
   gap: 0;
   padding: 0 5px;
   will-change: width;
@@ -8154,10 +8154,10 @@ html #bottomDock .tier2-row .t2-playback-pill::before {
 /* Left Pill: Persona + Voice buttons */
 html #bottomDock .tier2-row .t2-persona,
 html #bottomDock .tier2-row .t2-audio {
-  width: 32px;
-  min-width: 32px;
-  height: 32px;
-  min-height: 32px;
+  width: 34px;
+  min-width: 34px;
+  height: 34px;
+  min-height: 34px;
   border-radius: 50%;
   background-color: transparent;
   color: #f2f4f8;
@@ -8166,8 +8166,8 @@ html #bottomDock .tier2-row .t2-audio {
 }
 
 html #bottomDock .tier2-row .t2-audio {
-  width: 32px;
-  min-width: 32px;
+  width: 34px;
+  min-width: 34px;
 }
 
 html #bottomDock .tier2-row .t2-persona::before,
@@ -8220,10 +8220,10 @@ html #bottomDock .tier2-row .t2-modes-pair {
 }
 
 html #bottomDock .tier2-row .t2-scrub-play {
-  width: 32px;
-  min-width: 32px;
-  height: 32px;
-  min-height: 32px;
+  width: 34px;
+  min-width: 34px;
+  height: 34px;
+  min-height: 34px;
   border-radius: 50%;
   background-color: transparent;
   color: #f2f4f8;
@@ -8251,10 +8251,10 @@ html #bottomDock .tier2-row .tier2-btn.t2-mode-pill.t2-autotts,
 html #bottomDock .tier2-row .tier2-btn.t2-mode-pill.t2-autotts.is-active {
   position: relative;
   flex-shrink: 0;
-  width: 32px;
-  min-width: 32px;
-  height: 32px;
-  min-height: 32px;
+  width: 34px;
+  min-width: 34px;
+  height: 34px;
+  min-height: 34px;
   border-radius: 50%;
   background-color: transparent;
   backdrop-filter: none;
@@ -8320,8 +8320,8 @@ html #bottomDock .tier2-row .t2-scrub-bar {
   flex: 1 1 auto;
   width: auto;
   min-width: 24px;
-  height: 42px;
-  min-height: 42px;
+  height: 44px;
+  min-height: 44px;
   margin: 0;
   padding: 0;
   border-radius: 0;
@@ -8674,7 +8674,7 @@ html.cs-override .top-header {
   background-color: transparent;
   padding: max(10px, var(--safe-top)) 16px 10px;
   display: grid;
-  grid-template-columns: 80px minmax(0, 1fr) 80px;
+  grid-template-columns: 86px minmax(0, 1fr) 86px;
   align-items: center;
   gap: 6px;
   width: 100%;
@@ -8772,7 +8772,7 @@ html.cs-override .top-header::after {
 .chat-search-bar:not(.is-preview-search),
 html.cs-override .chat-search-bar:not(.is-preview-search) {
   position: absolute;
-  top: calc(max(10px, var(--safe-top)) + 54px);
+  top: calc(max(10px, var(--safe-top)) + 56px);
   left: 0;
   right: 0;
   z-index: 29;
@@ -8783,28 +8783,28 @@ html.cs-override .chat-search-bar:not(.is-preview-search) {
 .top-header .header-left,
 .top-header .header-right {
   gap: 8px;
-  min-height: 42px;
+  min-height: 44px;
   flex-shrink: 0;
   pointer-events: auto;
 }
 
 .top-header .header-center {
   min-width: 0;
-  min-height: 42px;
+  min-height: 44px;
   padding-left: 0;
   justify-content: center;
   pointer-events: auto;
 }
 
-/* 42x42 Circular Dark Glass Header Buttons (matched in size & cool-graphite tone to Chat History & Dock) */
+/* 44x44 Circular Dark Glass Header Buttons (calibrated to iOS 26 44pt Files/Notes circles) */
 .top-header .hdr-ico-btn {
   position: relative;
   isolation: isolate;
-  width: 42px;
-  height: 42px;
-  min-width: 42px;
-  min-height: 42px;
-  flex: 0 0 42px;
+  width: 44px;
+  height: 44px;
+  min-width: 44px;
+  min-height: 44px;
+  flex: 0 0 44px;
   border-radius: 50%;
   overflow: hidden;
   background-color: rgba(12, 12, 15, 0.62);
@@ -8853,31 +8853,31 @@ html.cs-override .chat-search-bar:not(.is-preview-search) {
 .top-header .hdr-ico-btn svg {
   position: relative;
   z-index: 1;
-  width: 20px;
-  height: 20px;
+  width: 21px;
+  height: 21px;
 }
 
 .top-header .hdr-burger-btn svg {
-  width: 22px;
-  height: 22px;
+  width: 23px;
+  height: 23px;
 }
 
 .top-header .hdr-library-btn svg {
-  width: 19px;
-  height: 19px;
-}
-
-.top-header .hdr-newchat-btn svg {
   width: 20px;
   height: 20px;
 }
 
-/* Merged Left Header Pill (Burger + Chat History 4-squares inside one 42px dark glass capsule) */
+.top-header .hdr-newchat-btn svg {
+  width: 21px;
+  height: 21px;
+}
+
+/* Merged Left Header Pill (Burger + Chat History 4-squares inside one 44px dark glass capsule) */
 .top-header .hdr-left-pill {
   position: relative;
   isolation: isolate;
-  height: 42px;
-  min-height: 42px;
+  height: 44px;
+  min-height: 44px;
   padding: 0 3px;
   gap: 2px;
   border-radius: 9999px;
@@ -8916,11 +8916,11 @@ html.cs-override .chat-search-bar:not(.is-preview-search) {
 }
 
 .top-header .hdr-left-pill .hdr-ico-btn {
-  width: 36px;
-  height: 36px;
-  min-width: 36px;
-  min-height: 36px;
-  flex: 0 0 36px;
+  width: 38px;
+  height: 38px;
+  min-width: 38px;
+  min-height: 38px;
+  flex: 0 0 38px;
   background-color: transparent;
   background-image: none;
   backdrop-filter: none;
@@ -9029,7 +9029,7 @@ html.cs-override .chat-search-bar:not(.is-preview-search) {
 
 .header-burger-menu {
   position: absolute;
-  top: calc(max(10px, var(--safe-top)) + 52px);
+  top: calc(max(10px, var(--safe-top)) + 54px);
   left: 16px;
   z-index: 62;
   min-width: 196px;
