@@ -4341,7 +4341,7 @@ ${cleanEx}`;
     await runAssistantCompletion(chat, null, retryHandoffOpts);
   }
 
-  async function handleSendOrStop() {
+  async function handleSendOrStop(ev) {
     // Tapping Send during audio recording stops recording, runs STT, and immediately sends the result
     if (state.micState === 'recording') {
       if (APP.stt) APP.stt.stop(true);
@@ -4355,7 +4355,12 @@ ${cleanEx}`;
 
     const text = chatInput.value.trim();
     const attachments = state.pendingAttachments.slice();
-    if (!text && attachments.length === 0) return;
+    if (!text && attachments.length === 0) {
+      if (ev && ev.type === 'click' && !state.micStarting && APP.handsFree && typeof APP.handsFree.toggle === 'function') {
+        APP.handsFree.toggle();
+      }
+      return;
+    }
 
     const preflightEndpoint = buildChatApiEndpoint(null);
     if (preflightEndpoint.error) {
