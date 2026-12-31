@@ -881,17 +881,17 @@
   const t2ModesPairEl = tier2Row ? tier2Row.querySelector('.t2-modes-pair') : null;
   const glassRange = typeof document.createRange === 'function' ? document.createRange() : null;
 
-  const GLASS_FAKE_STRINGS = {
-    hdrLeft: 'Quiet glass text line passing softly behind',
-    hdrNew: 'Ambient line text',
-    dockAgent: 'Message stream continues smoothly under glass',
-    dockPlayback: 'Playback scrub line refracts real typography across the bar',
-    scrollBtn: 'Scroll text',
-    histFolder: 'Folder item',
-    histNewChat: 'Chat item',
-    histTools: 'Conversation archive and saved threads under glass',
-    histSort: 'Sort item',
-    histClose: 'Close search'
+  const GLASS_FAKE_LINES = {
+    hdrLeft: ['Messages flowing softly under glass', 'Real typography refracted smoothly'],
+    hdrNew: ['New thread line', 'Glass surface text'],
+    dockAgent: ['Message stream continues under glass', 'Refracted text lines behind controls'],
+    dockPlayback: ['Audio playback stream flowing under frosted glass bar', 'Continuous typography refracted across the scrub pill'],
+    scrollBtn: ['Scroll down', 'Chat stream'],
+    histFolder: ['Saved folder', 'Chat archive'],
+    histNewChat: ['New thread', 'History list'],
+    histTools: ['Conversation archive and saved threads under glass', 'Recent folders and pinned chats behind toolbar'],
+    histSort: ['Sort order', 'Date update'],
+    histClose: ['Close search', 'Return list']
   };
 
   function makeGlassTarget(cfgItem) {
@@ -899,10 +899,13 @@
     const slot = document.createElement('div');
     slot.className = 'glass-ft-slot';
     slot.dataset.ftKey = cfgItem.key;
-    const line = document.createElement('span');
-    line.className = 'glass-ft-line';
-    line.textContent = GLASS_FAKE_STRINGS[cfgItem.key] || 'Ambient glass line';
-    slot.appendChild(line);
+    const pair = GLASS_FAKE_LINES[cfgItem.key] || ['Ambient glass text', 'Refracted chat line'];
+    for (let li = 0; li < pair.length; li++) {
+      const line = document.createElement('span');
+      line.className = 'glass-ft-line';
+      line.textContent = pair[li];
+      slot.appendChild(line);
+    }
     cfgItem.layerEl.appendChild(slot);
     return Object.assign({}, cfgItem, { slot, lastOp: -1, lastGeo: '', holdHiddenUntil: 0 });
   }
@@ -1072,7 +1075,7 @@
         hideGlassSlot(t);
         continue;
       }
-      const inset = 3;
+      const inset = 1.5;
       positionGlassSlot(t, r, hostRect, inset);
       const entry = makeActiveGlassEntry(t, r, inset);
       activeTargets.push(entry);
@@ -1096,7 +1099,7 @@
       }
     }
 
-    applyGlassSlotOpacities(activeTargets, 1);
+    applyGlassSlotOpacities(activeTargets, isOverride ? 0.80 : 0.56);
   }
 
   function syncGlassAmbientScatter() {
@@ -1123,6 +1126,11 @@
 
     const isCollapsed = root.classList.contains('t2-collapsed');
     const isKbChat = document.body.classList.contains('kb-chat-open');
+    const bannerEl = document.getElementById('dockBanner');
+    const dockHasBannerImg = !isCollapsed && Boolean(
+      root.classList.contains('has-dock-banner-bg') ||
+      (bannerEl && bannerEl.classList.contains('has-banner-img'))
+    );
 
     const hdrRect = hdrEl ? hdrEl.getBoundingClientRect() : null;
     const dockRect = bottomDock ? bottomDock.getBoundingClientRect() : null;
@@ -1137,7 +1145,7 @@
         hideGlassSlot(t);
         continue;
       }
-      if (t.dock && (!isCollapsed || isKbChat)) {
+      if (t.dock && (dockHasBannerImg || isKbChat)) {
         hideGlassSlot(t);
         continue;
       }
@@ -1155,7 +1163,7 @@
         hideGlassSlot(t);
         continue;
       }
-      const inset = t.key === 'dockPlayback' ? 4 : 3;
+      const inset = t.key === 'dockPlayback' ? 2 : 1.5;
       positionGlassSlot(t, r, hostRect, inset);
       const entry = makeActiveGlassEntry(t, r, inset);
       activeTargets.push(entry);
@@ -1200,7 +1208,7 @@
       }
     }
 
-    applyGlassSlotOpacities(activeTargets, 1);
+    applyGlassSlotOpacities(activeTargets, isOverride ? 0.82 : 0.58);
   }
 
   function scheduleGlassScatterSync(trackMs = 0) {

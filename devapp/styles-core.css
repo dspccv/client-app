@@ -10613,14 +10613,16 @@ html.cs-override .mic-cancel-pill:active .rec-screen-hint {
 /* ==========================================================================
    FAKE BACKDROP TEXT LAYERS BEHIND ALL FLOATING GLASS BUTTONS
    Each host (#topHeader, #bottomDock, #historyPanelHeader) holds its own
-   layer strictly BELOW its blur/scrim fade and BELOW every glass button so
-   fake text passes through the exact same scrim + backdrop-filter optical
-   pipeline as real #chatFeed / #chatList content (1:1 brightness match).
+   layer strictly ABOVE its blur/gradient scrim and strictly BELOW every
+   glass button, clipped tight inside each button's pill/circle contour so
+   native backdrop-filter refracts 2 lines of real text in the live field
+   palette with zero leakage outside the button.
    ========================================================================== */
 .top-header .header-left,
 .top-header .header-center,
 .top-header .header-right {
   position: relative;
+  z-index: 2;
 }
 
 #historyPanelHeader {
@@ -10635,15 +10637,21 @@ html.cs-override .mic-cancel-pill:active .rec-screen-hint {
 }
 
 .glass-fake-text-layer.is-header-ft {
-  z-index: -3;
+  z-index: 1;
 }
 
 .glass-fake-text-layer.is-dock-ft {
-  z-index: -2;
+  z-index: 2;
 }
 
 .glass-fake-text-layer.is-history-ft {
-  z-index: -3;
+  z-index: 2;
+}
+
+#historyPanelHeader .history-panel-title-row,
+#historyPanelHeader .history-header-bar {
+  position: relative;
+  z-index: 3;
 }
 
 body.hands-free-active .glass-fake-text-layer.is-header-ft,
@@ -10666,19 +10674,22 @@ body.mic-transcribing:not(.hands-free-active) .glass-fake-text-layer.is-dock-ft 
   overflow: hidden;
   pointer-events: none;
   display: flex;
+  flex-direction: column;
   align-items: center;
   justify-content: center;
+  gap: 3px;
   opacity: 0;
   will-change: opacity;
-  -webkit-mask-image: linear-gradient(90deg, transparent 0%, #000 10%, #000 90%, transparent 100%);
-  mask-image: linear-gradient(90deg, transparent 0%, #000 10%, #000 90%, transparent 100%);
+  -webkit-mask-image: linear-gradient(90deg, transparent 0%, #000 6%, #000 94%, transparent 100%);
+  mask-image: linear-gradient(90deg, transparent 0%, #000 6%, #000 94%, transparent 100%);
 }
 
 .glass-ft-line {
+  display: block;
   font-family: var(--chat-font-sans);
-  font-size: 16.5px;
-  line-height: 1;
-  font-weight: 400;
+  font-size: 15.5px;
+  line-height: 1.05;
+  font-weight: 500;
   letter-spacing: 0;
   white-space: nowrap;
   color: var(--cs-chat-text, var(--text-chat, #d3d5d9));
@@ -10691,8 +10702,8 @@ html.cs-chat-light .glass-fake-text-layer.is-dock-ft .glass-ft-line {
 
 .glass-fake-text-layer.is-history-ft .glass-ft-line {
   font-family: var(--font-sans);
-  font-size: 15.5px;
-  font-weight: 400;
+  font-size: 15px;
+  font-weight: 500;
   color: var(--cs-history-title, var(--menu-active-text, #e4e5ea));
 }
 
