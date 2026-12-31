@@ -9952,11 +9952,11 @@ html.cs-override #historyDrawer {
 }
 
 /* Chat History SF Pro typography (matched to main chat font-family):
-   - Titles (chats & folders): -apple-system / ui-sans-serif, 18px Medium (500)
+   - Titles (chats & folders): -apple-system / ui-sans-serif, 17px Medium (500)
    - Stats under chat title:   13px Regular (400), Apple secondary gray #86868b (untouched) */
 #historyDrawer .chat-title {
   font-family: var(--chat-font-sans);
-  font-size: 18px;
+  font-size: 17px;
   font-weight: 500;
   line-height: 1.26;
   letter-spacing: -0.018em;
@@ -10060,12 +10060,12 @@ html.cs-override #historyDrawer {
   background-color: transparent;
 }
 
-/* Clean Apple-style selection plaque (no shimmer/mirror gradient — matches DnD plaque aesthetic) */
+/* Neutral smoked-glass selection plaque matched 1:1 to History system button plaques (--sys-btn-bg) */
 #historyDrawer .chat-item::before,
 #historyDrawer .chat-item.is-folder::before,
 #historyDrawer .chat-item.is-folder.has-color::before,
 #historyDrawer .chat-item.is-folder.has-color.is-dark-color::before {
-  background-color: rgba(26, 27, 34, 0.86);
+  background-color: var(--sys-btn-bg);
   background-image: none;
 }
 
@@ -10078,7 +10078,7 @@ html.cs-override #historyDrawer {
 #historyDrawer .chat-item.is-folder.selected:not(.is-hidden),
 #historyDrawer .chat-item.is-folder.has-color.selected:not(.is-hidden),
 #historyDrawer .chat-item.is-folder.has-color.is-dark-color.selected:not(.is-hidden) {
-  box-shadow: inset 0 0 0 0.9px rgba(255, 255, 255, 0.18);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.08);
 }
 
 #historyDrawer .chat-item.has-color:not(.is-folder):not(.is-dark-color).selected:not(.is-hidden) {
@@ -10333,7 +10333,7 @@ html.cs-override #historyDrawer .chat-item.is-folder.has-color.selected:not(.is-
 
 #historyDrawer .dnd-drag-ghost .chat-item:not(.has-color):not(.is-hidden),
 #historyDrawer .dnd-drag-ghost.is-folder-ghost .chat-item:not(.is-hidden) {
-  background-color: rgba(20, 21, 28, 0.90) !important;
+  background-color: var(--sys-btn-bg) !important;
 }
 
 #historyDrawer .dnd-ghost-badge {

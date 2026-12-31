@@ -7756,6 +7756,13 @@ html.t2-collapsed body:not(.kb-chat-open):not(.mic-recording):not(.mic-transcrib
   animation: dockCollapsedScrimIn 0.26s ease 0.08s both;
 }
 
+html body.kb-chat-open:not(.mic-recording):not(.mic-transcribing):not(.hands-free-active) .bottom-dock-blur {
+  display: block;
+  top: -18px;
+  bottom: 0;
+  animation: none;
+}
+
 .bottom-dock-blur span {
   position: absolute;
   bottom: 0;
@@ -7817,9 +7824,9 @@ html.t2-collapsed body:not(.kb-chat-open):not(.mic-recording):not(.mic-transcrib
     rgba(0, 0, 0, 0.30) 14px,
     rgba(0, 0, 0, 0.50) 19px,
     rgba(0, 0, 0, 0.68) 26px,
-    rgba(0, 0, 0, 0.78) 36px,
-    rgba(0, 0, 0, 0.83) 50px,
-    rgba(0, 0, 0, 0.84) 100%
+    rgba(0, 0, 0, 0.80) 38px,
+    rgba(0, 0, 0, 0.85) 54px,
+    rgba(0, 0, 0, 0.86) 100%
   );
 }
 
@@ -7827,14 +7834,14 @@ html.cs-override.t2-collapsed body:not(.kb-chat-open):not(.mic-recording):not(.m
   background: linear-gradient(
     to bottom,
     rgba(var(--cs-chat-bg-rgb, 11, 11, 14), 0) 0px,
-    rgba(var(--cs-chat-bg-rgb, 11, 11, 14), 0.06) 8px,
-    rgba(var(--cs-chat-bg-rgb, 11, 11, 14), 0.18) 16px,
-    rgba(var(--cs-chat-bg-rgb, 11, 11, 14), 0.36) 26px,
-    rgba(var(--cs-chat-bg-rgb, 11, 11, 14), 0.60) 42px,
-    rgba(var(--cs-chat-bg-rgb, 11, 11, 14), 0.82) 58px,
-    rgba(var(--cs-chat-bg-rgb, 11, 11, 14), 0.94) 76px,
-    rgba(var(--cs-chat-bg-rgb, 11, 11, 14), 1) 96px,
-    rgba(var(--cs-chat-bg-rgb, 11, 11, 14), 1) 100%
+    rgba(var(--cs-chat-bg-rgb, 11, 11, 14), 0.04) 4px,
+    rgba(var(--cs-chat-bg-rgb, 11, 11, 14), 0.14) 9px,
+    rgba(var(--cs-chat-bg-rgb, 11, 11, 14), 0.30) 14px,
+    rgba(var(--cs-chat-bg-rgb, 11, 11, 14), 0.50) 19px,
+    rgba(var(--cs-chat-bg-rgb, 11, 11, 14), 0.68) 26px,
+    rgba(var(--cs-chat-bg-rgb, 11, 11, 14), 0.80) 38px,
+    rgba(var(--cs-chat-bg-rgb, 11, 11, 14), 0.85) 54px,
+    rgba(var(--cs-chat-bg-rgb, 11, 11, 14), 0.86) 100%
   );
 }
 
@@ -7846,7 +7853,7 @@ html.t2-collapsed body.hands-free-active .bottom-dock::after {
   pointer-events: none;
 }
 
-/* Soft chat-matched backing scrim behind keyboard-lifted composer (hides clipped bubbles around capsule corners) */
+/* Soft chat-matched backing scrim behind keyboard-lifted composer (mirrors Chat History top gradient) */
 html body.kb-chat-open .bottom-dock::after {
   content: "";
   display: block;
@@ -7856,28 +7863,36 @@ html body.kb-chat-open .bottom-dock::after {
   top: -18px;
   bottom: 0;
   height: auto;
-  z-index: 0;
+  z-index: 1;
   opacity: 1;
   pointer-events: none;
   transition: none;
   background: linear-gradient(
     to bottom,
     rgba(0, 0, 0, 0) 0px,
-    rgba(0, 0, 0, 0.22) 10px,
-    rgba(0, 0, 0, 0.62) 24px,
-    rgba(0, 0, 0, 0.88) 46px,
-    rgba(0, 0, 0, 0.96) 100%
+    rgba(0, 0, 0, 0.04) 4px,
+    rgba(0, 0, 0, 0.14) 9px,
+    rgba(0, 0, 0, 0.30) 14px,
+    rgba(0, 0, 0, 0.50) 19px,
+    rgba(0, 0, 0, 0.68) 26px,
+    rgba(0, 0, 0, 0.80) 38px,
+    rgba(0, 0, 0, 0.85) 54px,
+    rgba(0, 0, 0, 0.86) 100%
   );
 }
 
 html.cs-override body.kb-chat-open .bottom-dock::after {
   background: linear-gradient(
     to bottom,
-    rgba(var(--cs-chat-bg-rgb), 0) 0px,
-    rgba(var(--cs-chat-bg-rgb), 0.22) 10px,
-    rgba(var(--cs-chat-bg-rgb), 0.62) 24px,
-    rgba(var(--cs-chat-bg-rgb), 0.88) 46px,
-    rgba(var(--cs-chat-bg-rgb), 0.96) 100%
+    rgba(var(--cs-chat-bg-rgb, 11, 11, 14), 0) 0px,
+    rgba(var(--cs-chat-bg-rgb, 11, 11, 14), 0.04) 4px,
+    rgba(var(--cs-chat-bg-rgb, 11, 11, 14), 0.14) 9px,
+    rgba(var(--cs-chat-bg-rgb, 11, 11, 14), 0.30) 14px,
+    rgba(var(--cs-chat-bg-rgb, 11, 11, 14), 0.50) 19px,
+    rgba(var(--cs-chat-bg-rgb, 11, 11, 14), 0.68) 26px,
+    rgba(var(--cs-chat-bg-rgb, 11, 11, 14), 0.80) 38px,
+    rgba(var(--cs-chat-bg-rgb, 11, 11, 14), 0.85) 54px,
+    rgba(var(--cs-chat-bg-rgb, 11, 11, 14), 0.86) 100%
   );
 }
 
@@ -7885,10 +7900,14 @@ html.has-dock-banner-bg:not(.t2-collapsed) body.kb-chat-open .bottom-dock::after
   background: linear-gradient(
     to bottom,
     rgba(var(--dock-banner-chat-bg-rgb, 20, 21, 25), 0) 0px,
-    rgba(var(--dock-banner-chat-bg-rgb, 20, 21, 25), 0.24) 10px,
-    rgba(var(--dock-banner-chat-bg-rgb, 20, 21, 25), 0.66) 24px,
-    rgba(var(--dock-banner-chat-bg-rgb, 20, 21, 25), 0.90) 46px,
-    rgba(var(--dock-banner-chat-bg-rgb, 20, 21, 25), 0.97) 100%
+    rgba(var(--dock-banner-chat-bg-rgb, 20, 21, 25), 0.04) 4px,
+    rgba(var(--dock-banner-chat-bg-rgb, 20, 21, 25), 0.14) 9px,
+    rgba(var(--dock-banner-chat-bg-rgb, 20, 21, 25), 0.30) 14px,
+    rgba(var(--dock-banner-chat-bg-rgb, 20, 21, 25), 0.50) 19px,
+    rgba(var(--dock-banner-chat-bg-rgb, 20, 21, 25), 0.68) 26px,
+    rgba(var(--dock-banner-chat-bg-rgb, 20, 21, 25), 0.80) 38px,
+    rgba(var(--dock-banner-chat-bg-rgb, 20, 21, 25), 0.85) 54px,
+    rgba(var(--dock-banner-chat-bg-rgb, 20, 21, 25), 0.86) 100%
   );
 }
 
@@ -8802,24 +8821,24 @@ html.cs-override .top-header {
     rgba(0, 0, 0, 0.30) 14px,
     rgba(0, 0, 0, 0.50) 19px,
     rgba(0, 0, 0, 0.68) 26px,
-    rgba(0, 0, 0, 0.78) 36px,
-    rgba(0, 0, 0, 0.83) 50px,
-    rgba(0, 0, 0, 0.84) 100%
+    rgba(0, 0, 0, 0.80) 38px,
+    rgba(0, 0, 0, 0.85) 54px,
+    rgba(0, 0, 0, 0.86) 100%
   );
 }
 
 html.cs-override .top-header::after {
   background: linear-gradient(
     to top,
-    rgba(var(--cs-chat-bg-rgb), 0) 0px,
-    rgba(var(--cs-chat-bg-rgb), 0.04) 4px,
-    rgba(var(--cs-chat-bg-rgb), 0.14) 9px,
-    rgba(var(--cs-chat-bg-rgb), 0.30) 14px,
-    rgba(var(--cs-chat-bg-rgb), 0.50) 19px,
-    rgba(var(--cs-chat-bg-rgb), 0.68) 26px,
-    rgba(var(--cs-chat-bg-rgb), 0.78) 36px,
-    rgba(var(--cs-chat-bg-rgb), 0.83) 50px,
-    rgba(var(--cs-chat-bg-rgb), 0.84) 100%
+    rgba(var(--cs-chat-bg-rgb, 11, 11, 14), 0) 0px,
+    rgba(var(--cs-chat-bg-rgb, 11, 11, 14), 0.04) 4px,
+    rgba(var(--cs-chat-bg-rgb, 11, 11, 14), 0.14) 9px,
+    rgba(var(--cs-chat-bg-rgb, 11, 11, 14), 0.30) 14px,
+    rgba(var(--cs-chat-bg-rgb, 11, 11, 14), 0.50) 19px,
+    rgba(var(--cs-chat-bg-rgb, 11, 11, 14), 0.68) 26px,
+    rgba(var(--cs-chat-bg-rgb, 11, 11, 14), 0.80) 38px,
+    rgba(var(--cs-chat-bg-rgb, 11, 11, 14), 0.85) 54px,
+    rgba(var(--cs-chat-bg-rgb, 11, 11, 14), 0.86) 100%
   );
 }
 
@@ -9219,8 +9238,8 @@ html.has-dock-banner-bg:not(.t2-collapsed) .top-header::after {
     rgba(var(--dock-banner-chat-bg-rgb, 20, 21, 25), 0.30) 14px,
     rgba(var(--dock-banner-chat-bg-rgb, 20, 21, 25), 0.50) 19px,
     rgba(var(--dock-banner-chat-bg-rgb, 20, 21, 25), 0.68) 26px,
-    rgba(var(--dock-banner-chat-bg-rgb, 20, 21, 25), 0.80) 36px,
-    rgba(var(--dock-banner-chat-bg-rgb, 20, 21, 25), 0.85) 50px,
+    rgba(var(--dock-banner-chat-bg-rgb, 20, 21, 25), 0.80) 38px,
+    rgba(var(--dock-banner-chat-bg-rgb, 20, 21, 25), 0.85) 54px,
     rgba(var(--dock-banner-chat-bg-rgb, 20, 21, 25), 0.86) 100%
   );
 }
@@ -9892,13 +9911,20 @@ html.cs-override {
   --rec-red: var(--cs-accent-danger, #FF453A);
 }
 
-/* Header backdrop & typography/icons */
+/* Header backdrop & typography/icons (identical 9-stop fade from Chat History top) */
 html.cs-override:not(.has-dock-banner-bg) .top-header::after,
 html.cs-override.t2-collapsed .top-header::after {
   background: linear-gradient(
-    180deg,
-    rgba(var(--cs-chat-bg-rgb, 11, 11, 14), 1) 35%,
-    rgba(var(--cs-chat-bg-rgb, 11, 11, 14), 0) 100%
+    to top,
+    rgba(var(--cs-chat-bg-rgb, 11, 11, 14), 0) 0px,
+    rgba(var(--cs-chat-bg-rgb, 11, 11, 14), 0.04) 4px,
+    rgba(var(--cs-chat-bg-rgb, 11, 11, 14), 0.14) 9px,
+    rgba(var(--cs-chat-bg-rgb, 11, 11, 14), 0.30) 14px,
+    rgba(var(--cs-chat-bg-rgb, 11, 11, 14), 0.50) 19px,
+    rgba(var(--cs-chat-bg-rgb, 11, 11, 14), 0.68) 26px,
+    rgba(var(--cs-chat-bg-rgb, 11, 11, 14), 0.80) 38px,
+    rgba(var(--cs-chat-bg-rgb, 11, 11, 14), 0.85) 54px,
+    rgba(var(--cs-chat-bg-rgb, 11, 11, 14), 0.86) 100%
   );
 }
 
@@ -10296,11 +10322,11 @@ html.cs-override .mic-cancel-pill:active .rec-screen-hint {
   letter-spacing: -0.012em;
 }
 
-/* AI Response body text (-apple-system, ui-sans-serif, 16.5px / 25.5px, 400, 0em tracking) */
+/* AI Response body text (-apple-system, ui-sans-serif, 17.5px / 27px, 400, 0em tracking) */
 #chatFeed .msg-body {
   font-family: var(--chat-font-sans);
-  font-size: 16.5px;
-  line-height: 25.5px;
+  font-size: 17.5px;
+  line-height: 27px;
   font-weight: 400;
   letter-spacing: 0em;
   font-optical-sizing: auto;
@@ -10313,7 +10339,7 @@ html.cs-override .mic-cancel-pill:active .rec-screen-hint {
   font-weight: 590;
 }
 
-/* Markdown Headings (H1 22/28 · H2 19/25 · H3 17/23; 600, -0.02em) */
+/* Markdown Headings (H1 23/29 · H2 20/26 · H3 18/24; 600, -0.02em) */
 #chatFeed .ai-content h1,
 #chatFeed .ai-content h2,
 #chatFeed .ai-content h3,
@@ -10324,26 +10350,26 @@ html.cs-override .mic-cancel-pill:active .rec-screen-hint {
 }
 
 #chatFeed .ai-content h1 {
-  font-size: 22px;
-  line-height: 28px;
+  font-size: 23px;
+  line-height: 29px;
   margin: 18px 0 10px;
 }
 
 #chatFeed .ai-content h2 {
-  font-size: 19px;
-  line-height: 25px;
+  font-size: 20px;
+  line-height: 26px;
   margin: 16px 0 8px;
 }
 
 #chatFeed .ai-content h3 {
-  font-size: 17px;
-  line-height: 23px;
+  font-size: 18px;
+  line-height: 24px;
   margin: 14px 0 6px;
 }
 
 #chatFeed .ai-content h4 {
-  font-size: 16.5px;
-  line-height: 23px;
+  font-size: 17.5px;
+  line-height: 24px;
   letter-spacing: -0.015em;
   margin: 12px 0 6px;
 }
@@ -10383,41 +10409,41 @@ html.cs-override .mic-cancel-pill:active .rec-screen-hint {
   margin-top: 0;
 }
 
-/* User bubble text (-apple-system, ui-sans-serif, 16px / 23px = 1.44x, 400, 0em) */
+/* User bubble text (-apple-system, ui-sans-serif, 17px / 24.5px = 1.44x, 400, 0em) */
 #chatFeed .msg-user-card .msg-body {
   font-family: var(--chat-font-sans);
-  font-size: 16px;
-  line-height: 23px;
+  font-size: 17px;
+  line-height: 24.5px;
   font-weight: 400;
   letter-spacing: 0em;
 }
 
-/* 3-line collapsible clamp heights matched to 25.5px (AI) & 23px (User) line-heights */
+/* 3-line collapsible clamp heights matched to 27px (AI) & 24.5px (User) line-heights */
 #chatFeed .msg-collapsible {
-  --msg-collapsed-h: calc(25.5px * 3);
-  --msg-fade-h: calc(25.5px * 1.25);
+  --msg-collapsed-h: calc(27px * 3);
+  --msg-fade-h: calc(27px * 1.25);
 }
 
 #chatFeed .clamped {
-  max-height: calc(25.5px * 3);
+  max-height: calc(27px * 3);
 }
 
 #chatFeed .msg-user-card .msg-collapsible {
-  --msg-collapsed-h: calc(23px * 3);
-  --msg-fade-h: calc(23px * 1.25);
+  --msg-collapsed-h: calc(24.5px * 3);
+  --msg-fade-h: calc(24.5px * 1.25);
 }
 
 #chatFeed .msg-user-card .clamped {
-  max-height: calc(23px * 3);
+  max-height: calc(24.5px * 3);
 }
 
-/* Inline & block code (SF Mono 14px / 21px for optical x-height parity with 16.5px SF Pro) */
+/* Inline & block code (SF Mono 15px / 22.5px for optical x-height parity with 17.5px SF Pro) */
 #chatFeed .msg-body code,
 #chatFeed .ai-content pre,
 #chatFeed .ai-content pre code {
   font-family: var(--chat-font-mono);
-  font-size: 14px;
-  line-height: 21px;
+  font-size: 15px;
+  line-height: 22.5px;
   font-weight: 400;
   letter-spacing: 0;
   font-variation-settings: normal;
@@ -10479,8 +10505,8 @@ html.cs-override .mic-cancel-pill:active .rec-screen-hint {
 
 #chatFeed .live-thinking-text {
   font-family: var(--chat-font-sans);
-  font-size: 15px;
-  line-height: 22px;
+  font-size: 16px;
+  line-height: 23px;
   font-weight: 400;
   letter-spacing: 0;
 }
