@@ -9467,8 +9467,8 @@ html.cs-chat-light #chatFeed .msg-master-badge {
    Apple Notes large title, Global Pinned Accordion (no divider under header),
    iPhone 12 iOS Files SF Pro typography (17px/400 titles & folders, 13px/400
    #86868b stats), flush chat-to-folder-icon alignment, 1px iOS Files divider,
-   and 1:1 razor-sharp 34×27 3D-animated folder (stationary white paper sheet +
-   smoothly opening blue front flap). (Note Mode, Color Picker & Chat Properties untouched.)
+   and 1:1 razor-sharp 34×27 folder (stationary white paper sheet + smooth
+   reference-style tilted front flap). (Note Mode, Color Picker & Chat Properties untouched.)
    ========================================================================== */
 #historyDrawer {
   --history-bg: #000000;
@@ -9852,7 +9852,7 @@ html.cs-override #historyDrawer {
   color: #ffffff;
 }
 
-/* ---------- 5. Apple Files iPhone 12 Typography, Flush Alignment, 3D Animated Folder & 1px Divider ---------- */
+/* ---------- 5. Apple Files iPhone 12 Typography, Flush Alignment, Animated Folder & 1px Divider ---------- */
 #historyDrawer .chat-list {
   width: 100%;
   --history-row-h: 56px;
@@ -9891,7 +9891,7 @@ html.cs-override #historyDrawer {
   overflow: hidden;
 }
 
-/* Razor-sharp 1:1 34x27 Apple Files folder icon: tucked layered white sheets + sideways-ajar 3D front flap */
+/* Razor-sharp 1:1 34x27 Apple Files folder icon: stationary white paper sheet + reference-style tilted front flap */
 #historyDrawer .chat-folder-icon {
   position: relative;
   width: 34px;
@@ -9917,34 +9917,34 @@ html.cs-override #historyDrawer {
 
 #historyDrawer .chat-folder-icon .folder-svg-flap {
   z-index: 2;
-  transform-origin: 2.5% 58%;
-  -webkit-transform-origin: 2.5% 58%;
-  transform: perspective(300px) rotateY(0deg);
-  -webkit-transform: perspective(300px) rotateY(0deg);
+  transform-origin: 1.5% 98%;
+  -webkit-transform-origin: 1.5% 98%;
+  transform: skewX(0deg) scale(1, 1) translateZ(0);
+  -webkit-transform: skewX(0deg) scale(1, 1) translateZ(0);
   will-change: transform;
   transition:
-    transform 0.32s cubic-bezier(0.22, 1.12, 0.36, 1),
-    filter 0.24s ease;
+    transform 0.26s cubic-bezier(0.22, 1.12, 0.36, 1),
+    filter 0.22s ease;
 }
 
 #historyDrawer .chat-item.is-folder.is-expanded .chat-folder-icon .folder-svg-flap {
-  transform: perspective(300px) rotateY(-45deg);
-  -webkit-transform: perspective(300px) rotateY(-45deg);
-  filter: brightness(1.03) drop-shadow(1.5px 0.5px 1.2px rgba(0, 0, 0, 0.34));
+  transform: skewX(-8.5deg) scale(0.955, 0.85) translateZ(0);
+  -webkit-transform: skewX(-8.5deg) scale(0.955, 0.85) translateZ(0);
+  filter: brightness(1.04);
 }
 
 #historyDrawer .chat-item.is-folder.is-flap-closed .chat-folder-icon .folder-svg-flap {
   transition: none !important;
-  transform: perspective(300px) rotateY(0deg) !important;
-  -webkit-transform: perspective(300px) rotateY(0deg) !important;
+  transform: skewX(0deg) scale(1, 1) translateZ(0) !important;
+  -webkit-transform: skewX(0deg) scale(1, 1) translateZ(0) !important;
   filter: none !important;
 }
 
 #historyDrawer .chat-item.is-folder.is-flap-open-snap .chat-folder-icon .folder-svg-flap {
   transition: none !important;
-  transform: perspective(300px) rotateY(-45deg) !important;
-  -webkit-transform: perspective(300px) rotateY(-45deg) !important;
-  filter: brightness(1.03) drop-shadow(1.5px 0.5px 1.2px rgba(0, 0, 0, 0.34)) !important;
+  transform: skewX(-8.5deg) scale(0.955, 0.85) translateZ(0) !important;
+  -webkit-transform: skewX(-8.5deg) scale(0.955, 0.85) translateZ(0) !important;
+  filter: brightness(1.04) !important;
 }
 
 #historyDrawer .chat-item.is-folder.is-dark-color .chat-folder-icon .folder-paper-sheet {
