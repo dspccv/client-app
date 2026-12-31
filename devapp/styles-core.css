@@ -9720,19 +9720,10 @@ html.t2-collapsed .header-burger-menu {
 }
 
 /* ==========================================================================
-   CUSTOM COLOR SCHEME — MAIN CHAT DEFAULT PALETTE & OPTICAL EFFECTS
-   Scoped strictly to Main Chat under html.cs-override (Note Mode untouched).
-   - Screen canvas (#chatFeed): #0B0B0E (deep titanium obsidian)
-   - Header: model #F5F5F7, level rgba(235,235,245,0.48), icons rgba(235,235,245,0.72),
-     backdrop linear-gradient(180deg, #0B0B0E 35%, rgba(11,11,14,0) 100%)
-   - User bubble: #191920 + inset 0 1px 0 rgba(255,255,255,0.05)
-   - Code block / system card: #121217 + inset 0 0 0 1px rgba(255,255,255,0.05)
-   - Main text: #DFDFE6, Bold / Headings: #F5F5F7
-   - Dock glass (composer + pills): 3-stop gradient, blur(28px) saturate(175%),
-     shadow 0 14px 36px rgba(0,0,0,0.72), rim top 0.14 / sides 0.03 / bottom 0
-   - Placeholder: rgba(235,235,245,0.32), secondary icons: rgba(235,235,245,0.62)
-   - Primary action (Hands-Free / Send / Pause): #F5F5F7 fill, #0B0B0E icon
-   - Semantic accents (live states only): TTS/Links #64D2FF, STT Rec #FF9F0A, Destructive #FF453A
+   STRICT DARK OLED OPTICAL SYSTEM (html.cs-override — Main Chat only)
+   Note Mode untouched. Zero CSS border/outline; top-down 12-o'clock specular
+   glass lenses on Header & Dock; recessed matte tray on Composer; unified
+   1.65px outline strokes; strict brightness budget (#EAEAEF chat text).
    ========================================================================== */
 html.cs-override {
   --fab-delete-bg: var(--cs-accent-danger, #FF453A);
@@ -9740,39 +9731,10 @@ html.cs-override {
   --rec-red: var(--cs-accent-danger, #FF453A);
 }
 
-/* Header backdrop & typography/icons */
-html.cs-override:not(.has-dock-banner-bg) .top-header::after,
-html.cs-override.t2-collapsed .top-header::after {
-  background: linear-gradient(
-    180deg,
-    rgba(var(--cs-chat-bg-rgb, 11, 11, 14), 1) 35%,
-    rgba(var(--cs-chat-bg-rgb, 11, 11, 14), 0) 100%
-  );
-}
-
-html.cs-override .top-header .gmt-model {
-  color: var(--cs-header-model, #F5F5F7);
-}
-
-html.cs-override .top-header .gmt-level {
-  color: var(--cs-header-level, rgba(235, 235, 245, 0.48));
-}
-
-html.cs-override .top-header .gmt-vendor-ico,
-html.cs-override .top-header .gmt-chev,
-html.cs-override .top-header .hdr-ico-btn {
-  color: var(--cs-header-icons, rgba(235, 235, 245, 0.72));
-}
-
-html.cs-override .top-header .hdr-ico-btn:active,
-html.cs-override .top-header .hdr-ico-btn.is-active {
-  color: #F5F5F7;
-}
-
-/* Main text (AI / User) & Bold / Headings */
+/* ---------- 0. Chat Canvas, Brightness Budget & Matte Bubbles ---------- */
 html.cs-override #chatFeed .msg-body,
 html.cs-override:not(.cs-bubble-light) #chatFeed .msg-user-card .msg-body {
-  color: var(--cs-chat-text, #DFDFE6);
+  color: #EAEAEF;
 }
 
 html.cs-override #chatFeed .ai-content strong,
@@ -9781,10 +9743,9 @@ html.cs-override #chatFeed .ai-content h1,
 html.cs-override #chatFeed .ai-content h2,
 html.cs-override #chatFeed .ai-content h3,
 html.cs-override #chatFeed .ai-content h4 {
-  color: var(--cs-chat-strong, #F5F5F7);
+  color: #F5F5F7;
 }
 
-/* User message bubble (matte cool titanium #191920 + top catchlight) */
 html.cs-override.t2-collapsed:not(.cs-chat-light) #chatFeed .msg-user-card,
 html.cs-override:not(.has-dock-banner-bg):not(.cs-chat-light) #chatFeed .msg-user-card {
   background-color: var(--chat-user-bubble-bg, #191920);
@@ -9807,7 +9768,6 @@ html.cs-override:not(.has-dock-banner-bg):not(.cs-chat-light) #chatFeed .msg-use
   );
 }
 
-/* Code blocks & system / note cards in main chat (#121217 recessed inset) */
 html.cs-override:not(.cs-chat-light) #chatFeed .code-block-wrap {
   background-color: var(--cs-code-bg, #121217);
   box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.05);
@@ -9815,29 +9775,29 @@ html.cs-override:not(.cs-chat-light) #chatFeed .code-block-wrap {
 
 html.cs-override:not(.cs-chat-light) #chatFeed .code-block-head {
   background-color: rgba(255, 255, 255, 0.025);
-  color: rgba(235, 235, 245, 0.48);
+  color: rgba(255, 255, 255, 0.44);
 }
 
 html.cs-override:not(.cs-chat-light) #chatFeed .code-copy-btn {
-  background-color: rgba(235, 235, 245, 0.07);
-  color: rgba(235, 235, 245, 0.62);
+  background-color: rgba(255, 255, 255, 0.07);
+  color: rgba(255, 255, 255, 0.68);
 }
 
 html.cs-override:not(.cs-chat-light) #chatFeed .code-copy-btn:active {
-  background-color: rgba(235, 235, 245, 0.14);
-  color: #F5F5F7;
+  background-color: rgba(255, 255, 255, 0.14);
+  color: #FFFFFF;
 }
 
 html.cs-override:not(.cs-chat-light) #chatFeed .msg-body code {
   background-color: var(--cs-code-bg, #121217);
   box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.05);
-  color: var(--cs-chat-text, #DFDFE6);
+  color: #EAEAEF;
 }
 
 html.cs-override:not(.cs-chat-light) #chatFeed .ai-content pre code {
   background-color: transparent;
   box-shadow: none;
-  color: var(--cs-chat-text, #DFDFE6);
+  color: #EAEAEF;
 }
 
 html.cs-override.t2-collapsed:not(.cs-chat-light) #chatFeed .msg-note-card,
@@ -9861,93 +9821,143 @@ html.cs-override:not(.has-dock-banner-bg):not(.cs-chat-light) #chatFeed .msg-not
   );
 }
 
-/* Balanced Apple Liquid Glass material (exact midpoint between crisp V1 & restrained V2) */
-html.cs-override #bottomDock .tier2-row .t2-agent-pair,
-html.cs-override #bottomDock .tier2-row .t2-playback-pill,
-html.cs-override:not(.cs-composer-light) body:not(.mic-recording):not(.mic-transcribing) #bottomDock .composer-capsule,
-html.cs-override #bottomDock .scroll-bottom-btn,
-html.cs-override .top-header .hdr-left-pill,
-html.cs-override .top-header .hdr-newchat-btn,
-html.cs-override .header-burger-menu {
-  background-color: rgba(21, 22, 30, 0.36);
+html.cs-override.t2-collapsed:not(.cs-chat-light) #chatFeed .msg-icon-btn,
+html.cs-override:not(.has-dock-banner-bg):not(.cs-chat-light) #chatFeed .msg-icon-btn {
+  color: rgba(255, 255, 255, 0.48);
+}
+
+html.cs-override.t2-collapsed:not(.cs-chat-light) #chatFeed .msg-icon-btn:active,
+html.cs-override:not(.has-dock-banner-bg):not(.cs-chat-light) #chatFeed .msg-icon-btn:active {
+  color: #FFFFFF;
+}
+
+/* ---------- 1. Header (#topHeader) — Light Optical Lenses (38px visual, 44x44 hit target) ---------- */
+html.cs-override:not(.has-dock-banner-bg) .top-header::after,
+html.cs-override.t2-collapsed .top-header::after {
+  background: linear-gradient(
+    180deg,
+    rgba(var(--cs-chat-bg-rgb, 11, 11, 14), 1) 35%,
+    rgba(var(--cs-chat-bg-rgb, 11, 11, 14), 0) 100%
+  );
+}
+
+html.cs-override .top-header .header-left,
+html.cs-override .top-header .header-right,
+html.cs-override .top-header .header-center {
+  min-height: 38px;
+}
+
+html.cs-override .top-header .hdr-left-pill {
+  height: 38px;
+  min-height: 38px;
+  padding: 0 5px;
+  gap: 2px;
+  overflow: visible;
+  background-color: transparent;
+  background-image: linear-gradient(
+    180deg,
+    rgba(36, 36, 40, 0.72) 0%,
+    rgba(22, 22, 25, 0.62) 100%
+  );
+  -webkit-backdrop-filter: blur(20px) saturate(160%);
+  backdrop-filter: blur(20px) saturate(160%);
+  box-shadow:
+    inset 0 1px 0 0 rgba(255, 255, 255, 0.08),
+    0 4px 16px rgba(0, 0, 0, 0.45);
+  transition:
+    transform 220ms cubic-bezier(0.22, 1, 0.36, 1),
+    background 160ms ease,
+    color 140ms ease;
+}
+
+html.cs-override .top-header .hdr-left-pill:has(.hdr-ico-btn:active) {
   background-image:
-    radial-gradient(
-      ellipse 68% 52% at 22% 0%,
-      rgba(255, 255, 255, 0.045) 0%,
-      rgba(255, 255, 255, 0) 68%
-    ),
+    linear-gradient(rgba(255, 255, 255, 0.06), rgba(255, 255, 255, 0.06)),
     linear-gradient(
       180deg,
-      rgba(255, 255, 255, 0.112) 0%,
-      rgba(255, 255, 255, 0.038) 12%,
-      rgba(255, 255, 255, 0.004) 28%,
-      rgba(6, 7, 11, 0.135) 58%,
-      rgba(8, 9, 14, 0.06) 82%,
-      rgba(216, 227, 252, 0.054) 100%
+      rgba(36, 36, 40, 0.72) 0%,
+      rgba(22, 22, 25, 0.62) 100%
     );
-  backdrop-filter: blur(20px) saturate(170%) brightness(1.04);
-  -webkit-backdrop-filter: blur(20px) saturate(170%) brightness(1.04);
+}
+
+html.cs-override .top-header .hdr-newchat-btn {
+  width: 38px;
+  height: 38px;
+  min-width: 38px;
+  min-height: 38px;
+  flex: 0 0 38px;
+  overflow: visible;
+  background-color: transparent;
+  background-image: linear-gradient(
+    180deg,
+    rgba(36, 36, 40, 0.72) 0%,
+    rgba(22, 22, 25, 0.62) 100%
+  );
+  -webkit-backdrop-filter: blur(20px) saturate(160%);
+  backdrop-filter: blur(20px) saturate(160%);
   box-shadow:
-    0 10px 27px rgba(0, 0, 0, 0.54),
-    0 2px 7px rgba(0, 0, 0, 0.33),
-    inset 0 0.75px 0.9px rgba(255, 255, 255, 0.205),
-    inset 0 2px 6px rgba(235, 243, 255, 0.025),
-    inset 0 -0.75px 0.9px rgba(210, 223, 252, 0.092),
-    inset 0 -3px 7px rgba(0, 0, 0, 0.08);
+    inset 0 1px 0 0 rgba(255, 255, 255, 0.08),
+    0 4px 16px rgba(0, 0, 0, 0.45);
+  color: rgba(255, 255, 255, 0.68);
+  transition:
+    transform 220ms cubic-bezier(0.22, 1, 0.36, 1),
+    background 160ms ease,
+    color 140ms ease;
 }
 
-html.cs-override .header-burger-menu {
-  background-color: rgba(19, 20, 28, 0.57);
+html.cs-override .top-header .hdr-newchat-btn::after {
+  content: "";
+  position: absolute;
+  inset: -3px;
+  border-radius: 50%;
+  background: transparent;
 }
 
-html.cs-override:not(.cs-composer-light) body.kb-chat-open:not(.mic-recording):not(.mic-transcribing) #bottomDock .composer-capsule {
-  background-color: rgba(21, 22, 30, 0.50);
-  backdrop-filter: blur(22px) saturate(170%) brightness(1.025);
-  -webkit-backdrop-filter: blur(22px) saturate(170%) brightness(1.025);
+html.cs-override .top-header .hdr-left-pill .hdr-ico-btn {
+  position: relative;
+  width: 34px;
+  height: 34px;
+  min-width: 34px;
+  min-height: 34px;
+  flex: 0 0 34px;
+  overflow: visible;
+  background: transparent;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  box-shadow: none;
+  color: rgba(255, 255, 255, 0.68);
+  transition:
+    transform 220ms cubic-bezier(0.22, 1, 0.36, 1),
+    background 160ms ease,
+    color 140ms ease;
 }
 
-html.cs-override .top-header .hdr-newchat-btn:active,
-html.cs-override #bottomDock .scroll-bottom-btn:active {
-  background-color: rgba(35, 37, 49, 0.48);
+html.cs-override .top-header .hdr-left-pill .hdr-ico-btn::after {
+  content: "";
+  position: absolute;
+  inset: -5px;
+  border-radius: 50%;
+  background: transparent;
 }
 
-/* Balanced liquid-glass rim (exact midpoint specular lobes for pills, wide composer & circles) */
-html.cs-override #bottomDock .tier2-row .t2-agent-pair::before,
-html.cs-override #bottomDock .tier2-row .t2-playback-pill::before,
-html.cs-override:not(.cs-no-composer-rim):not(.cs-no-dock-effect) body:not(.mic-recording):not(.mic-transcribing) #bottomDock .composer-capsule::before,
-html.cs-override #bottomDock .scroll-bottom-btn::before,
+/* Top-Down 12-o'clock specular rim on header lenses (exact 1px mask-composite) */
 html.cs-override .top-header .hdr-left-pill::before,
-html.cs-override .top-header .hdr-newchat-btn::before,
-html.cs-override .header-burger-menu::before {
+html.cs-override .top-header .hdr-newchat-btn::before {
   content: "";
   display: block !important;
   position: absolute;
   inset: 0;
   border-radius: inherit;
-  padding: 0.95px;
+  padding: 1px;
   pointer-events: none;
   z-index: 3;
-  background:
-    radial-gradient(
-      ellipse 39% 77% at 11% 8%,
-      rgba(255, 255, 255, 0.40) 0%,
-      rgba(235, 243, 255, 0.145) 45%,
-      rgba(255, 255, 255, 0) 100%
-    ),
-    radial-gradient(
-      ellipse 35% 71% at 89% 92%,
-      rgba(220, 234, 255, 0.265) 0%,
-      rgba(220, 234, 255, 0.088) 48%,
-      rgba(255, 255, 255, 0) 100%
-    ),
-    linear-gradient(
-      135deg,
-      rgba(255, 255, 255, 0.21) 0%,
-      rgba(255, 255, 255, 0.068) 24%,
-      rgba(255, 255, 255, 0.022) 50%,
-      rgba(255, 255, 255, 0.064) 76%,
-      rgba(255, 255, 255, 0.165) 100%
-    );
+  background: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.18) 0%,
+    rgba(255, 255, 255, 0.05) 32%,
+    rgba(255, 255, 255, 0.01) 72%,
+    rgba(255, 255, 255, 0.04) 100%
+  );
   -webkit-mask:
     linear-gradient(#fff 0 0) content-box,
     linear-gradient(#fff 0 0);
@@ -9958,115 +9968,374 @@ html.cs-override .header-burger-menu::before {
   mask-composite: exclude;
 }
 
-html.cs-override:not(.cs-no-composer-rim):not(.cs-no-dock-effect) body:not(.mic-recording):not(.mic-transcribing) #bottomDock .composer-capsule::before {
-  background:
-    radial-gradient(
-      ellipse 22% 83% at 7% 10%,
-      rgba(255, 255, 255, 0.385) 0%,
-      rgba(235, 243, 255, 0.14) 46%,
-      rgba(255, 255, 255, 0) 100%
-    ),
-    radial-gradient(
-      ellipse 20% 79% at 93% 90%,
-      rgba(220, 234, 255, 0.255) 0%,
-      rgba(220, 234, 255, 0.088) 48%,
-      rgba(255, 255, 255, 0) 100%
-    ),
-    linear-gradient(
-      180deg,
-      rgba(255, 255, 255, 0.165) 0%,
-      rgba(255, 255, 255, 0.045) 46%,
-      rgba(215, 228, 255, 0.102) 100%
-    );
+html.cs-override .top-header .hdr-left-pill .hdr-ico-btn::before {
+  display: none !important;
 }
 
-html.cs-override .top-header .hdr-newchat-btn::before,
-html.cs-override #bottomDock .scroll-bottom-btn::before {
-  background:
-    radial-gradient(
-      circle 61% at 18% 14%,
-      rgba(255, 255, 255, 0.43) 0%,
-      rgba(235, 243, 255, 0.16) 46%,
-      rgba(255, 255, 255, 0) 100%
-    ),
-    radial-gradient(
-      circle 55% at 82% 86%,
-      rgba(220, 234, 255, 0.28) 0%,
-      rgba(220, 234, 255, 0.10) 48%,
-      rgba(255, 255, 255, 0) 100%
-    ),
+html.cs-override .top-header .hdr-left-pill .hdr-ico-btn.is-active {
+  background-color: rgba(255, 255, 255, 0.13);
+  color: #FFFFFF;
+}
+
+html.cs-override .top-header .hdr-left-pill .hdr-ico-btn:active {
+  transform: scale(0.93);
+  background-color: rgba(255, 255, 255, 0.06);
+  color: #FFFFFF;
+}
+
+html.cs-override .top-header .hdr-newchat-btn:active {
+  transform: scale(0.93);
+  background-image:
+    linear-gradient(rgba(255, 255, 255, 0.06), rgba(255, 255, 255, 0.06)),
     linear-gradient(
-      135deg,
-      rgba(255, 255, 255, 0.21) 0%,
-      rgba(255, 255, 255, 0.068) 26%,
-      rgba(255, 255, 255, 0.026) 50%,
-      rgba(255, 255, 255, 0.068) 74%,
-      rgba(255, 255, 255, 0.165) 100%
+      180deg,
+      rgba(36, 36, 40, 0.72) 0%,
+      rgba(22, 22, 25, 0.62) 100%
     );
+  color: #FFFFFF;
+}
+
+/* Header optical icon sizing & unified 1.65px outline strokes */
+html.cs-override .top-header .hdr-ico-btn svg {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.65;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+html.cs-override .top-header .hdr-burger-btn svg {
+  width: 19px;
+  height: 19px;
+}
+
+html.cs-override .top-header .hdr-library-btn svg {
+  width: 17px;
+  height: 17px;
+}
+
+html.cs-override .top-header .hdr-newchat-btn svg {
+  width: 18px;
+  height: 18px;
+  transform: translate(0.5px, -0.5px);
+}
+
+/* Model title & secondary markers */
+html.cs-override .top-header .gmt-model,
+html.cs-override .top-header .gmt-level {
+  color: rgba(255, 255, 255, 0.88);
+}
+
+html.cs-override .top-header .gmt-vendor-ico,
+html.cs-override .top-header .gmt-chev {
+  color: rgba(255, 255, 255, 0.44);
+}
+
+/* ---------- 2. Bottom Dock (#tier2Row) — Tactile Motor-Zone Glass Lenses ---------- */
+html.cs-override #bottomDock .tier2-row .t2-agent-pair,
+html.cs-override #bottomDock .tier2-row .t2-playback-pill,
+html.cs-override #bottomDock .tier2-row .tier2-btn.t2-mode-pill.t2-handsfree,
+html.cs-override #bottomDock .scroll-bottom-btn,
+html.cs-override .header-burger-menu {
+  background-color: transparent;
+  background-image: linear-gradient(
+    180deg,
+    rgba(42, 42, 47, 0.78) 0%,
+    rgba(24, 24, 28, 0.72) 100%
+  );
+  -webkit-backdrop-filter: blur(24px) saturate(180%);
+  backdrop-filter: blur(24px) saturate(180%);
+  box-shadow:
+    inset 0 1px 0 0 rgba(255, 255, 255, 0.11),
+    inset 0 -1px 0 0 rgba(0, 0, 0, 0.35),
+    0 8px 24px rgba(0, 0, 0, 0.55);
+  transition:
+    transform 220ms cubic-bezier(0.22, 1, 0.36, 1),
+    background 160ms ease,
+    color 140ms ease;
+}
+
+html.cs-override #bottomDock .tier2-row .t2-agent-pair::before,
+html.cs-override #bottomDock .tier2-row .t2-playback-pill::before,
+html.cs-override #bottomDock .tier2-row .tier2-btn.t2-mode-pill.t2-handsfree::before,
+html.cs-override #bottomDock .scroll-bottom-btn::before,
+html.cs-override .header-burger-menu::before {
+  content: "";
+  display: block !important;
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  padding: 1px;
+  pointer-events: none;
+  z-index: 3;
+  background: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.24) 0%,
+    rgba(255, 255, 255, 0.07) 28%,
+    rgba(255, 255, 255, 0.015) 68%,
+    rgba(255, 255, 255, 0.05) 100%
+  );
+  -webkit-mask:
+    linear-gradient(#fff 0 0) content-box,
+    linear-gradient(#fff 0 0);
+  -webkit-mask-composite: xor;
+  mask:
+    linear-gradient(#fff 0 0) content-box,
+    linear-gradient(#fff 0 0);
+  mask-composite: exclude;
 }
 
 html.cs-override.cs-no-dock-effect #bottomDock .tier2-row .t2-agent-pair::before,
 html.cs-override.cs-no-dock-effect #bottomDock .tier2-row .t2-playback-pill::before,
+html.cs-override.cs-no-dock-effect #bottomDock .tier2-row .tier2-btn.t2-mode-pill.t2-handsfree::before,
 html.cs-override.cs-no-dock-effect #bottomDock .scroll-bottom-btn::before {
   display: none !important;
 }
 
-html.cs-override.t2-collapsed body.hands-free-active #bottomDock .tier2-row .t2-agent-pair,
-html.cs-override.t2-collapsed body.hands-free-active #bottomDock .tier2-row .t2-playback-pill,
-html.cs-override.t2-collapsed body.hands-free-active #bottomDock .composer-capsule {
-  background-color: rgba(24, 25, 34, 0.78);
-  backdrop-filter: none !important;
-  -webkit-backdrop-filter: none !important;
+/* Tactile +6% white surface flash when pressing any dock lens */
+html.cs-override #bottomDock .tier2-row .t2-agent-pair:has(.tier2-btn:active),
+html.cs-override #bottomDock .tier2-row .t2-playback-pill:has(button:active),
+html.cs-override #bottomDock .tier2-row .tier2-btn.t2-mode-pill.t2-handsfree:active,
+html.cs-override #bottomDock .scroll-bottom-btn:active {
+  background-image:
+    linear-gradient(rgba(255, 255, 255, 0.06), rgba(255, 255, 255, 0.06)),
+    linear-gradient(
+      180deg,
+      rgba(42, 42, 47, 0.78) 0%,
+      rgba(24, 24, 28, 0.72) 100%
+    );
 }
 
-/* Placeholder & secondary icons */
-html.cs-override:not(.cs-composer-light) body:not(.mic-recording):not(.mic-transcribing) #bottomDock .composer-capsule .chat-textarea {
-  color: var(--cs-chat-text, #DFDFE6);
-  caret-color: #F5F5F7;
-}
-
-html.cs-override:not(.cs-composer-light) body:not(.mic-recording):not(.mic-transcribing) #bottomDock .composer-capsule .chat-textarea::placeholder {
-  color: rgba(235, 235, 245, 0.32);
-}
-
-html.cs-override:not(.cs-composer-light) body:not(.mic-recording):not(.mic-transcribing) #bottomDock .composer-capsule .cap-btn,
+/* Dock icons in rest: 74% white (zero pure #FFFFFF in idle), unified 1.65px outline strokes */
 html.cs-override #bottomDock .tier2-row .t2-persona,
 html.cs-override #bottomDock .tier2-row .t2-audio,
 html.cs-override #bottomDock .tier2-row .t2-scrub-play,
-html.cs-override #bottomDock .scroll-bottom-btn {
-  color: rgba(235, 235, 245, 0.62);
-}
-
-html.cs-override:not(.cs-composer-light) body:not(.mic-recording):not(.mic-transcribing) #bottomDock .composer-capsule .cap-btn.send-btn:not(.ready):not(.streaming),
 html.cs-override #bottomDock .tier2-row .tier2-btn.t2-mode-pill.t2-autotts:not(.is-active),
-html.cs-override #bottomDock .tier2-row .tier2-btn.t2-mode-pill.t2-autotts:not(.is-active):active {
-  color: rgba(235, 235, 245, 0.32);
+html.cs-override #bottomDock .tier2-row .tier2-btn.t2-mode-pill.t2-handsfree:not(.is-active),
+html.cs-override #bottomDock .scroll-bottom-btn {
+  color: rgba(255, 255, 255, 0.74);
+  transition:
+    transform 220ms cubic-bezier(0.22, 1, 0.36, 1),
+    background 160ms ease,
+    color 140ms ease;
 }
 
-html.cs-override.t2-collapsed:not(.cs-chat-light) #chatFeed .msg-icon-btn,
-html.cs-override:not(.has-dock-banner-bg):not(.cs-chat-light) #chatFeed .msg-icon-btn {
-  color: rgba(235, 235, 245, 0.62);
+html.cs-override #bottomDock .tier2-row .t2-persona svg,
+html.cs-override #bottomDock .tier2-row .t2-audio svg,
+html.cs-override #bottomDock .tier2-row .t2-scrub-play svg,
+html.cs-override #bottomDock .tier2-row .t2-scrub-play svg *,
+html.cs-override #bottomDock .tier2-row .t2-autotts svg,
+html.cs-override #bottomDock .tier2-row .t2-autotts svg *,
+html.cs-override #bottomDock .tier2-row .t2-handsfree svg,
+html.cs-override #bottomDock .scroll-bottom-btn svg {
+  fill: none !important;
+  stroke: currentColor !important;
+  stroke-width: 1.65 !important;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
 
-/* Primary action focal point (Hands-Free / Ready Send / Active Pause): #F5F5F7 fill, #0B0B0E icon */
-html.cs-override #bottomDock .tier2-row .tier2-btn.t2-mode-pill.t2-handsfree,
-html.cs-override #bottomDock .tier2-row .tier2-btn.t2-mode-pill.t2-handsfree:active,
-html.cs-override #bottomDock .tier2-row .tier2-btn.t2-mode-pill.t2-handsfree.is-active,
+/* Active / toggled states inside dock: soft frosted glass rgba(255,255,255,0.13) + #FFFFFF icon */
+html.cs-override #bottomDock .tier2-row .t2-persona.is-active,
+html.cs-override #bottomDock .tier2-row .t2-audio.is-active,
+html.cs-override #bottomDock .tier2-row .t2-audio.is-speaking,
+html.cs-override #bottomDock .tier2-row .t2-scrub-play.is-playing,
+html.cs-override #bottomDock .tier2-row .tier2-btn.t2-mode-pill.t2-autotts.is-active {
+  background-color: rgba(255, 255, 255, 0.13);
+  color: #FFFFFF;
+}
+
+html.cs-override #bottomDock .tier2-row .tier2-btn.t2-mode-pill.t2-handsfree.is-active {
+  background-image:
+    linear-gradient(rgba(255, 255, 255, 0.13), rgba(255, 255, 255, 0.13)),
+    linear-gradient(
+      180deg,
+      rgba(42, 42, 47, 0.78) 0%,
+      rgba(24, 24, 28, 0.72) 100%
+    );
+  color: #FFFFFF;
+}
+
 html.cs-override #bottomDock .tier2-row .tier2-btn.t2-mode-pill.t2-handsfree.is-active:active {
-  background-color: #F5F5F7;
-  background-image: linear-gradient(180deg, rgba(255, 255, 255, 0.98) 0%, rgba(240, 241, 245, 0.96) 100%);
-  backdrop-filter: none;
-  -webkit-backdrop-filter: none;
-  color: #0B0B0E;
-  box-shadow:
-    0 10px 27px rgba(0, 0, 0, 0.54),
-    0 2px 7px rgba(0, 0, 0, 0.33),
-    inset 0 0.75px 1.1px rgba(255, 255, 255, 0.84),
-    inset 0 -1.1px 2px rgba(11, 11, 14, 0.105);
+  background-image:
+    linear-gradient(rgba(255, 255, 255, 0.19), rgba(255, 255, 255, 0.19)),
+    linear-gradient(
+      180deg,
+      rgba(42, 42, 47, 0.78) 0%,
+      rgba(24, 24, 28, 0.72) 100%
+    );
+  color: #FFFFFF;
 }
 
-html.cs-override #bottomDock .tier2-row .tier2-btn.t2-mode-pill.t2-handsfree::before {
-  display: none !important;
+/* Tactile press scale(0.93) + instant #FFFFFF icon jump */
+html.cs-override #bottomDock .tier2-row .t2-persona:active,
+html.cs-override #bottomDock .tier2-row .t2-audio:active,
+html.cs-override #bottomDock .tier2-row .t2-scrub-play:active,
+html.cs-override #bottomDock .tier2-row .tier2-btn.t2-mode-pill.t2-autotts:active,
+html.cs-override #bottomDock .tier2-row .tier2-btn.t2-mode-pill.t2-handsfree:active {
+  transform: scale(0.93);
+  color: #FFFFFF;
+}
+
+html.cs-override #bottomDock .tier2-row .t2-persona:active,
+html.cs-override #bottomDock .tier2-row .t2-audio:active,
+html.cs-override #bottomDock .tier2-row .t2-scrub-play:active,
+html.cs-override #bottomDock .tier2-row .tier2-btn.t2-mode-pill.t2-autotts:active {
+  background-color: rgba(255, 255, 255, 0.06);
+}
+
+html.cs-override #bottomDock .scroll-bottom-btn:active {
+  transform: translate(-50%, 0) scale(0.93);
+  color: #FFFFFF;
+}
+
+/* Scrubber track, progress & touch-only thumb */
+html.cs-override #bottomDock .tier2-row .t2-scrub-track {
+  background-color: rgba(255, 255, 255, 0.11);
+  box-shadow: none;
+}
+
+html.cs-override #bottomDock .tier2-row .t2-scrub-buffered {
+  background-color: rgba(255, 255, 255, 0.20);
+}
+
+html.cs-override #bottomDock .tier2-row .t2-scrub-fill {
+  background-color: rgba(255, 255, 255, 0.80);
+}
+
+html.cs-override #bottomDock .tier2-row .t2-scrub-bar::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: var(--scrub-progress, 0%);
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background-color: #FFFFFF;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.55);
+  pointer-events: none;
+  z-index: 3;
+  opacity: 0;
+  transform: translate(-50%, -50%) scale(0.4);
+  transition: opacity 140ms ease, transform 180ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+html.cs-override #bottomDock .tier2-row .t2-scrub-bar.is-scrubbing::after {
+  opacity: 1;
+  transform: translate(-50%, -50%) scale(1);
+}
+
+/* Hands-Free collapsed performance guard */
+html.cs-override.t2-collapsed body.hands-free-active #bottomDock .tier2-row .t2-agent-pair,
+html.cs-override.t2-collapsed body.hands-free-active #bottomDock .tier2-row .t2-playback-pill,
+html.cs-override.t2-collapsed body.hands-free-active #bottomDock .tier2-row .tier2-btn.t2-mode-pill.t2-handsfree,
+html.cs-override.t2-collapsed body.hands-free-active #bottomDock .composer-capsule {
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}
+
+/* ---------- 3. Composer (#composerCapsule) — Recessed Matte Tray ---------- */
+html.cs-override:not(.cs-composer-light) body:not(.mic-recording):not(.mic-transcribing) #bottomDock .composer-capsule {
+  background-color: rgba(20, 20, 23, 0.90);
+  background-image: none;
+  -webkit-backdrop-filter: blur(16px) saturate(120%);
+  backdrop-filter: blur(16px) saturate(120%);
+  box-shadow:
+    inset 0 1px 2px rgba(0, 0, 0, 0.50),
+    0 6px 20px rgba(0, 0, 0, 0.40);
+}
+
+html.cs-override:not(.cs-composer-light):not(.cs-no-composer-rim):not(.cs-no-dock-effect) body:not(.mic-recording):not(.mic-transcribing) #bottomDock .composer-capsule::before {
+  content: "";
+  display: block !important;
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  padding: 1px;
+  pointer-events: none;
+  z-index: 3;
+  background: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.05) 0%,
+    rgba(255, 255, 255, 0.07) 50%,
+    rgba(255, 255, 255, 0.11) 100%
+  );
+  -webkit-mask:
+    linear-gradient(#fff 0 0) content-box,
+    linear-gradient(#fff 0 0);
+  -webkit-mask-composite: xor;
+  mask:
+    linear-gradient(#fff 0 0) content-box,
+    linear-gradient(#fff 0 0);
+  mask-composite: exclude;
+}
+
+/* Focus / keyboard open state: slightly warmer tray + subtle bottom rim lift */
+html.cs-override:not(.cs-composer-light) body:not(.mic-recording):not(.mic-transcribing) #bottomDock .composer-capsule:focus-within,
+html.cs-override:not(.cs-composer-light) body.kb-chat-open:not(.mic-recording):not(.mic-transcribing) #bottomDock .composer-capsule {
+  background-color: rgba(26, 26, 30, 0.94);
+  background-image: none;
+  -webkit-backdrop-filter: blur(16px) saturate(120%);
+  backdrop-filter: blur(16px) saturate(120%);
+}
+
+html.cs-override:not(.cs-composer-light):not(.cs-no-composer-rim):not(.cs-no-dock-effect) body:not(.mic-recording):not(.mic-transcribing) #bottomDock .composer-capsule:focus-within::before,
+html.cs-override:not(.cs-composer-light):not(.cs-no-composer-rim):not(.cs-no-dock-effect) body.kb-chat-open:not(.mic-recording):not(.mic-transcribing) #bottomDock .composer-capsule::before {
+  background: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.06) 0%,
+    rgba(255, 255, 255, 0.09) 50%,
+    rgba(255, 255, 255, 0.16) 100%
+  );
+}
+
+/* Composer text & icon brightness budget */
+html.cs-override:not(.cs-composer-light) body:not(.mic-recording):not(.mic-transcribing) #bottomDock .composer-capsule .chat-textarea {
+  color: #F2F2F7;
+  caret-color: #F2F2F7;
+}
+
+html.cs-override:not(.cs-composer-light) body:not(.mic-recording):not(.mic-transcribing) #bottomDock .composer-capsule .chat-textarea::placeholder {
+  color: rgba(255, 255, 255, 0.34);
+}
+
+html.cs-override:not(.cs-composer-light) body:not(.mic-recording):not(.mic-transcribing) #bottomDock .composer-capsule .cap-btn {
+  transition:
+    transform 220ms cubic-bezier(0.22, 1, 0.36, 1),
+    background 160ms ease,
+    color 140ms ease;
+}
+
+html.cs-override:not(.cs-composer-light) body:not(.mic-recording):not(.mic-transcribing) #bottomDock .composer-capsule .cap-btn svg {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.65;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+html.cs-override:not(.cs-composer-light) body:not(.mic-recording):not(.mic-transcribing) #bottomDock .composer-capsule .cap-btn.plus-btn {
+  color: rgba(255, 255, 255, 0.56);
+}
+
+html.cs-override:not(.cs-composer-light) body:not(.mic-recording):not(.mic-transcribing) #bottomDock .composer-capsule .cap-btn.mic-btn {
+  color: rgba(255, 255, 255, 0.72);
+}
+
+html.cs-override:not(.cs-composer-light) body:not(.mic-recording):not(.mic-transcribing) #bottomDock .composer-capsule .cap-btn.plus-btn:active,
+html.cs-override:not(.cs-composer-light) body:not(.mic-recording):not(.mic-transcribing) #bottomDock .composer-capsule .cap-btn.mic-btn:active {
+  transform: scale(0.93);
+  background-color: rgba(255, 255, 255, 0.06);
+  color: #FFFFFF;
+}
+
+/* Primary Action Button (#btn-send): single 100% #FFFFFF/#000000 accent when ready; muted disc when empty */
+html.cs-override body:not(.mic-recording):not(.mic-transcribing) #bottomDock .composer-capsule .cap-btn.send-btn:not(.ready):not(.streaming) {
+  width: 40px;
+  height: 40px;
+  margin: 2px;
+  background-color: rgba(255, 255, 255, 0.07);
+  color: rgba(255, 255, 255, 0.24);
 }
 
 html.cs-override body:not(.mic-recording):not(.mic-transcribing) #bottomDock .composer-capsule .cap-btn.send-btn.ready,
@@ -10074,34 +10343,22 @@ html.cs-override body:not(.mic-recording):not(.mic-transcribing) #bottomDock .co
   width: 40px;
   height: 40px;
   margin: 2px;
-  background-color: #F5F5F7;
-  color: #0B0B0E;
+  background-color: #FFFFFF;
+  color: #000000;
 }
 
 html.cs-override body:not(.mic-recording):not(.mic-transcribing) #bottomDock .composer-capsule .cap-btn.send-btn.ready:active,
 html.cs-override body:not(.mic-recording):not(.mic-transcribing) #bottomDock .composer-capsule .cap-btn.send-btn.streaming:active {
-  background-color: #dfdfe6;
-  color: #0B0B0E;
+  transform: scale(0.93);
+  background-color: #E5E5EA;
+  color: #000000;
 }
 
-html.cs-override #bottomDock .tier2-row .t2-scrub-play.is-playing,
-html.cs-override #bottomDock .tier2-row .t2-scrub-play.is-playing:active {
-  background-color: #F5F5F7;
-  color: #0B0B0E;
-}
-
-/* Semantic accents — strictly live states, zero decorative usage */
+/* Live semantic accents (links, active STT recording & cancel danger) */
 html.cs-override #chatFeed .ai-content a,
 html.cs-override #chatFeed .msg-body a,
-html.cs-override #chatFeed .msg-icon-btn.speaking,
-html.cs-override #bottomDock .tier2-row .t2-audio.is-speaking,
-html.cs-override #bottomDock .tier2-row .tier2-btn.t2-mode-pill.t2-autotts.is-active,
-html.cs-override #bottomDock .tier2-row .tier2-btn.t2-mode-pill.t2-autotts.is-active:active {
+html.cs-override #chatFeed .msg-icon-btn.speaking {
   color: var(--cs-accent-tts, #64D2FF);
-}
-
-html.cs-override #bottomDock .tier2-row .t2-scrub-fill {
-  background-color: var(--cs-accent-tts, #64D2FF);
 }
 
 html.cs-override body:not(.mic-recording):not(.mic-transcribing) #bottomDock .composer-capsule .cap-btn.mic-btn.recording {
