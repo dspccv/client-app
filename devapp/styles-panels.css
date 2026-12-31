@@ -1592,7 +1592,7 @@
 
 .chat-title {
   font-family: var(--font-sans);
-  font-size: 17px;
+  font-size: 16px;
   line-height: 1.24;
   font-weight: 400;
   letter-spacing: -0.015em;
@@ -1615,7 +1615,7 @@
 
 @media (max-width: 395px) {
   .chat-title {
-    font-size: 16px;
+    font-size: 15px;
   }
 
   .chat-item-meta {
@@ -9998,7 +9998,7 @@ html.cs-override #historyDrawer {
    - Stats under chat title:   13px Regular (400), Apple secondary gray #86868b (untouched) */
 #historyDrawer .chat-title {
   font-family: var(--chat-font-sans);
-  font-size: 17px;
+  font-size: 16px;
   font-weight: 500;
   line-height: 1.26;
   letter-spacing: -0.018em;

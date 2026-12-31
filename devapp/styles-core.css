@@ -1690,7 +1690,7 @@ html.t2-collapsed.is-t2-feed-anim .chat-feed {
   51%, 100% { opacity: 0.15; }
 }
 
-/* Unified Right-Aligned Post Footer (R->L: Chevron, Resend/Regen, Edit/Copy, Spring ••• Pill) */
+/* Unified Right-Aligned Post Footer (R->L: Chevron, Resend/Regen, Edit/Copy, Spring < Pill) */
 .msg-footer {
   display: flex;
   align-items: center;
@@ -1766,7 +1766,7 @@ html.t2-collapsed.is-t2-feed-anim .chat-feed {
   transform: translateX(0.6px);
 }
 
-/* Spring-expanding ••• pill (cloned 1:1 from Main Chat #t2PlaybackPill Dynamic Island spring) */
+/* Spring-expanding < pill (cloned 1:1 from Main Chat #t2PlaybackPill scrub-bar spring) */
 .msg-more-pill {
   --more-ease-open: cubic-bezier(0.22, 1.07, 0.36, 1);
   --more-ease-close: cubic-bezier(0.28, 1.04, 0.36, 1);
@@ -1820,12 +1820,12 @@ html.t2-collapsed.is-t2-feed-anim .chat-feed {
   overflow: hidden;
   opacity: 0;
   pointer-events: none;
-  transform: translate3d(12px, 0, 0) scale(0.92);
+  transform: translate3d(14px, 0, 0) scale(0.94);
   transform-origin: right center;
   will-change: transform, opacity;
   transition:
     opacity 0.15s ease-out,
-    transform 0.26s cubic-bezier(0.32, 0.08, 0.24, 1);
+    transform 0.48s var(--more-ease-close);
 }
 
 .msg-more-pill.is-more-open .msg-more-reveal {
@@ -1839,6 +1839,18 @@ html.t2-collapsed.is-t2-feed-anim .chat-feed {
 
 .msg-more-pill .msg-more-trigger {
   flex: 0 0 34px;
+}
+
+.msg-more-pill .msg-more-trigger svg {
+  width: 19px;
+  height: 19px;
+  stroke-width: 2.35;
+  transition: transform 0.48s var(--more-ease-close);
+}
+
+.msg-more-pill.is-more-open .msg-more-trigger svg {
+  transform: rotate(180deg);
+  transition: transform 0.54s var(--more-ease-open);
 }
 
 .msg-more-pill.is-more-open .msg-more-trigger.active {
@@ -2061,9 +2073,9 @@ html.t2-collapsed.is-t2-feed-anim .chat-feed {
 }
 
 .preview-msg-icon-btn {
-  width: 30px;
-  height: 28px;
-  border-radius: 8px;
+  width: 34px;
+  height: 32px;
+  border-radius: 9999px;
   color: var(--note-mode-icon-dim);
   display: inline-flex;
   align-items: center;
@@ -2082,14 +2094,20 @@ html.t2-collapsed.is-t2-feed-anim .chat-feed {
 }
 
 .preview-msg-icon-btn svg {
-  width: 14px;
-  height: 14px;
+  width: 18px;
+  height: 18px;
   stroke: currentColor;
   fill: none;
-  stroke-width: 1.8;
+  stroke-width: 2.15;
   stroke-linecap: round;
   stroke-linejoin: round;
   transition: transform 0.34s cubic-bezier(0.28, 0.08, 0.12, 1);
+}
+
+.preview-msg-icon-btn.collapse-btn svg {
+  width: 20px;
+  height: 20px;
+  stroke-width: 2.55;
 }
 
 .preview-msg-icon-btn.collapse-btn.is-expanded svg {
@@ -2137,7 +2155,7 @@ html.t2-collapsed.is-t2-feed-anim .chat-feed {
 }
 
 .chat-preview-tools {
-  --note-tools-surface: var(--note-mode-tool-bg, rgba(26, 25, 22, 0.80));
+  --note-tools-surface: rgba(20, 20, 20, 0.92);
   --note-tools-border: color-mix(in oklab, var(--note-tools-surface) 89%, #ffffff);
   display: inline-flex;
   align-items: center;
@@ -10611,8 +10629,8 @@ html.cs-override .mic-cancel-pill:active .rec-screen-hint {
 /* AI Response body text (-apple-system, ui-sans-serif, 17.5px / 27px, 400, 0em tracking) */
 #chatFeed .msg-body {
   font-family: var(--chat-font-sans);
-  font-size: 17.5px;
-  line-height: 27px;
+  font-size: 16.5px;
+  line-height: 25.5px;
   font-weight: 400;
   letter-spacing: 0em;
   font-optical-sizing: auto;
@@ -10698,8 +10716,8 @@ html.cs-override .mic-cancel-pill:active .rec-screen-hint {
 /* User bubble text (-apple-system, ui-sans-serif, 17px / 24.5px = 1.44x, 400, 0em) */
 #chatFeed .msg-user-card .msg-body {
   font-family: var(--chat-font-sans);
-  font-size: 17px;
-  line-height: 24.5px;
+  font-size: 16px;
+  line-height: 23px;
   font-weight: 400;
   letter-spacing: 0em;
 }

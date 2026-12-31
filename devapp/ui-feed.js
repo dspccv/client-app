@@ -25,8 +25,27 @@
   let mainFeedSearch = null;
   let previewFeedSearch = null;
   let expandedMoreMsgId = null;
+  let msgMoreAutoCloseTimer = null;
+
+  function clearMsgMoreAutoCloseTimer() {
+    if (msgMoreAutoCloseTimer) {
+      clearTimeout(msgMoreAutoCloseTimer);
+      msgMoreAutoCloseTimer = null;
+    }
+  }
+
+  function scheduleMsgMoreAutoClose(msgId) {
+    clearMsgMoreAutoCloseTimer();
+    msgMoreAutoCloseTimer = setTimeout(() => {
+      msgMoreAutoCloseTimer = null;
+      if (expandedMoreMsgId === msgId) {
+        collapseAllMsgMorePills(null);
+      }
+    }, 6000);
+  }
 
   function collapseAllMsgMorePills(exceptMsgId = null) {
+    if (!exceptMsgId) clearMsgMoreAutoCloseTimer();
     if (!chatFeed) return;
     chatFeed.querySelectorAll('.msg-more-pill.is-more-open').forEach((pillEl) => {
       const mId = pillEl.dataset.moreMsgId || '';
@@ -4367,7 +4386,7 @@
       moreTriggerBtn.className = `msg-icon-btn msg-more-trigger${isMoreOpen ? ' active' : ''}`;
       moreTriggerBtn.setAttribute('aria-label', 'More actions');
       moreTriggerBtn.setAttribute('aria-expanded', String(isMoreOpen));
-      moreTriggerBtn.innerHTML = ICONS.moreDots;
+      moreTriggerBtn.innerHTML = ICONS.chevronLeft || ICONS.moreDots;
       moreTriggerBtn.addEventListener('click', (e) => {
         e.stopPropagation();
         if (state.micState !== 'idle') return;
@@ -4379,7 +4398,9 @@
           moreTriggerBtn.classList.add('active');
           moreTriggerBtn.setAttribute('aria-expanded', 'true');
           moreReveal.setAttribute('aria-hidden', 'false');
+          scheduleMsgMoreAutoClose(msg.id);
         } else {
+          clearMsgMoreAutoCloseTimer();
           expandedMoreMsgId = null;
           morePill.classList.remove('is-more-open');
           moreTriggerBtn.classList.remove('active');
