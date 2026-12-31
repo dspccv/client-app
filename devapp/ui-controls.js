@@ -1075,7 +1075,7 @@
         hideGlassSlot(t);
         continue;
       }
-      const inset = 1.5;
+      const inset = 4;
       positionGlassSlot(t, r, hostRect, inset);
       const entry = makeActiveGlassEntry(t, r, inset);
       activeTargets.push(entry);
@@ -1099,7 +1099,7 @@
       }
     }
 
-    applyGlassSlotOpacities(activeTargets, isOverride ? 0.80 : 0.56);
+    applyGlassSlotOpacities(activeTargets, isOverride ? 0.16 : 0.18);
   }
 
   function syncGlassAmbientScatter() {
@@ -1163,7 +1163,7 @@
         hideGlassSlot(t);
         continue;
       }
-      const inset = t.key === 'dockPlayback' ? 2 : 1.5;
+      const inset = t.scrollBtn ? 4.5 : 4;
       positionGlassSlot(t, r, hostRect, inset);
       const entry = makeActiveGlassEntry(t, r, inset);
       activeTargets.push(entry);
@@ -1208,7 +1208,7 @@
       }
     }
 
-    applyGlassSlotOpacities(activeTargets, isOverride ? 0.82 : 0.58);
+    applyGlassSlotOpacities(activeTargets, isOverride ? 0.16 : 0.18);
   }
 
   function scheduleGlassScatterSync(trackMs = 0) {

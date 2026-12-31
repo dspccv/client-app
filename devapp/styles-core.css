@@ -10680,16 +10680,16 @@ body.mic-transcribing:not(.hands-free-active) .glass-fake-text-layer.is-dock-ft 
   gap: 3px;
   opacity: 0;
   will-change: opacity;
-  -webkit-mask-image: linear-gradient(90deg, transparent 0%, #000 6%, #000 94%, transparent 100%);
-  mask-image: linear-gradient(90deg, transparent 0%, #000 6%, #000 94%, transparent 100%);
+  -webkit-mask-image: linear-gradient(90deg, transparent 0%, #000 14%, #000 86%, transparent 100%);
+  mask-image: linear-gradient(90deg, transparent 0%, #000 14%, #000 86%, transparent 100%);
 }
 
 .glass-ft-line {
   display: block;
   font-family: var(--chat-font-sans);
-  font-size: 15.5px;
+  font-size: 15px;
   line-height: 1.05;
-  font-weight: 500;
+  font-weight: 400;
   letter-spacing: 0;
   white-space: nowrap;
   color: var(--cs-chat-text, var(--text-chat, #d3d5d9));
@@ -10702,8 +10702,8 @@ html.cs-chat-light .glass-fake-text-layer.is-dock-ft .glass-ft-line {
 
 .glass-fake-text-layer.is-history-ft .glass-ft-line {
   font-family: var(--font-sans);
-  font-size: 15px;
-  font-weight: 500;
+  font-size: 14.5px;
+  font-weight: 400;
   color: var(--cs-history-title, var(--menu-active-text, #e4e5ea));
 }
 
