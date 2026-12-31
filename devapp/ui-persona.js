@@ -3183,7 +3183,7 @@
 
 
   const MAX_PILL_BG_LIGHT_CACHE = 16;
-  const BANNER_CACHE_VER = 9;
+  const BANNER_CACHE_VER = 10;
   const BANNER_CACHE_PREFIX = 'bannerCache:';
   const BANNER_CACHE_INDEX_KEY = 'bannerCache:index';
   const BANNER_TAME_MAX_DIM = 960;
@@ -3875,31 +3875,20 @@
           const a = lab[1];
           const b = lab[2];
           const C = Math.hypot(a, b);
-          if (L <= 0.35 && C <= 1e-5) {
+          if (C <= 0.065) {
             lut[base] = r8;
             lut[base + 1] = g8;
             lut[base + 2] = b8;
             continue;
           }
-          // 1. Strictly monotonic filmic highlight shoulder on L alone (zero cRel cliff -> zero halo on color seams)
-          let L2 = L;
-          if (L > 0.35) {
-            const tL = Math.min(1, (L - 0.35) / 0.65);
-            L2 = L - strength * 0.172 * Math.pow(tL, 1.55);
-          }
-          // 2. Smooth filmic chroma compression (strictly monotonic in C, stronger in highlights, preserves shadows)
-          const brightW = bannerSmoothstep(0.42, 0.92, L);
-          const cTrim = strength * (0.06 + 0.22 * brightW) * (C / (C + 0.075));
-          const C2 = C * (1 - cTrim);
-          // 3. Wide-sigma hue warmth (acid yellow -> golden ochre, radioactive lime -> grassy green)
-          const hDeg = ((Math.atan2(b, a) * 180) / Math.PI + 360) % 360;
-          const hueW = strength * bannerSmoothstep(0.50, 0.86, L) * (C / (C + 0.055));
-          const angY = ((hDeg - 104 + 540) % 360) - 180;
-          const dhY = -8.0 * Math.exp(-0.5 * (angY / 24) * (angY / 24));
-          const angG = ((hDeg - 144 + 540) % 360) - 180;
-          const dhG = 4.0 * Math.exp(-0.5 * (angG / 18) * (angG / 18));
-          const h2Rad = ((hDeg + (dhY + dhG) * hueW) * Math.PI) / 180;
-          const out = oklabTripleToSrgb(L2, Math.cos(h2Rad) * C2, Math.sin(h2Rad) * C2);
+          // 1. Chroma-weighted highlight roll-off: preserves full white-point, pale skin & shadow contrast
+          const acidSatW = bannerSmoothstep(0.065, 0.195, C);
+          const acidHiW = bannerSmoothstep(0.58, 0.94, L);
+          const L2 = L - strength * 0.058 * acidHiW * acidSatW;
+          // 2. Mild peak-only neon chroma trim (zero hue shift — keeps exact source colors)
+          const cTrim = strength * 0.125 * (0.25 + 0.75 * acidHiW) * bannerSmoothstep(0.075, 0.21, C);
+          const scaleC = 1 - cTrim;
+          const out = oklabTripleToSrgb(L2, a * scaleC, b * scaleC);
           lut[base] = out[0];
           lut[base + 1] = out[1];
           lut[base + 2] = out[2];
