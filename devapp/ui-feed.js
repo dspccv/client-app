@@ -41,7 +41,7 @@
       if (expandedMoreMsgId === msgId) {
         collapseAllMsgMorePills(null);
       }
-    }, 6000);
+    }, 5000);
   }
 
   function collapseAllMsgMorePills(exceptMsgId = null) {
@@ -2084,6 +2084,7 @@
      SMOOTH GEMINI-STYLE MESSAGE COLLAPSE & TOP-ANCHORED SCROLL ENGINE
      ========================================================================= */
   const MSG_COLLAPSED_LINES = 3;
+  const MSG_MIN_COLLAPSED_LINES = 2;
   const activeCollapseAnims = new WeakMap();
   const activeCollapseAnimSet = new Set();
   let collapseScrollInterrupted = false;
@@ -2258,8 +2259,18 @@
       };
     }
 
-    // Ensure at least 2px clearance above the first hidden line so zero pixels of it can ever peek out
-    while (lastIdx >= 0) {
+    // Guarantee at least MSG_MIN_COLLAPSED_LINES (2) visible rows when message has >= 2 text rows
+    const minLastIdx = (
+      rows.length >= MSG_MIN_COLLAPSED_LINES &&
+      (rows[MSG_MIN_COLLAPSED_LINES - 1].bottom - rows[MSG_MIN_COLLAPSED_LINES - 1].top) <= lh * 2.4
+    ) ? (MSG_MIN_COLLAPSED_LINES - 1) : 0;
+
+    if (lastIdx < minLastIdx) {
+      lastIdx = minLastIdx;
+    }
+
+    // Cut cleanly in the inter-line gap without collapsing multi-line messages below minLastIdx
+    while (lastIdx >= minLastIdx) {
       const lastRow = rows[lastIdx];
       const nextRow = rows[lastIdx + 1] || null;
 
@@ -2283,15 +2294,24 @@
       }
 
       const gap = nextRow.top - lastRow.bottom;
-      const safeMaxCut = Math.floor(nextRow.top - 2);
-
-      if (safeMaxCut >= lastRow.bottom + 0.5 || lastIdx === 0) {
-        const idealExtra = Math.min(8, Math.max(2, gap * 0.52));
-        const cutY = Math.max(
-          Math.ceil(lastRow.bottom),
-          Math.min(safeMaxCut, Math.floor(lastRow.bottom + idealExtra))
-        );
-        const finalCutY = Math.min(cutY, Math.floor(nextRow.top - 1));
+      if (gap >= -0.5 || lastIdx === minLastIdx) {
+        let finalCutY;
+        if (gap >= 3) {
+          const safeMaxCut = Math.floor(nextRow.top - 1.5);
+          const idealExtra = Math.min(8, Math.max(1.5, gap * 0.5));
+          const cutY = Math.max(
+            Math.ceil(lastRow.bottom),
+            Math.min(safeMaxCut, Math.floor(lastRow.bottom + idealExtra))
+          );
+          finalCutY = Math.min(cutY, Math.floor(nextRow.top - 1));
+        } else if (gap >= 0) {
+          finalCutY = Math.max(
+            Math.floor(lastRow.bottom),
+            Math.min(Math.floor(nextRow.top), Math.round(lastRow.bottom + gap * 0.5))
+          );
+        } else {
+          finalCutY = Math.floor(nextRow.top);
+        }
         const rowH = Math.max(lh * 0.75, lastRow.bottom - lastRow.top);
         const gapBelow = Math.max(0, finalCutY - lastRow.bottom);
         const fadeH = Math.round(Math.min(finalCutY, rowH * 1.15 + gapBelow));
@@ -4412,8 +4432,8 @@
         }
       });
 
-      morePill.appendChild(moreReveal);
       morePill.appendChild(moreTriggerBtn);
+      morePill.appendChild(moreReveal);
 
       if (
         msg.role === 'user' &&
