@@ -3183,7 +3183,7 @@
 
 
   const MAX_PILL_BG_LIGHT_CACHE = 16;
-  const BANNER_CACHE_VER = 6;
+  const BANNER_CACHE_VER = 7;
   const BANNER_CACHE_PREFIX = 'bannerCache:';
   const BANNER_CACHE_INDEX_KEY = 'bannerCache:index';
   const BANNER_TAME_MAX_DIM = 960;
@@ -3562,7 +3562,7 @@
     return t * t * (3 - 2 * t);
   }
 
-  function extractBannerToneFromImage(img, nw, nh) {
+  function extractBannerToneFromImage(img, nw, nh, acidStrength = 0) {
     const srcAr = nw / Math.max(1, nh);
     const posY = srcAr < 0.85 ? 0.06 : 0;
     const pos = srcAr < 0.85 ? 'center 6%' : 'center top';
@@ -3704,10 +3704,36 @@
     }
 
     const neutralGate = Math.max(0, Math.min(1, (meanC - 0.007) / 0.014));
-    const rawC = Math.min(0.095, 0.45 * Math.hypot(meanA, meanB) + 0.55 * domC);
+    let rawC = Math.min(0.095, 0.45 * Math.hypot(meanA, meanB) + 0.55 * domC);
+
+    // Warm-ochre refinement for darkened yellow/olive hues (prevents green-brown olive shift on yellow backdrops)
+    const acidStr = Math.max(0, Math.min(1, Number(acidStrength) || 0));
+    const hueDeg0 = ((hue * 180) / Math.PI + 360) % 360;
+    const angYellow = ((hueDeg0 - 106 + 540) % 360) - 180;
+    const yellowBell = Math.exp(-0.5 * (angYellow / 21) * (angYellow / 21));
+    const yellowW = yellowBell * neutralGate * (0.72 + 0.28 * acidStr);
+    if (yellowW > 0.01) {
+      const shiftedDeg = hueDeg0 - (27 + 5 * acidStr) * yellowW;
+      hue = (shiftedDeg * Math.PI) / 180;
+      rawC *= (1 - (0.16 + 0.08 * acidStr) * yellowW);
+    }
+
+    // Dark hyper-saturated micro-softening: gentle gamma lift & chroma trim for comfortable reading on vivid dark art
+    const preCMax = maxSrgbChromaAt(botL, hue);
+    const preLScale = Math.min(1, Math.max(0, (botL - 0.04) / 0.18));
+    const preBotC = Math.min(rawC * neutralGate * preLScale, preCMax * 0.94);
+    const relSat = preBotC / Math.max(1e-4, preCMax);
+    const darkMask = (1 - bannerSmoothstep(0.24, 0.38, botL)) * bannerSmoothstep(0.06, 0.14, botL);
+    const satMask = bannerSmoothstep(0.30, 0.72, relSat);
+    const softW = darkMask * satMask;
+    botL = Math.min(0.492, botL + 0.024 * softW);
+
     const lChromaScale = Math.min(1, Math.max(0, (botL - 0.04) / 0.18));
     const cMaxBot = maxSrgbChromaAt(botL, hue);
-    const botC = Math.min(rawC * neutralGate * lChromaScale, cMaxBot * 0.94);
+    const botC = Math.min(
+      rawC * neutralGate * lChromaScale * (1 - 0.18 * softW),
+      cMaxBot * (0.94 - 0.16 * softW)
+    );
     const botRgb = oklabTripleToSrgb(botL, Math.cos(hue) * botC, Math.sin(hue) * botC);
 
     const toneL = Math.min(0.51, botL + 0.02);
@@ -3728,15 +3754,26 @@
     const borderC = Math.min(maxSrgbChromaAt(borderL, hue) * 0.85, botC * 0.72);
     const borderRgb = oklabTripleToSrgb(borderL, Math.cos(hue) * borderC, Math.sin(hue) * borderC);
 
-    // Measure effective OKLab lightness behind lowered hero title & model subtitle (matching flattened U-arch radial melt)
+    // Hue-harmonized dark ink palette for bright/pastel hero titles & light chat canvases
+    const heroInkL = 0.19;
+    const heroInkC = Math.min(0.028, maxSrgbChromaAt(heroInkL, hue) * 0.70, botC * 0.55);
+    const heroInkRgb = oklabTripleToSrgb(heroInkL, Math.cos(hue) * heroInkC, Math.sin(hue) * heroInkC);
+    const chatInkL = 0.22;
+    const chatInkC = Math.min(0.024, maxSrgbChromaAt(chatInkL, hue) * 0.65, botC * 0.50);
+    const chatInkRgb = oklabTripleToSrgb(chatInkL, Math.cos(hue) * chatInkC, Math.sin(hue) * chatInkC);
+    const chatInkStrongL = 0.15;
+    const chatInkStrongC = Math.min(0.022, maxSrgbChromaAt(chatInkStrongL, hue) * 0.65, botC * 0.45);
+    const chatInkStrongRgb = oklabTripleToSrgb(chatInkStrongL, Math.cos(hue) * chatInkStrongC, Math.sin(hue) * chatInkStrongC);
+
+    // Measure effective OKLab lightness behind persona title & model band (matching flat-arch radial melt)
     let ovLSum = 0;
     let ovCnt = 0;
-    for (let y = 20; y < 29; y++) {
+    for (let y = 18; y < 25; y++) {
       const yp = ((y + 0.5) / ch) * 100;
-      for (let x = 8; x < 28; x++) {
+      for (let x = 7; x < 29; x++) {
         const xp = ((x + 0.5) / cw) * 100;
-        const d = Math.hypot((xp - 50) / 136, (yp + 36) / 138) * 100;
-        const fadeT = Math.max(0, Math.min(1, (d - 60) / 39.2));
+        const d = Math.hypot((xp - 50) / 175, (yp + 50.5) / 151) * 100;
+        const fadeT = Math.max(0, Math.min(1, (d - 64.5) / 34.7));
         const fadeA = fadeT * fadeT * (3 - 2 * fadeT);
         const idx = (y * cw + x) * 4;
         const pxL = rgbToOklabTriple(data[idx], data[idx + 1], data[idx + 2])[0];
@@ -3745,13 +3782,14 @@
       }
     }
     const effOverlayL = ovCnt > 0 ? (ovLSum / ovCnt) : botL;
-    const heroLight = effOverlayL > 0.68;
+    const heroLight = effOverlayL > 0.69;
 
     // Trigger lightening glass strictly on near-pitch-black zones so dark-tinted artwork keeps sleek dark smoked glass
     topBtnLs.sort((u, v) => u - v);
     const topMedL = topBtnLs.length ? topBtnLs[topBtnLs.length >> 1] : sideMedL;
     const heroTopDark = topMedL < 0.145;
     const heroChatDark = botL < 0.155;
+    const heroChatLight = botL >= 0.62;
 
     return {
       toneRgb: `${toneRgb[0]}, ${toneRgb[1]}, ${toneRgb[2]}`,
@@ -3760,9 +3798,15 @@
       scrubRgb: `${scrubRgb[0]}, ${scrubRgb[1]}, ${scrubRgb[2]}`,
       composerBg: rgbTupleToHexStr(compRgb),
       composerBorder: rgbTupleToHexStr(borderRgb),
+      heroInk: rgbTupleToHexStr(heroInkRgb),
+      heroInkSub: `rgba(${heroInkRgb[0]}, ${heroInkRgb[1]}, ${heroInkRgb[2]}, 0.72)`,
+      chatInk: rgbTupleToHexStr(chatInkRgb),
+      chatInkStrong: rgbTupleToHexStr(chatInkStrongRgb),
+      chatInkSub: `rgba(${chatInkRgb[0]}, ${chatInkRgb[1]}, ${chatInkRgb[2]}, 0.64)`,
       heroLight,
       heroTopDark,
       heroChatDark,
+      heroChatLight,
       pos
     };
   }
@@ -3849,7 +3893,7 @@
           const hDeg = ((Math.atan2(b, a) * 180) / Math.PI + 360) % 360;
           const hueW = strength * bannerSmoothstep(0.50, 0.86, L) * (C / (C + 0.055));
           const angY = ((hDeg - 104 + 540) % 360) - 180;
-          const dhY = -10.5 * Math.exp(-0.5 * (angY / 24) * (angY / 24));
+          const dhY = -14.0 * Math.exp(-0.5 * (angY / 24) * (angY / 24));
           const angG = ((hDeg - 144 + 540) % 360) - 180;
           const dhG = 4.0 * Math.exp(-0.5 * (angG / 18) * (angG / 18));
           const h2Rad = ((hDeg + (dhY + dhG) * hueW) * Math.PI) / 180;
@@ -3863,94 +3907,82 @@
     return lut;
   }
 
-  function renderTamedBannerBlob(img, nw, nh, strength) {
-    return new Promise((resolve) => {
-      try {
-        const scale = Math.min(1, BANNER_TAME_MAX_DIM / Math.max(nw, nh));
-        const tw = Math.max(1, Math.round(nw * scale));
-        const th = Math.max(1, Math.round(nh * scale));
-        const canvas = document.createElement('canvas');
-        canvas.width = tw;
-        canvas.height = th;
-        const ctx = canvas.getContext('2d', { willReadFrequently: true });
-        ctx.imageSmoothingEnabled = true;
-        ctx.imageSmoothingQuality = 'high';
-        ctx.drawImage(img, 0, 0, nw, nh, 0, 0, tw, th);
+  function renderTamedBannerDataUrl(img, nw, nh, strength) {
+    try {
+      const scale = Math.min(1, BANNER_TAME_MAX_DIM / Math.max(nw, nh));
+      const tw = Math.max(1, Math.round(nw * scale));
+      const th = Math.max(1, Math.round(nh * scale));
+      const canvas = document.createElement('canvas');
+      canvas.width = tw;
+      canvas.height = th;
+      const ctx = canvas.getContext('2d', { willReadFrequently: true });
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = 'high';
+      ctx.drawImage(img, 0, 0, nw, nh, 0, 0, tw, th);
 
-        const imgData = ctx.getImageData(0, 0, tw, th);
-        const px = imgData.data;
-        const lut = buildBannerAcidLut(strength);
-        const N = 17;
-        const strideG = N * 3;
-        const strideR = N * N * 3;
-        const kScale = 16 / 255;
+      const imgData = ctx.getImageData(0, 0, tw, th);
+      const px = imgData.data;
+      const lut = buildBannerAcidLut(strength);
+      const N = 17;
+      const strideG = N * 3;
+      const strideR = N * N * 3;
+      const kScale = 16 / 255;
 
-        for (let i = 0; i < px.length; i += 4) {
-          if (px[i + 3] === 0) continue;
-          const rf = px[i] * kScale;
-          const gf = px[i + 1] * kScale;
-          const bf = px[i + 2] * kScale;
-          const r0 = rf >= 15 ? 15 : (rf | 0);
-          const g0 = gf >= 15 ? 15 : (gf | 0);
-          const b0 = bf >= 15 ? 15 : (bf | 0);
-          const dr = rf - r0;
-          const dg = gf - g0;
-          const db = bf - b0;
-          const idr = 1 - dr;
-          const idg = 1 - dg;
-          const idb = 1 - db;
+      for (let i = 0; i < px.length; i += 4) {
+        if (px[i + 3] === 0) continue;
+        const rf = px[i] * kScale;
+        const gf = px[i + 1] * kScale;
+        const bf = px[i + 2] * kScale;
+        const r0 = rf >= 15 ? 15 : (rf | 0);
+        const g0 = gf >= 15 ? 15 : (gf | 0);
+        const b0 = bf >= 15 ? 15 : (bf | 0);
+        const dr = rf - r0;
+        const dg = gf - g0;
+        const db = bf - b0;
+        const idr = 1 - dr;
+        const idg = 1 - dg;
+        const idb = 1 - db;
 
-          const i000 = r0 * strideR + g0 * strideG + b0 * 3;
-          const i100 = i000 + strideR;
-          const i010 = i000 + strideG;
-          const i110 = i100 + strideG;
-          const i001 = i000 + 3;
-          const i101 = i100 + 3;
-          const i011 = i010 + 3;
-          const i111 = i110 + 3;
+        const i000 = r0 * strideR + g0 * strideG + b0 * 3;
+        const i100 = i000 + strideR;
+        const i010 = i000 + strideG;
+        const i110 = i100 + strideG;
+        const i001 = i000 + 3;
+        const i101 = i100 + 3;
+        const i011 = i010 + 3;
+        const i111 = i110 + 3;
 
-          const w000 = idr * idg * idb;
-          const w100 = dr * idg * idb;
-          const w010 = idr * dg * idb;
-          const w110 = dr * dg * idb;
-          const w001 = idr * idg * db;
-          const w101 = dr * idg * db;
-          const w011 = idr * dg * db;
-          const w111 = dr * dg * db;
+        const w000 = idr * idg * idb;
+        const w100 = dr * idg * idb;
+        const w010 = idr * dg * idb;
+        const w110 = dr * dg * idb;
+        const w001 = idr * idg * db;
+        const w101 = dr * idg * db;
+        const w011 = idr * dg * db;
+        const w111 = dr * dg * db;
 
-          px[i] = Math.round(
-            lut[i000] * w000 + lut[i100] * w100 + lut[i010] * w010 + lut[i110] * w110 +
-            lut[i001] * w001 + lut[i101] * w101 + lut[i011] * w011 + lut[i111] * w111
-          );
-          px[i + 1] = Math.round(
-            lut[i000 + 1] * w000 + lut[i100 + 1] * w100 + lut[i010 + 1] * w010 + lut[i110 + 1] * w110 +
-            lut[i001 + 1] * w001 + lut[i101 + 1] * w101 + lut[i011 + 1] * w011 + lut[i111 + 1] * w111
-          );
-          px[i + 2] = Math.round(
-            lut[i000 + 2] * w000 + lut[i100 + 2] * w100 + lut[i010 + 2] * w010 + lut[i110 + 2] * w110 +
-            lut[i001 + 2] * w001 + lut[i101 + 2] * w101 + lut[i011 + 2] * w011 + lut[i111 + 2] * w111
-          );
-        }
-
-        ctx.putImageData(imgData, 0, 0);
-        const finish = (blob) => {
-          canvas.width = 0;
-          canvas.height = 0;
-          resolve(blob || null);
-        };
-        if (typeof canvas.toBlob === 'function') {
-          canvas.toBlob((blob) => finish(blob), 'image/jpeg', BANNER_TAME_JPEG_Q);
-        } else {
-          const url = canvas.toDataURL('image/jpeg', BANNER_TAME_JPEG_Q);
-          const parsed = APP.media && typeof APP.media.dataUrlToBlob === 'function'
-            ? APP.media.dataUrlToBlob(url, 'image/jpeg')
-            : null;
-          finish(parsed && parsed.blob ? parsed.blob : null);
-        }
-      } catch (_) {
-        resolve(null);
+        px[i] = Math.round(
+          lut[i000] * w000 + lut[i100] * w100 + lut[i010] * w010 + lut[i110] * w110 +
+          lut[i001] * w001 + lut[i101] * w101 + lut[i011] * w011 + lut[i111] * w111
+        );
+        px[i + 1] = Math.round(
+          lut[i000 + 1] * w000 + lut[i100 + 1] * w100 + lut[i010 + 1] * w010 + lut[i110 + 1] * w110 +
+          lut[i001 + 1] * w001 + lut[i101 + 1] * w101 + lut[i011 + 1] * w011 + lut[i111 + 1] * w111
+        );
+        px[i + 2] = Math.round(
+          lut[i000 + 2] * w000 + lut[i100 + 2] * w100 + lut[i010 + 2] * w010 + lut[i110 + 2] * w110 +
+          lut[i001 + 2] * w001 + lut[i101 + 2] * w101 + lut[i011 + 2] * w011 + lut[i111 + 2] * w111
+        );
       }
-    });
+
+      ctx.putImageData(imgData, 0, 0);
+      const url = canvas.toDataURL('image/jpeg', BANNER_TAME_JPEG_Q);
+      canvas.width = 0;
+      canvas.height = 0;
+      return (typeof url === 'string' && /^data:image\/jpeg;base64,/i.test(url) && url.length > 1024) ? url : '';
+    } catch (_) {
+      return '';
+    }
   }
 
   function loadImageElement(src) {
@@ -3976,14 +4008,14 @@
         if (fp) {
           const cached = await bannerKvGet(BANNER_CACHE_PREFIX + fp);
           if (cached && cached.ver === BANNER_CACHE_VER && cached.tone && cached.tone.botRgb) {
-            let objectUrl = '';
-            let renderUrl = dataUrl;
-            const isTamedBlob = Boolean(cached.tamed && typeof Blob !== 'undefined' && cached.blob instanceof Blob);
-            if (isTamedBlob) {
-              objectUrl = URL.createObjectURL(cached.blob);
-              renderUrl = objectUrl;
-            }
-            const entry = { tone: cached.tone, renderUrl, objectUrl, tamed: isTamedBlob, fp };
+            const hasTamedUrl = Boolean(
+              cached.tamed &&
+              typeof cached.tamedUrl === 'string' &&
+              /^data:image\/[a-z0-9.+-]+;base64,/i.test(cached.tamedUrl) &&
+              cached.tamedUrl.length > 1024
+            );
+            const renderUrl = hasTamedUrl ? cached.tamedUrl : dataUrl;
+            const entry = { tone: cached.tone, renderUrl, objectUrl: '', tamed: hasTamedUrl, fp };
             putBannerRamCache(dataUrl, entry);
             return entry;
           }
@@ -3994,29 +4026,26 @@
         const nw = img.naturalWidth || img.width || 1;
         const nh = img.naturalHeight || img.height || 1;
 
-        // 1. Extract ambient tone strictly from the untouched original image
-        const tone = extractBannerToneFromImage(img, nw, nh);
-
-        // 2. Measure acid coverage strictly on visible banner crop; skip animated GIFs
+        // 1. Measure acid coverage strictly on visible banner crop; skip animated GIFs
         const isGif = /^data:image\/gif/i.test(dataUrl);
         const acidArea = isGif ? 0 : measureBannerAcidArea(img, nw, nh);
         const strength = isGif ? 0 : bannerSmoothstep(0.25, 0.48, acidArea);
 
-        let blob = null;
-        let objectUrl = '';
+        // 2. Extract ambient tone from untouched original (with warm-ochre & dark-vivid refinements)
+        const tone = extractBannerToneFromImage(img, nw, nh, strength);
+
         let renderUrl = dataUrl;
         let tamed = false;
 
         if (strength > 0) {
-          blob = await renderTamedBannerBlob(img, nw, nh, strength);
-          if (blob) {
+          const tamedDataUrl = renderTamedBannerDataUrl(img, nw, nh, strength);
+          if (tamedDataUrl) {
             tamed = true;
-            objectUrl = URL.createObjectURL(blob);
-            renderUrl = objectUrl;
+            renderUrl = tamedDataUrl;
           }
         }
 
-        const entry = { tone, renderUrl, objectUrl, tamed, fp };
+        const entry = { tone, renderUrl, objectUrl: '', tamed, fp };
         putBannerRamCache(dataUrl, entry);
 
         if (fp) {
@@ -4025,7 +4054,7 @@
             tone,
             tamed,
             acidArea: Number(acidArea.toFixed(4)),
-            blob: tamed ? blob : null
+            tamedUrl: tamed ? renderUrl : ''
           }).then((ok) => {
             if (ok) registerBannerCacheKey(fp);
           }).catch(() => {});
@@ -4066,11 +4095,16 @@
         bottomDockEl.style.removeProperty('--dock-banner-scrub-rgb');
       }
       if (root) {
-        root.classList.remove('has-dock-banner-bg', 'hero-top-dark', 'hero-chat-dark');
+        root.classList.remove('has-dock-banner-bg', 'hero-top-dark', 'hero-chat-dark', 'hero-chat-light');
         root.style.removeProperty('--dock-banner-chat-bg');
         root.style.removeProperty('--dock-banner-chat-bg-rgb');
         root.style.removeProperty('--dock-banner-composer-bg');
         root.style.removeProperty('--dock-banner-composer-border');
+        root.style.removeProperty('--dock-banner-hero-ink');
+        root.style.removeProperty('--dock-banner-hero-ink-sub');
+        root.style.removeProperty('--dock-banner-chat-ink');
+        root.style.removeProperty('--dock-banner-chat-ink-strong');
+        root.style.removeProperty('--dock-banner-chat-ink-sub');
       }
       syncBannerThemeColor();
       return;
@@ -4113,8 +4147,18 @@
         } else {
           root.style.removeProperty('--dock-banner-composer-border');
         }
+        const setOptProp = (name, val) => {
+          if (val) root.style.setProperty(name, val);
+          else root.style.removeProperty(name);
+        };
+        setOptProp('--dock-banner-hero-ink', tone.heroInk);
+        setOptProp('--dock-banner-hero-ink-sub', tone.heroInkSub);
+        setOptProp('--dock-banner-chat-ink', tone.chatInk);
+        setOptProp('--dock-banner-chat-ink-strong', tone.chatInkStrong);
+        setOptProp('--dock-banner-chat-ink-sub', tone.chatInkSub);
         root.classList.toggle('hero-top-dark', Boolean(tone.heroTopDark));
         root.classList.toggle('hero-chat-dark', Boolean(tone.heroChatDark));
+        root.classList.toggle('hero-chat-light', Boolean(tone.heroChatLight));
         root.classList.add('has-dock-banner-bg');
       }
       activeBannerChatHex = tone.chatHex || '';
