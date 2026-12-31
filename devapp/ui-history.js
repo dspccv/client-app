@@ -166,7 +166,7 @@
 
   let chatPropsChatId = null;
 
-  const DEFAULT_FOLDER_COLOR = '#78bfe9';
+  const DEFAULT_FOLDER_COLOR = '#7ac2ee';
   const DEFAULT_CHAT_COLOR = String((APP.modal && APP.modal.DEFAULT_CHAT_COLOR) || '#000000').toLowerCase();
   const newChatBtn = document.getElementById('btn-new-chat');
   const historyBtn = document.getElementById('btn-history');
@@ -176,17 +176,17 @@
      - Layer 2 (.folder-svg-flap): front flap that smoothly tilts open via CSS while paper stays still */
   const SOLID_FOLDER_ICON =
     '<svg class="folder-svg-back" viewBox="0 0 34 27" shape-rendering="geometricPrecision" aria-hidden="true">' +
-      '<path d="M0.5 2.5C0.5 1.4 1.4 0.5 2.5 0.5H9.6C10.45 0.5 11.05 0.82 11.6 1.48L12.15 2.12C12.55 2.48 13.05 2.65 13.7 2.65H31.5C32.6 2.65 33.5 3.55 33.5 4.65V24.3C33.5 25.52 32.52 26.5 31.3 26.5H2.7C1.48 26.5 0.5 25.52 0.5 24.3V2.5Z" fill="currentColor"/>' +
-      '<path d="M0.5 2.5C0.5 1.4 1.4 0.5 2.5 0.5H9.6C10.45 0.5 11.05 0.82 11.6 1.48L12.15 2.12C12.55 2.48 13.05 2.65 13.7 2.65H31.5C32.6 2.65 33.5 3.55 33.5 4.65V24.3C33.5 25.52 32.52 26.5 31.3 26.5H2.7C1.48 26.5 0.5 25.52 0.5 24.3V2.5Z" fill="url(#folderBackShade)"/>' +
-      '<path class="folder-rim-layer" d="M0.85 4.8V2.5C0.85 1.6 1.6 0.85 2.5 0.85H9.6C10.35 0.85 10.88 1.12 11.36 1.7L11.92 2.34C12.38 2.74 12.95 2.98 13.7 2.98H31.5C32.4 2.98 33.15 3.73 33.15 4.65" fill="none" stroke="url(#folderBackRim)" stroke-width="0.55"/>' +
-      '<rect class="folder-paper-sheet" x="1.9" y="3.7" width="30.0" height="19.8" rx="1.4" fill="url(#folderPaperGrad)"/>' +
-      '<line class="folder-paper-sheet" x1="3.1" y1="3.95" x2="30.7" y2="3.95" stroke="#ffffff" stroke-width="0.55" stroke-linecap="round"/>' +
+      '<path d="M0.5 2.4C0.5 1.35 1.35 0.5 2.4 0.5H9.8C10.55 0.5 11.12 0.80 11.65 1.44L12.22 2.12C12.62 2.48 13.08 2.65 13.7 2.65H31.55C32.63 2.65 33.5 3.52 33.5 4.6V24.2C33.5 25.47 32.47 26.5 31.2 26.5H2.8C1.53 26.5 0.5 25.47 0.5 24.2V2.4Z" fill="currentColor"/>' +
+      '<path d="M0.5 2.4C0.5 1.35 1.35 0.5 2.4 0.5H9.8C10.55 0.5 11.12 0.80 11.65 1.44L12.22 2.12C12.62 2.48 13.08 2.65 13.7 2.65H31.55C32.63 2.65 33.5 3.52 33.5 4.6V24.2C33.5 25.47 32.47 26.5 31.2 26.5H2.8C1.53 26.5 0.5 25.47 0.5 24.2V2.4Z" fill="url(#folderBackShade)"/>' +
+      '<path class="folder-rim-layer" d="M0.85 4.9V2.4C0.85 1.54 1.54 0.85 2.4 0.85H9.8C10.45 0.85 10.95 1.12 11.42 1.68L11.98 2.34C12.44 2.75 12.96 2.98 13.7 2.98H31.55C32.43 2.98 33.15 3.70 33.15 4.6" fill="none" stroke="url(#folderBackRim)" stroke-width="0.6"/>' +
+      '<line x1="2.0" y1="3.52" x2="32.0" y2="3.52" stroke="rgba(0,0,0,0.14)" stroke-width="0.55" stroke-linecap="round"/>' +
+      '<rect class="folder-paper-sheet" x="1.65" y="3.82" width="30.7" height="19.6" rx="1.5" fill="url(#folderPaperGrad)"/>' +
+      '<line class="folder-paper-sheet" x1="2.9" y1="4.12" x2="31.1" y2="4.12" stroke="#ffffff" stroke-width="0.6" stroke-linecap="round"/>' +
     '</svg>' +
     '<svg class="folder-svg-flap" viewBox="0 0 34 27" shape-rendering="geometricPrecision" aria-hidden="true">' +
-      '<line x1="1.6" y1="5.1" x2="32.4" y2="5.1" stroke="rgba(0,0,0,0.08)" stroke-width="0.5" stroke-linecap="round"/>' +
-      '<rect x="0.5" y="5.15" width="33" height="21.35" rx="2.3" fill="currentColor"/>' +
-      '<rect class="folder-front-light-layer" x="0.5" y="5.15" width="33" height="21.35" rx="2.3" fill="url(#folderFrontLight)"/>' +
-      '<rect class="folder-rim-layer" x="0.78" y="5.43" width="32.44" height="20.79" rx="2.02" fill="none" stroke="url(#folderFrontRim)" stroke-width="0.55"/>' +
+      '<rect x="0.5" y="5.3" width="33" height="21.2" rx="2.35" fill="currentColor"/>' +
+      '<rect class="folder-front-light-layer" x="0.5" y="5.3" width="33" height="21.2" rx="2.35" fill="url(#folderFrontLight)"/>' +
+      '<rect class="folder-rim-layer" x="0.82" y="5.62" width="32.36" height="20.56" rx="2.05" fill="none" stroke="url(#folderFrontRim)" stroke-width="0.62"/>' +
     '</svg>';
 
   if (!(state.selectedFolderIds instanceof Set)) {

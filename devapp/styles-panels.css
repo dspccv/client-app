@@ -9951,21 +9951,22 @@ html.cs-override #historyDrawer {
   opacity: 0.88;
 }
 
-/* Native iOS Files SF Pro typography calibrated to iPhone 12 screenshot (00:35):
-   - Titles (chats & folders): SF Pro 17px Regular (400), crisp white #f5f5f7
-   - Stats under chat title:   SF Pro 13px Regular (400), Apple secondary gray #86868b */
+/* Chat History SF Pro typography (matched to main chat font-family):
+   - Titles (chats & folders): -apple-system / ui-sans-serif, 18px Medium (500)
+   - Stats under chat title:   13px Regular (400), Apple secondary gray #86868b (untouched) */
 #historyDrawer .chat-title {
   font-family: var(--chat-font-sans);
-  font-size: 17px;
-  font-weight: 400;
+  font-size: 18px;
+  font-weight: 500;
   line-height: 1.26;
-  letter-spacing: -0.022em;
+  letter-spacing: -0.018em;
   color: rgba(255, 255, 255, 0.96);
 }
 
 #historyDrawer .chat-item.is-folder .chat-title,
 #historyDrawer .chat-item.is-folder.has-color .chat-title {
-  font-weight: 400;
+  font-family: var(--chat-font-sans);
+  font-weight: 500;
   color: rgba(255, 255, 255, 0.96);
 }
 
@@ -10090,13 +10091,13 @@ html.cs-override #historyDrawer {
 
 /* Selected text for uncolored chats & all folders (keep weight stable to prevent micro-reflow) */
 #historyDrawer .chat-item.selected:not(.is-folder):not(.has-color) .chat-title {
-  font-weight: 400;
+  font-weight: 500;
   color: #ffffff;
 }
 
 #historyDrawer .chat-item.is-folder.selected:not(.is-hidden) .chat-title,
 #historyDrawer .chat-item.is-folder.has-color.selected:not(.is-hidden) .chat-title {
-  font-weight: 400;
+  font-weight: 500;
   color: #ffffff;
 }
 
@@ -10110,7 +10111,7 @@ html.cs-override #historyDrawer {
 }
 
 #historyDrawer .chat-item.has-color:not(.is-folder):not(.is-dark-color).selected .chat-title {
-  font-weight: 400;
+  font-weight: 500;
   color: #0e1015;
 }
 
@@ -10129,7 +10130,7 @@ html.cs-override #historyDrawer {
 }
 
 #historyDrawer .chat-item.has-color:not(.is-folder).is-dark-color.selected .chat-title {
-  font-weight: 400;
+  font-weight: 500;
   color: #ffffff;
 }
 

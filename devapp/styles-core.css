@@ -6,7 +6,7 @@
   --bg: #000000;
   --menu-bg: #1e1f24;
   --menu-dark: #15161a;
-  --folder-default-color: #78bfe9;
+  --folder-default-color: #7ac2ee;
   --surface-composer: #2e3038;
   --composer-btn: #3e414c;
   --save-bg: #cfd2da;
@@ -10296,11 +10296,11 @@ html.cs-override .mic-cancel-pill:active .rec-screen-hint {
   letter-spacing: -0.012em;
 }
 
-/* AI Response & Main Chat body text (-apple-system, ui-sans-serif, 15px / 21.5px, 400, 0em tracking) */
+/* AI Response body text (-apple-system, ui-sans-serif, 16.5px / 25.5px, 400, 0em tracking) */
 #chatFeed .msg-body {
   font-family: var(--chat-font-sans);
-  font-size: 15px;
-  line-height: 21.5px;
+  font-size: 16.5px;
+  line-height: 25.5px;
   font-weight: 400;
   letter-spacing: 0em;
   font-optical-sizing: auto;
@@ -10313,7 +10313,7 @@ html.cs-override .mic-cancel-pill:active .rec-screen-hint {
   font-weight: 590;
 }
 
-/* Markdown Headings scaled to 15px/21.5px body (H1 20/26 · H2 17.5/23 · H3 16/21.5; 600, -0.02em) */
+/* Markdown Headings (H1 22/28 · H2 19/25 · H3 17/23; 600, -0.02em) */
 #chatFeed .ai-content h1,
 #chatFeed .ai-content h2,
 #chatFeed .ai-content h3,
@@ -10324,28 +10324,28 @@ html.cs-override .mic-cancel-pill:active .rec-screen-hint {
 }
 
 #chatFeed .ai-content h1 {
-  font-size: 20px;
-  line-height: 26px;
-  margin: 16px 0 9px;
+  font-size: 22px;
+  line-height: 28px;
+  margin: 18px 0 10px;
 }
 
 #chatFeed .ai-content h2 {
-  font-size: 17.5px;
-  line-height: 23px;
-  margin: 14px 0 7px;
+  font-size: 19px;
+  line-height: 25px;
+  margin: 16px 0 8px;
 }
 
 #chatFeed .ai-content h3 {
-  font-size: 16px;
-  line-height: 21.5px;
-  margin: 12px 0 6px;
+  font-size: 17px;
+  line-height: 23px;
+  margin: 14px 0 6px;
 }
 
 #chatFeed .ai-content h4 {
-  font-size: 15px;
-  line-height: 21.5px;
+  font-size: 16.5px;
+  line-height: 23px;
   letter-spacing: -0.015em;
-  margin: 10px 0 5px;
+  margin: 12px 0 6px;
 }
 
 #chatFeed .ai-content h1:first-child,
@@ -10383,41 +10383,41 @@ html.cs-override .mic-cancel-pill:active .rec-screen-hint {
   margin-top: 0;
 }
 
-/* User bubble text matched to main chat (-apple-system, ui-sans-serif, 15px / 21.5px, 400, 0em) */
+/* User bubble text (-apple-system, ui-sans-serif, 16px / 23px = 1.44x, 400, 0em) */
 #chatFeed .msg-user-card .msg-body {
   font-family: var(--chat-font-sans);
-  font-size: 15px;
-  line-height: 21.5px;
+  font-size: 16px;
+  line-height: 23px;
   font-weight: 400;
   letter-spacing: 0em;
 }
 
-/* 3-line collapsible clamp heights matched to 21.5px line-height */
+/* 3-line collapsible clamp heights matched to 25.5px (AI) & 23px (User) line-heights */
 #chatFeed .msg-collapsible {
-  --msg-collapsed-h: calc(21.5px * 3);
-  --msg-fade-h: calc(21.5px * 1.25);
+  --msg-collapsed-h: calc(25.5px * 3);
+  --msg-fade-h: calc(25.5px * 1.25);
 }
 
 #chatFeed .clamped {
-  max-height: calc(21.5px * 3);
+  max-height: calc(25.5px * 3);
 }
 
 #chatFeed .msg-user-card .msg-collapsible {
-  --msg-collapsed-h: calc(21.5px * 3);
-  --msg-fade-h: calc(21.5px * 1.25);
+  --msg-collapsed-h: calc(23px * 3);
+  --msg-fade-h: calc(23px * 1.25);
 }
 
 #chatFeed .msg-user-card .clamped {
-  max-height: calc(21.5px * 3);
+  max-height: calc(23px * 3);
 }
 
-/* Inline & block code (SF Mono 13px / 19.5px for optical x-height parity with 15px SF Pro) */
+/* Inline & block code (SF Mono 14px / 21px for optical x-height parity with 16.5px SF Pro) */
 #chatFeed .msg-body code,
 #chatFeed .ai-content pre,
 #chatFeed .ai-content pre code {
   font-family: var(--chat-font-mono);
-  font-size: 13px;
-  line-height: 19.5px;
+  font-size: 14px;
+  line-height: 21px;
   font-weight: 400;
   letter-spacing: 0;
   font-variation-settings: normal;
