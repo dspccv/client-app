@@ -8022,7 +8022,7 @@ body.kb-chat-open .scroll-bottom-btn {
    transparent in open-banner mode, unified 24px Liquid Glass plaque in collapsed mode */
 #bottomDock .dock-controls-stack {
   position: relative;
-  z-index: 2;
+  z-index: 3;
   margin-top: auto;
   display: flex;
   flex-direction: column;
@@ -10611,24 +10611,55 @@ html.cs-override .mic-cancel-pill:active .rec-screen-hint {
 }
 
 /* ==========================================================================
-   FAKE BACKDROP TEXT LAYER BEHIND FLOATING GLASS BUTTONS
-   Lives strictly between #chatFeed (auto) and #topHeader (30) / #bottomDock (50)
-   so each glass button's native backdrop-filter refracts real center-aligned
-   text glyphs in the chat field's live palette whenever empty canvas sits
-   behind it, then fades smoothly to 0 as real chat content approaches.
+   FAKE BACKDROP TEXT LAYERS BEHIND ALL FLOATING GLASS BUTTONS
+   Each host (#topHeader, #bottomDock, #historyPanelHeader) holds its own
+   layer strictly ABOVE its scrim/blur fade and strictly BELOW every glass
+   button so native backdrop-filter refracts real glyphs in the live field
+   palette whenever empty canvas sits behind any glass button.
    ========================================================================== */
+.top-header .header-left,
+.top-header .header-center,
+.top-header .header-right {
+  position: relative;
+}
+
 .glass-fake-text-layer {
+  --glass-ft-opacity: 0.64;
   position: absolute;
   inset: 0;
-  z-index: 20;
   pointer-events: none;
-  overflow: hidden;
+  overflow: visible;
   transition: opacity 0.16s ease-out;
 }
 
-body.hands-free-active .glass-fake-text-layer,
-body.mic-recording:not(.hands-free-active) .glass-fake-text-layer,
-body.mic-transcribing:not(.hands-free-active) .glass-fake-text-layer {
+html.cs-override .glass-fake-text-layer {
+  --glass-ft-opacity: 0.92;
+}
+
+.glass-fake-text-layer.is-header-ft {
+  z-index: 0;
+}
+
+.glass-fake-text-layer.is-dock-ft {
+  z-index: 2;
+}
+
+.glass-fake-text-layer.is-history-ft {
+  z-index: 2;
+}
+
+#historyPanelHeader .history-panel-title-row,
+#historyPanelHeader .history-header-bar {
+  position: relative;
+  z-index: 3;
+}
+
+body.hands-free-active .glass-fake-text-layer.is-header-ft,
+body.hands-free-active .glass-fake-text-layer.is-dock-ft,
+body.mic-recording:not(.hands-free-active) .glass-fake-text-layer.is-header-ft,
+body.mic-recording:not(.hands-free-active) .glass-fake-text-layer.is-dock-ft,
+body.mic-transcribing:not(.hands-free-active) .glass-fake-text-layer.is-header-ft,
+body.mic-transcribing:not(.hands-free-active) .glass-fake-text-layer.is-dock-ft {
   opacity: 0 !important;
   visibility: hidden !important;
 }
@@ -10648,8 +10679,8 @@ body.mic-transcribing:not(.hands-free-active) .glass-fake-text-layer {
   opacity: 0;
   will-change: opacity;
   transition: opacity 0.22s ease-out;
-  -webkit-mask-image: linear-gradient(90deg, transparent 0%, #000 18%, #000 82%, transparent 100%);
-  mask-image: linear-gradient(90deg, transparent 0%, #000 18%, #000 82%, transparent 100%);
+  -webkit-mask-image: linear-gradient(90deg, transparent 0%, #000 16%, #000 84%, transparent 100%);
+  mask-image: linear-gradient(90deg, transparent 0%, #000 16%, #000 84%, transparent 100%);
 }
 
 .glass-ft-slot.is-snap-hide {
@@ -10660,12 +10691,23 @@ body.mic-transcribing:not(.hands-free-active) .glass-fake-text-layer {
   font-family: var(--chat-font-sans);
   font-size: 16.5px;
   line-height: 1;
-  font-weight: 400;
+  font-weight: 450;
   letter-spacing: 0;
   white-space: nowrap;
   color: var(--cs-chat-text, var(--text-chat, #d3d5d9));
 }
 
-html.cs-chat-light .glass-ft-line {
+html.cs-chat-light .glass-fake-text-layer.is-header-ft .glass-ft-line,
+html.cs-chat-light .glass-fake-text-layer.is-dock-ft .glass-ft-line {
   color: color-mix(in srgb, var(--cs-chat-bg, #ffffff) 14%, #000000);
+}
+
+.glass-fake-text-layer.is-history-ft .glass-ft-line {
+  font-family: var(--font-sans);
+  font-size: 15.5px;
+  color: var(--cs-history-title, var(--menu-active-text, #e4e5ea));
+}
+
+.glass-fake-text-layer.is-history-ft.is-light-field .glass-ft-line {
+  color: color-mix(in srgb, var(--cs-menu-bg, #ffffff) 14%, #000000);
 }

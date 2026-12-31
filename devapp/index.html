@@ -167,6 +167,7 @@
       <div class="top-header-blur" aria-hidden="true">
         <span></span><span></span><span></span>
       </div>
+      <div class="glass-fake-text-layer is-header-ft" id="hdrFakeTextLayer" aria-hidden="true"></div>
       <div class="header-left">
         <div class="hdr-left-pill">
           <button class="hdr-ico-btn hdr-burger-btn" id="btn-header-burger" type="button" title="Menu" aria-label="Menu" aria-haspopup="menu" aria-expanded="false" aria-controls="headerBurgerMenu">
@@ -257,7 +258,6 @@
          2. CHAT FEED (SEAMLESS #000000)
          ===================================================================== -->
     <main class="chat-feed" id="chatFeed"></main>
-    <div class="glass-fake-text-layer" id="glassFakeTextLayer" aria-hidden="true"></div>
 
     <!-- Click-outside scrim for bottom panels (z-index: 40, strictly BELOW .bottom-dock) -->
     <div class="dock-scrim" id="dockScrim"></div>
@@ -293,6 +293,7 @@
       <div class="bottom-dock-blur" aria-hidden="true">
         <span></span><span></span><span></span>
       </div>
+      <div class="glass-fake-text-layer is-dock-ft" id="dockFakeTextLayer" aria-hidden="true"></div>
 
       <!-- Centered 38x38 Scroll-to-Bottom Button -->
       <button class="scroll-bottom-btn" id="scrollBottomBtn" aria-label="Scroll to bottom">
@@ -441,8 +442,8 @@
               <rect x="17" y="13" width="3.8" height="6.8" rx="1.9"></rect>
             </svg>
             <svg class="send-ico send-ico-arrow" id="sendIconSvg" viewBox="0 0 24 24">
-              <line x1="12" y1="22" x2="12" y2="2"></line>
-              <polyline points="5.8 8.2 12 2 18.2 8.2"></polyline>
+              <line x1="12" y1="20" x2="12" y2="4"></line>
+              <polyline points="5 10.6 12 4 19 10.6"></polyline>
             </svg>
             <svg class="send-ico send-ico-stop" id="sendStopIconSvg" viewBox="0 0 24 24">
               <rect x="6" y="6" width="12" height="12" rx="2.6" fill="currentColor" stroke="none"></rect>
@@ -2967,6 +2968,7 @@
         <div class="history-header-blur" aria-hidden="true">
           <span></span><span></span><span></span>
         </div>
+        <div class="glass-fake-text-layer is-history-ft" id="historyFakeTextLayer" aria-hidden="true"></div>
 
         <div class="audio-panel-header history-panel-title-row">
           <div class="audio-panel-title" id="historyPanelTitle">Chat History</div>

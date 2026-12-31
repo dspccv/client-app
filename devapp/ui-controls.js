@@ -862,13 +862,18 @@
   }
 
   /* =========================================================================
-     FAKE BACKDROP TEXT LAYER & PLAYBACK PILL PIXEL-EXACT WIDTH SYNC
-     Renders a real single centered text line strictly behind each floating
-     glass button so native backdrop-filter refracts real glyphs in the live
-     chat palette when empty canvas sits behind it, then crossfades smoothly
-     to 0 as real #chatFeed text/cards approach.
+     FAKE BACKDROP TEXT LAYERS (ALL GLASS BUTTONS) & PLAYBACK PILL WIDTH SYNC
+     Places real centered text lines inside each glass host (#topHeader,
+     #bottomDock, #historyPanelHeader) strictly above scrims and below glass
+     buttons, so native backdrop-filter refracts real glyphs in the live field
+     palette when empty canvas sits behind them, crossfading smoothly to 0 as
+     real content approaches.
      ========================================================================= */
-  const glassFakeTextLayerEl = document.getElementById('glassFakeTextLayer');
+  const hdrEl = document.getElementById('topHeader');
+  const hdrFakeTextLayerEl = document.getElementById('hdrFakeTextLayer');
+  const dockFakeTextLayerEl = document.getElementById('dockFakeTextLayer');
+  const historyPanelHeaderEl = document.getElementById('historyPanelHeader');
+  const historyFakeTextLayerEl = document.getElementById('historyFakeTextLayer');
   const t2ModesPairEl = tier2Row ? tier2Row.querySelector('.t2-modes-pair') : null;
   const glassRange = typeof document.createRange === 'function' ? document.createRange() : null;
 
@@ -877,29 +882,44 @@
     hdrNew: 'Ambient line text',
     dockAgent: 'Message stream continues smoothly under glass',
     dockPlayback: 'Playback scrub line refracts real typography across the bar',
-    scrollBtn: 'Scroll text'
+    scrollBtn: 'Scroll text',
+    histFolder: 'Folder item',
+    histNewChat: 'Chat item',
+    histTools: 'Conversation archive and saved threads under glass',
+    histSort: 'Sort item',
+    histClose: 'Close search'
   };
 
-  const glassFakeTargets = [
-    { key: 'hdrLeft', el: document.querySelector('#topHeader .hdr-left-pill'), dock: false, scrollBtn: false },
-    { key: 'hdrNew', el: document.getElementById('btn-new-chat'), dock: false, scrollBtn: false },
-    { key: 'dockAgent', el: document.querySelector('#tier2Row .t2-agent-pair'), dock: true, scrollBtn: false },
-    { key: 'dockPlayback', el: document.getElementById('t2PlaybackPill'), dock: true, scrollBtn: false },
-    { key: 'scrollBtn', el: scrollBottomBtn, dock: false, scrollBtn: true }
-  ].filter((t) => Boolean(t.el)).map((t) => {
-    let slot = null;
-    if (glassFakeTextLayerEl) {
-      slot = document.createElement('div');
-      slot.className = 'glass-ft-slot';
-      slot.dataset.ftKey = t.key;
-      const line = document.createElement('span');
-      line.className = 'glass-ft-line';
-      line.textContent = GLASS_FAKE_STRINGS[t.key] || 'Ambient glass line';
-      slot.appendChild(line);
-      glassFakeTextLayerEl.appendChild(slot);
-    }
-    return Object.assign(t, { slot, lastOp: -1, lastGeo: '', holdHiddenUntil: 0 });
-  });
+  function makeGlassTarget(cfgItem) {
+    if (!cfgItem || !cfgItem.el || !cfgItem.layerEl || !cfgItem.hostEl) return null;
+    const slot = document.createElement('div');
+    slot.className = 'glass-ft-slot';
+    slot.dataset.ftKey = cfgItem.key;
+    const line = document.createElement('span');
+    line.className = 'glass-ft-line';
+    line.textContent = GLASS_FAKE_STRINGS[cfgItem.key] || 'Ambient glass line';
+    slot.appendChild(line);
+    cfgItem.layerEl.appendChild(slot);
+    return Object.assign({}, cfgItem, { slot, lastOp: -1, lastGeo: '', holdHiddenUntil: 0 });
+  }
+
+  const glassMainTargets = [
+    { key: 'hdrLeft', el: document.querySelector('#topHeader .hdr-left-pill'), hostEl: hdrEl, layerEl: hdrFakeTextLayerEl, dock: false, scrollBtn: false },
+    { key: 'hdrNew', el: document.getElementById('btn-new-chat'), hostEl: hdrEl, layerEl: hdrFakeTextLayerEl, dock: false, scrollBtn: false },
+    { key: 'dockAgent', el: document.querySelector('#tier2Row .t2-agent-pair'), hostEl: bottomDock, layerEl: dockFakeTextLayerEl, dock: true, scrollBtn: false },
+    { key: 'dockPlayback', el: document.getElementById('t2PlaybackPill'), hostEl: bottomDock, layerEl: dockFakeTextLayerEl, dock: true, scrollBtn: false },
+    { key: 'scrollBtn', el: scrollBottomBtn, hostEl: bottomDock, layerEl: dockFakeTextLayerEl, dock: false, scrollBtn: true }
+  ].map(makeGlassTarget).filter(Boolean);
+
+  const glassHistoryTargets = [
+    { key: 'histFolder', el: document.getElementById('historyNewFolderBtn'), hostEl: historyPanelHeaderEl, layerEl: historyFakeTextLayerEl },
+    { key: 'histNewChat', el: document.getElementById('historyNewChatBtn'), hostEl: historyPanelHeaderEl, layerEl: historyFakeTextLayerEl },
+    { key: 'histTools', el: document.getElementById('historyToolsPill'), hostEl: historyPanelHeaderEl, layerEl: historyFakeTextLayerEl },
+    { key: 'histSort', el: document.getElementById('historySortBtn'), hostEl: historyPanelHeaderEl, layerEl: historyFakeTextLayerEl },
+    { key: 'histClose', el: document.getElementById('historySearchCloseBtn'), hostEl: historyPanelHeaderEl, layerEl: historyFakeTextLayerEl }
+  ].map(makeGlassTarget).filter(Boolean);
+
+  const glassAllTargets = glassMainTargets.concat(glassHistoryTargets);
 
   let glassScatterRafId = null;
   let glassTrackUntilMs = 0;
@@ -929,10 +949,25 @@
     }
   }
 
+  function positionGlassSlot(t, r, hostRect, inset) {
+    const sx = (r.left - hostRect.left + inset).toFixed(1);
+    const sy = (r.top - hostRect.top + inset).toFixed(1);
+    const sw = Math.max(0, r.width - inset * 2).toFixed(1);
+    const sh = Math.max(0, r.height - inset * 2).toFixed(1);
+    const geo = `${sx},${sy},${sw},${sh}`;
+    if (geo !== t.lastGeo) {
+      t.lastGeo = geo;
+      t.slot.style.left = `${sx}px`;
+      t.slot.style.top = `${sy}px`;
+      t.slot.style.width = `${sw}px`;
+      t.slot.style.height = `${sh}px`;
+    }
+  }
+
   function muteGlassTargetsDuringMotion(keys, durationMs) {
     const until = performance.now() + Math.max(0, Number(durationMs) || 0);
-    for (let i = 0; i < glassFakeTargets.length; i++) {
-      const t = glassFakeTargets[i];
+    for (let i = 0; i < glassAllTargets.length; i++) {
+      const t = glassAllTargets[i];
       if (!keys || keys.includes(t.key)) {
         t.holdHiddenUntil = Math.max(t.holdHiddenUntil, until);
         hideGlassSlot(t, true);
@@ -945,8 +980,103 @@
     }, Math.max(20, (Number(durationMs) || 0) + 20));
   }
 
+  function accumulateGlassOverlap(activeTargets, cr, bandTop, bandBot) {
+    if (cr.width <= 0 || cr.height <= 0 || cr.bottom <= bandTop || cr.top >= bandBot) return;
+    for (let ti = 0; ti < activeTargets.length; ti++) {
+      const item = activeTargets[ti];
+      if (item.maxCov >= 0.995) continue;
+      const br = item.r;
+      const ovY = Math.min(br.bottom, cr.bottom) - Math.max(br.top, cr.top);
+      if (ovY <= -22) continue;
+      const ovX = Math.min(br.right, cr.right) - Math.max(br.left, cr.left);
+      if (ovX <= -14) continue;
+      const vy = Math.max(0, Math.min(1, (ovY + 22) / 32));
+      const vx = Math.max(0, Math.min(1, (ovX + 14) / 24));
+      const cov = vy * vx;
+      const smooth = cov * cov * (3 - 2 * cov);
+      if (smooth > item.maxCov) item.maxCov = smooth;
+    }
+  }
+
+  function applyGlassSlotOpacities(activeTargets, baseOp) {
+    for (let ti = 0; ti < activeTargets.length; ti++) {
+      const item = activeTargets[ti];
+      const nextOp = Math.round(Math.max(0, 1 - item.maxCov) * baseOp * 100) / 100;
+      if (item.t.lastOp < 0 || Math.abs(nextOp - item.t.lastOp) >= 0.02) {
+        item.t.slot.classList.remove('is-snap-hide');
+        item.t.slot.style.opacity = String(nextOp);
+        item.t.lastOp = nextOp;
+      }
+    }
+  }
+
+  function syncHistoryGlassFakeText(nowMs, isOverride) {
+    if (!historyFakeTextLayerEl || glassHistoryTargets.length === 0) return;
+    const isHistOpen = Boolean(historyDrawerEl && historyDrawerEl.classList.contains('open'));
+    const isPreviewOpen = Boolean(chatPreviewPanelEl && chatPreviewPanelEl.classList.contains('open'));
+    if (!isHistOpen || isPreviewOpen || state.handsFree || state.micState !== 'idle') {
+      for (let i = 0; i < glassHistoryTargets.length; i++) hideGlassSlot(glassHistoryTargets[i], true);
+      return;
+    }
+
+    if (isOverride) {
+      const menuHex = window.getComputedStyle(document.documentElement).getPropertyValue('--cs-menu-bg');
+      historyFakeTextLayerEl.classList.toggle('is-light-field', isDemoHexLight(menuHex));
+    } else {
+      historyFakeTextLayerEl.classList.remove('is-light-field');
+    }
+
+    const hostRect = historyPanelHeaderEl ? historyPanelHeaderEl.getBoundingClientRect() : null;
+    if (!hostRect || hostRect.width <= 0 || hostRect.height <= 0) return;
+
+    const activeTargets = [];
+    let minTop = Infinity;
+    let maxBot = -Infinity;
+
+    for (let i = 0; i < glassHistoryTargets.length; i++) {
+      const t = glassHistoryTargets[i];
+      if (!t.slot) continue;
+      if (nowMs < t.holdHiddenUntil || t.el.hidden) {
+        hideGlassSlot(t, true);
+        continue;
+      }
+      const r = t.el.getBoundingClientRect();
+      if (r.width <= 12 || r.height <= 12) {
+        hideGlassSlot(t, true);
+        continue;
+      }
+      positionGlassSlot(t, r, hostRect, 4);
+      activeTargets.push({ t, r, maxCov: 0 });
+      if (r.top < minTop) minTop = r.top;
+      if (r.bottom > maxBot) maxBot = r.bottom;
+    }
+
+    if (activeTargets.length === 0) return;
+
+    const listEl = dom.chatListEl || document.getElementById('chatList');
+    if (listEl) {
+      const bandTop = minTop - 24;
+      const bandBot = maxBot + 24;
+      const rows = listEl.querySelectorAll('.chat-item, .folder-item, .folder-header, .chat-row');
+      const items = rows.length > 0 ? rows : listEl.children;
+      for (let i = 0; i < items.length; i++) {
+        const el = items[i];
+        if (!el || el.nodeType !== 1) continue;
+        accumulateGlassOverlap(activeTargets, el.getBoundingClientRect(), bandTop, bandBot);
+      }
+    }
+
+    applyGlassSlotOpacities(activeTargets, isOverride ? 0.90 : 0.66);
+  }
+
   function syncGlassAmbientScatter() {
-    if (!chatFeed || !glassFakeTextLayerEl || glassFakeTargets.length === 0) return;
+    const nowMs = performance.now();
+    const root = document.documentElement;
+    const isOverride = root.classList.contains('cs-override');
+
+    syncHistoryGlassFakeText(nowMs, isOverride);
+
+    if (!chatFeed || glassMainTargets.length === 0) return;
 
     const overlayBlocking = Boolean(
       state.handsFree ||
@@ -957,26 +1087,32 @@
       (personaPanel && personaPanel.classList.contains('open'))
     );
     if (overlayBlocking) {
-      for (let i = 0; i < glassFakeTargets.length; i++) hideGlassSlot(glassFakeTargets[i], true);
+      for (let i = 0; i < glassMainTargets.length; i++) hideGlassSlot(glassMainTargets[i], true);
       return;
     }
 
-    const nowMs = performance.now();
-    const shellRect = appShell.getBoundingClientRect();
-    const isCollapsed = document.documentElement.classList.contains('t2-collapsed');
+    const isCollapsed = root.classList.contains('t2-collapsed');
     const isKbChat = document.body.classList.contains('kb-chat-open');
+    const bannerEl = document.getElementById('dockBanner');
+    const dockHasBannerImg = !isCollapsed && Boolean(
+      root.classList.contains('has-dock-banner-bg') ||
+      (bannerEl && bannerEl.classList.contains('has-banner-img'))
+    );
+
+    const hdrRect = hdrEl ? hdrEl.getBoundingClientRect() : null;
+    const dockRect = bottomDock ? bottomDock.getBoundingClientRect() : null;
     const activeTargets = [];
     let minTop = Infinity;
     let maxBot = -Infinity;
 
-    for (let i = 0; i < glassFakeTargets.length; i++) {
-      const t = glassFakeTargets[i];
+    for (let i = 0; i < glassMainTargets.length; i++) {
+      const t = glassMainTargets[i];
       if (!t.slot) continue;
       if (nowMs < t.holdHiddenUntil) {
         hideGlassSlot(t, true);
         continue;
       }
-      if (t.dock && (!isCollapsed || isKbChat)) {
+      if (t.dock && (dockHasBannerImg || isKbChat)) {
         hideGlassSlot(t, true);
         continue;
       }
@@ -984,24 +1120,18 @@
         hideGlassSlot(t, true);
         continue;
       }
-      const r = t.el.getBoundingClientRect();
-      if (r.width <= 10 || r.height <= 10) {
+      const hostRect = t.hostEl === hdrEl ? hdrRect : dockRect;
+      if (!hostRect || hostRect.width <= 0) {
         hideGlassSlot(t, true);
         continue;
       }
-      const inset = t.scrollBtn ? 4 : 3;
-      const sx = (r.left - shellRect.left + inset).toFixed(1);
-      const sy = (r.top - shellRect.top + inset).toFixed(1);
-      const sw = Math.max(0, r.width - inset * 2).toFixed(1);
-      const sh = Math.max(0, r.height - inset * 2).toFixed(1);
-      const geo = `${sx},${sy},${sw},${sh}`;
-      if (geo !== t.lastGeo) {
-        t.lastGeo = geo;
-        t.slot.style.left = `${sx}px`;
-        t.slot.style.top = `${sy}px`;
-        t.slot.style.width = `${sw}px`;
-        t.slot.style.height = `${sh}px`;
+      const r = t.el.getBoundingClientRect();
+      if (r.width <= 12 || r.height <= 12) {
+        hideGlassSlot(t, true);
+        continue;
       }
+      const inset = t.key === 'dockPlayback' ? 5 : (t.scrollBtn ? 4 : 3.5);
+      positionGlassSlot(t, r, hostRect, inset);
       activeTargets.push({ t, r, maxCov: 0 });
       if (r.top < minTop) minTop = r.top;
       if (r.bottom > maxBot) maxBot = r.bottom;
@@ -1012,24 +1142,6 @@
     const bandTop = minTop - 24;
     const bandBot = maxBot + 24;
     const blocks = chatFeed.children;
-
-    const accumulateBox = (cr) => {
-      if (cr.width <= 0 || cr.height <= 0 || cr.bottom <= bandTop || cr.top >= bandBot) return;
-      for (let ti = 0; ti < activeTargets.length; ti++) {
-        const item = activeTargets[ti];
-        if (item.maxCov >= 0.995) continue;
-        const br = item.r;
-        const ovY = Math.min(br.bottom, cr.bottom) - Math.max(br.top, cr.top);
-        if (ovY <= -22) continue;
-        const ovX = Math.min(br.right, cr.right) - Math.max(br.left, cr.left);
-        if (ovX <= -14) continue;
-        const vy = Math.max(0, Math.min(1, (ovY + 22) / 32));
-        const vx = Math.max(0, Math.min(1, (ovX + 14) / 24));
-        const cov = vy * vx;
-        const smooth = cov * cov * (3 - 2 * cov);
-        if (smooth > item.maxCov) item.maxCov = smooth;
-      }
-    };
 
     for (let bi = 0; bi < blocks.length; bi++) {
       const blk = blocks[bi];
@@ -1052,41 +1164,33 @@
                   const chr = ch.getBoundingClientRect();
                   if (chr.bottom <= bandTop || chr.top >= bandBot) continue;
                   if (ch.classList.contains('code-block-wrap') || ch.tagName === 'PRE') {
-                    accumulateBox(chr);
+                    accumulateGlassOverlap(activeTargets, chr, bandTop, bandBot);
                   } else {
                     try {
                       glassRange.selectNodeContents(ch);
                       const rects = glassRange.getClientRects();
-                      for (let ri = 0; ri < rects.length; ri++) accumulateBox(rects[ri]);
+                      for (let ri = 0; ri < rects.length; ri++) accumulateGlassOverlap(activeTargets, rects[ri], bandTop, bandBot);
                     } catch (_) {
-                      accumulateBox(chr);
+                      accumulateGlassOverlap(activeTargets, chr, bandTop, bandBot);
                     }
                   }
                 }
               } else {
-                accumulateBox(pr);
+                accumulateGlassOverlap(activeTargets, pr, bandTop, bandBot);
               }
             } else {
-              accumulateBox(pr);
+              accumulateGlassOverlap(activeTargets, pr, bandTop, bandBot);
             }
           }
         } else {
-          accumulateBox(br);
+          accumulateGlassOverlap(activeTargets, br, bandTop, bandBot);
         }
       } else {
-        accumulateBox(br);
+        accumulateGlassOverlap(activeTargets, br, bandTop, bandBot);
       }
     }
 
-    for (let ti = 0; ti < activeTargets.length; ti++) {
-      const item = activeTargets[ti];
-      const nextOp = Math.round((1 - item.maxCov) * 100) / 100;
-      if (item.t.lastOp < 0 || Math.abs(nextOp - item.t.lastOp) >= 0.02) {
-        item.t.slot.classList.remove('is-snap-hide');
-        item.t.slot.style.opacity = String(nextOp);
-        item.t.lastOp = nextOp;
-      }
-    }
+    applyGlassSlotOpacities(activeTargets, isOverride ? 0.92 : 0.64);
   }
 
   function scheduleGlassScatterSync(trackMs = 0) {
@@ -1105,10 +1209,22 @@
     glassScatterRafId = requestAnimationFrame(step);
   }
 
-  if (typeof MutationObserver === 'function' && chatFeed) {
+  if (historyPanelScrollEl) {
+    historyPanelScrollEl.addEventListener('scroll', () => scheduleGlassScatterSync(0), { passive: true });
+  }
+
+  if (typeof MutationObserver === 'function') {
     try {
-      const glassFeedMo = new MutationObserver(() => scheduleGlassScatterSync(0));
-      glassFeedMo.observe(chatFeed, { childList: true });
+      const glassMo = new MutationObserver(() => scheduleGlassScatterSync(0));
+      if (chatFeed) glassMo.observe(chatFeed, { childList: true });
+      if (dom.chatListEl) glassMo.observe(dom.chatListEl, { childList: true });
+      if (historyDrawerEl) glassMo.observe(historyDrawerEl, { attributes: true, attributeFilter: ['class'] });
+      if (chatPreviewPanelEl) glassMo.observe(chatPreviewPanelEl, { attributes: true, attributeFilter: ['class'] });
+      if (drawer) glassMo.observe(drawer, { attributes: true, attributeFilter: ['class'] });
+      if (audioPanel) glassMo.observe(audioPanel, { attributes: true, attributeFilter: ['class'] });
+      if (personaPanel) glassMo.observe(personaPanel, { attributes: true, attributeFilter: ['class'] });
+      if (document.body) glassMo.observe(document.body, { attributes: true, attributeFilter: ['class'] });
+      if (document.documentElement) glassMo.observe(document.documentElement, { attributes: true, attributeFilter: ['class'] });
     } catch (_) {}
   }
 
@@ -3492,11 +3608,7 @@
       : Boolean(state.ttsPlayingMsgId);
     const wasOpen = t2PlaybackPillEl.classList.contains('is-playback-open');
     t2PlaybackPillEl.classList.toggle('is-playback-open', isOpen);
-    if (wasOpen !== isOpen) {
-      muteGlassTargetsDuringMotion(['dockPlayback'], isOpen ? 560 : 500);
-    } else {
-      scheduleGlassScatterSync(0);
-    }
+    scheduleGlassScatterSync(wasOpen !== isOpen ? 600 : 0);
   }
 
   if (bus && typeof bus.on === 'function') {
