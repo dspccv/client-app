@@ -257,6 +257,7 @@
          2. CHAT FEED (SEAMLESS #000000)
          ===================================================================== -->
     <main class="chat-feed" id="chatFeed"></main>
+    <div class="glass-fake-text-layer" id="glassFakeTextLayer" aria-hidden="true"></div>
 
     <!-- Click-outside scrim for bottom panels (z-index: 40, strictly BELOW .bottom-dock) -->
     <div class="dock-scrim" id="dockScrim"></div>
@@ -434,14 +435,14 @@
 
         <button class="cap-btn send-btn mode-handsfree" id="btn-send" type="button" aria-label="Hands Free" aria-pressed="false">
           <span class="send-icon-stage" aria-hidden="true">
-            <svg class="send-ico send-ico-hf" id="sendHfIconSvg" viewBox="0.92 0.92 22.16 22.16">
+            <svg class="send-ico send-ico-hf" id="sendHfIconSvg" viewBox="0 0 24 24">
               <path d="M4.2 13.25V11.8a7.8 7.8 0 0 1 15.6 0v1.45"></path>
               <rect x="3.2" y="13" width="3.8" height="6.8" rx="1.9"></rect>
               <rect x="17" y="13" width="3.8" height="6.8" rx="1.9"></rect>
             </svg>
             <svg class="send-ico send-ico-arrow" id="sendIconSvg" viewBox="0 0 24 24">
-              <path d="M12 20.1V4.5"></path>
-              <path d="M5.4 10.6L12 4L18.6 10.6"></path>
+              <line x1="12" y1="22" x2="12" y2="2"></line>
+              <polyline points="5.8 8.2 12 2 18.2 8.2"></polyline>
             </svg>
             <svg class="send-ico send-ico-stop" id="sendStopIconSvg" viewBox="0 0 24 24">
               <rect x="6" y="6" width="12" height="12" rx="2.6" fill="currentColor" stroke="none"></rect>

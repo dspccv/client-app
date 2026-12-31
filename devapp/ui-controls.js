@@ -855,145 +855,267 @@
     if (shouldShow !== lastScrollBtnVisible) {
       lastScrollBtnVisible = shouldShow;
       scrollBottomBtn.classList.toggle('visible', shouldShow);
+      muteGlassTargetsDuringMotion(['scrollBtn'], shouldShow ? 200 : 0);
     }
-    scheduleGlassScatterSync();
+    scheduleGlassScatterSync(0);
     return shouldShow;
   }
 
   /* =========================================================================
-     DYNAMIC GLASS AMBIENT SCATTERING (FAKE CENTER TEXT LINE <-> REAL CONTENT)
-     Fades simulated center text diffusion on floating glass buttons smoothly
-     to 0 as real #chatFeed content enters their backdrop blur radius.
+     FAKE BACKDROP TEXT LAYER & PLAYBACK PILL PIXEL-EXACT WIDTH SYNC
+     Renders a real single centered text line strictly behind each floating
+     glass button so native backdrop-filter refracts real glyphs in the live
+     chat palette when empty canvas sits behind it, then crossfades smoothly
+     to 0 as real #chatFeed text/cards approach.
      ========================================================================= */
-  const glassScatterTargets = [
-    { el: document.querySelector('#topHeader .hdr-left-pill'), dock: false, scrollBtn: false, last: -1 },
-    { el: document.getElementById('btn-new-chat'), dock: false, scrollBtn: false, last: -1 },
-    { el: document.querySelector('#tier2Row .t2-agent-pair'), dock: true, scrollBtn: false, last: -1 },
-    { el: document.getElementById('t2PlaybackPill'), dock: true, scrollBtn: false, last: -1 },
-    { el: scrollBottomBtn, dock: false, scrollBtn: true, last: -1 }
-  ].filter((t) => Boolean(t.el));
+  const glassFakeTextLayerEl = document.getElementById('glassFakeTextLayer');
+  const t2ModesPairEl = tier2Row ? tier2Row.querySelector('.t2-modes-pair') : null;
+  const glassRange = typeof document.createRange === 'function' ? document.createRange() : null;
+
+  const GLASS_FAKE_STRINGS = {
+    hdrLeft: 'Quiet glass text line passing softly behind',
+    hdrNew: 'Ambient line text',
+    dockAgent: 'Message stream continues smoothly under glass',
+    dockPlayback: 'Playback scrub line refracts real typography across the bar',
+    scrollBtn: 'Scroll text'
+  };
+
+  const glassFakeTargets = [
+    { key: 'hdrLeft', el: document.querySelector('#topHeader .hdr-left-pill'), dock: false, scrollBtn: false },
+    { key: 'hdrNew', el: document.getElementById('btn-new-chat'), dock: false, scrollBtn: false },
+    { key: 'dockAgent', el: document.querySelector('#tier2Row .t2-agent-pair'), dock: true, scrollBtn: false },
+    { key: 'dockPlayback', el: document.getElementById('t2PlaybackPill'), dock: true, scrollBtn: false },
+    { key: 'scrollBtn', el: scrollBottomBtn, dock: false, scrollBtn: true }
+  ].filter((t) => Boolean(t.el)).map((t) => {
+    let slot = null;
+    if (glassFakeTextLayerEl) {
+      slot = document.createElement('div');
+      slot.className = 'glass-ft-slot';
+      slot.dataset.ftKey = t.key;
+      const line = document.createElement('span');
+      line.className = 'glass-ft-line';
+      line.textContent = GLASS_FAKE_STRINGS[t.key] || 'Ambient glass line';
+      slot.appendChild(line);
+      glassFakeTextLayerEl.appendChild(slot);
+    }
+    return Object.assign(t, { slot, lastOp: -1, lastGeo: '', holdHiddenUntil: 0 });
+  });
 
   let glassScatterRafId = null;
+  let glassTrackUntilMs = 0;
+  let glassSettleTimer = null;
   const GLASS_SCATTER_CHILD_SEL = '.msg-user-card, .msg-note-card, .ai-content, .msg-attachments, .msg-images, .msg-footer, .live-thinking-row';
+  const GLASS_AI_BLOCK_SEL = 'p, li, h1, h2, h3, h4, blockquote, pre, .code-block-wrap';
+
+  function syncPlaybackPillOpenWidth() {
+    const pbEl = document.getElementById('t2PlaybackPill');
+    if (!pbEl || !t2ModesPairEl) return;
+    const availW = Math.floor(t2ModesPairEl.getBoundingClientRect().width || t2ModesPairEl.clientWidth || 0);
+    if (availW >= 64) {
+      const isCollapsed = document.documentElement.classList.contains('t2-collapsed');
+      const headOccupied = isCollapsed ? 42 : 60;
+      const revealW = Math.max(48, availW - headOccupied);
+      pbEl.style.setProperty('--pb-open-w', `${availW}px`);
+      pbEl.style.setProperty('--pb-reveal-w', `${revealW}px`);
+    }
+  }
+
+  function hideGlassSlot(t, snap) {
+    if (!t || !t.slot) return;
+    if (t.lastOp !== 0) {
+      t.slot.classList.toggle('is-snap-hide', Boolean(snap));
+      t.slot.style.opacity = '0';
+      t.lastOp = 0;
+    }
+  }
+
+  function muteGlassTargetsDuringMotion(keys, durationMs) {
+    const until = performance.now() + Math.max(0, Number(durationMs) || 0);
+    for (let i = 0; i < glassFakeTargets.length; i++) {
+      const t = glassFakeTargets[i];
+      if (!keys || keys.includes(t.key)) {
+        t.holdHiddenUntil = Math.max(t.holdHiddenUntil, until);
+        hideGlassSlot(t, true);
+      }
+    }
+    if (glassSettleTimer) clearTimeout(glassSettleTimer);
+    glassSettleTimer = setTimeout(() => {
+      glassSettleTimer = null;
+      scheduleGlassScatterSync(0);
+    }, Math.max(20, (Number(durationMs) || 0) + 20));
+  }
 
   function syncGlassAmbientScatter() {
-    if (!chatFeed || glassScatterTargets.length === 0) return;
-    if (
+    if (!chatFeed || !glassFakeTextLayerEl || glassFakeTargets.length === 0) return;
+
+    const overlayBlocking = Boolean(
       state.handsFree ||
+      state.micState !== 'idle' ||
       (drawer && drawer.classList.contains('open')) ||
       (historyDrawerEl && historyDrawerEl.classList.contains('open')) ||
       (audioPanel && audioPanel.classList.contains('open')) ||
       (personaPanel && personaPanel.classList.contains('open'))
-    ) {
+    );
+    if (overlayBlocking) {
+      for (let i = 0; i < glassFakeTargets.length; i++) hideGlassSlot(glassFakeTargets[i], true);
       return;
     }
 
-    const root = document.documentElement;
-    const isCollapsed = root.classList.contains('t2-collapsed');
+    const nowMs = performance.now();
+    const shellRect = appShell.getBoundingClientRect();
+    const isCollapsed = document.documentElement.classList.contains('t2-collapsed');
     const isKbChat = document.body.classList.contains('kb-chat-open');
-    const bannerEl = document.getElementById('dockBanner');
-    const dockHasBannerImg = !isCollapsed && Boolean(
-      root.classList.contains('has-dock-banner-bg') ||
-      (bannerEl && bannerEl.classList.contains('has-banner-img'))
-    );
-
     const activeTargets = [];
-    const writes = [];
     let minTop = Infinity;
     let maxBot = -Infinity;
 
-    for (let i = 0; i < glassScatterTargets.length; i++) {
-      const t = glassScatterTargets[i];
-      if (t.dock && (dockHasBannerImg || isKbChat)) {
-        if (t.last !== 0) writes.push([t, 0]);
+    for (let i = 0; i < glassFakeTargets.length; i++) {
+      const t = glassFakeTargets[i];
+      if (!t.slot) continue;
+      if (nowMs < t.holdHiddenUntil) {
+        hideGlassSlot(t, true);
+        continue;
+      }
+      if (t.dock && (!isCollapsed || isKbChat)) {
+        hideGlassSlot(t, true);
         continue;
       }
       if (t.scrollBtn && !t.el.classList.contains('visible')) {
+        hideGlassSlot(t, true);
         continue;
       }
       const r = t.el.getBoundingClientRect();
-      if (r.width <= 0 || r.height <= 0) continue;
+      if (r.width <= 10 || r.height <= 10) {
+        hideGlassSlot(t, true);
+        continue;
+      }
+      const inset = t.scrollBtn ? 4 : 3;
+      const sx = (r.left - shellRect.left + inset).toFixed(1);
+      const sy = (r.top - shellRect.top + inset).toFixed(1);
+      const sw = Math.max(0, r.width - inset * 2).toFixed(1);
+      const sh = Math.max(0, r.height - inset * 2).toFixed(1);
+      const geo = `${sx},${sy},${sw},${sh}`;
+      if (geo !== t.lastGeo) {
+        t.lastGeo = geo;
+        t.slot.style.left = `${sx}px`;
+        t.slot.style.top = `${sy}px`;
+        t.slot.style.width = `${sw}px`;
+        t.slot.style.height = `${sh}px`;
+      }
       activeTargets.push({ t, r, maxCov: 0 });
       if (r.top < minTop) minTop = r.top;
       if (r.bottom > maxBot) maxBot = r.bottom;
     }
 
-    if (activeTargets.length > 0) {
-      const bandTop = minTop - 22;
-      const bandBot = maxBot + 22;
-      const blocks = chatFeed.children;
+    if (activeTargets.length === 0) return;
 
-      const accumulateBox = (cr) => {
-        if (cr.width <= 0 || cr.height <= 0 || cr.bottom <= bandTop || cr.top >= bandBot) return;
-        for (let ti = 0; ti < activeTargets.length; ti++) {
-          const item = activeTargets[ti];
-          if (item.maxCov >= 0.995) continue;
-          const br = item.r;
-          const ovY = Math.min(br.bottom, cr.bottom) - Math.max(br.top, cr.top);
-          if (ovY <= -20) continue;
-          const ovX = Math.min(br.right, cr.right) - Math.max(br.left, cr.left);
-          if (ovX <= -14) continue;
-          const vy = Math.max(0, Math.min(1, (ovY + 20) / 30));
-          const vx = Math.max(0, Math.min(1, (ovX + 14) / 24));
-          const cov = vy * vx;
-          const smooth = cov * cov * (3 - 2 * cov);
-          if (smooth > item.maxCov) item.maxCov = smooth;
-        }
-      };
+    const bandTop = minTop - 24;
+    const bandBot = maxBot + 24;
+    const blocks = chatFeed.children;
 
-      for (let bi = 0; bi < blocks.length; bi++) {
-        const blk = blocks[bi];
-        if (!blk || blk.nodeType !== 1) continue;
-        const br = blk.getBoundingClientRect();
-        if (br.width <= 0 || br.height <= 0 || br.bottom <= bandTop || br.top >= bandBot) continue;
+    const accumulateBox = (cr) => {
+      if (cr.width <= 0 || cr.height <= 0 || cr.bottom <= bandTop || cr.top >= bandBot) return;
+      for (let ti = 0; ti < activeTargets.length; ti++) {
+        const item = activeTargets[ti];
+        if (item.maxCov >= 0.995) continue;
+        const br = item.r;
+        const ovY = Math.min(br.bottom, cr.bottom) - Math.max(br.top, cr.top);
+        if (ovY <= -22) continue;
+        const ovX = Math.min(br.right, cr.right) - Math.max(br.left, cr.left);
+        if (ovX <= -14) continue;
+        const vy = Math.max(0, Math.min(1, (ovY + 22) / 32));
+        const vx = Math.max(0, Math.min(1, (ovX + 14) / 24));
+        const cov = vy * vx;
+        const smooth = cov * cov * (3 - 2 * cov);
+        if (smooth > item.maxCov) item.maxCov = smooth;
+      }
+    };
 
-        if (blk.classList.contains('msg-block')) {
-          const parts = blk.querySelectorAll(GLASS_SCATTER_CHILD_SEL);
-          if (parts.length > 0) {
-            for (let pi = 0; pi < parts.length; pi++) {
-              accumulateBox(parts[pi].getBoundingClientRect());
+    for (let bi = 0; bi < blocks.length; bi++) {
+      const blk = blocks[bi];
+      if (!blk || blk.nodeType !== 1) continue;
+      const br = blk.getBoundingClientRect();
+      if (br.width <= 0 || br.height <= 0 || br.bottom <= bandTop || br.top >= bandBot) continue;
+
+      if (blk.classList.contains('msg-block')) {
+        const parts = blk.querySelectorAll(GLASS_SCATTER_CHILD_SEL);
+        if (parts.length > 0) {
+          for (let pi = 0; pi < parts.length; pi++) {
+            const p = parts[pi];
+            const pr = p.getBoundingClientRect();
+            if (pr.width <= 0 || pr.height <= 0 || pr.bottom <= bandTop || pr.top >= bandBot) continue;
+            if (p.classList.contains('ai-content') && glassRange) {
+              const children = p.querySelectorAll(GLASS_AI_BLOCK_SEL);
+              if (children.length > 0) {
+                for (let ci = 0; ci < children.length; ci++) {
+                  const ch = children[ci];
+                  const chr = ch.getBoundingClientRect();
+                  if (chr.bottom <= bandTop || chr.top >= bandBot) continue;
+                  if (ch.classList.contains('code-block-wrap') || ch.tagName === 'PRE') {
+                    accumulateBox(chr);
+                  } else {
+                    try {
+                      glassRange.selectNodeContents(ch);
+                      const rects = glassRange.getClientRects();
+                      for (let ri = 0; ri < rects.length; ri++) accumulateBox(rects[ri]);
+                    } catch (_) {
+                      accumulateBox(chr);
+                    }
+                  }
+                }
+              } else {
+                accumulateBox(pr);
+              }
+            } else {
+              accumulateBox(pr);
             }
-          } else {
-            accumulateBox(br);
           }
         } else {
           accumulateBox(br);
         }
-      }
-
-      for (let ti = 0; ti < activeTargets.length; ti++) {
-        const item = activeTargets[ti];
-        const nextVal = Math.round((1 - item.maxCov) * 100) / 100;
-        if (item.t.last < 0 || Math.abs(nextVal - item.t.last) >= 0.02) {
-          writes.push([item.t, nextVal]);
-        }
+      } else {
+        accumulateBox(br);
       }
     }
 
-    for (let wi = 0; wi < writes.length; wi++) {
-      const target = writes[wi][0];
-      const val = writes[wi][1];
-      target.last = val;
-      target.el.style.setProperty('--glass-scatter', String(val));
+    for (let ti = 0; ti < activeTargets.length; ti++) {
+      const item = activeTargets[ti];
+      const nextOp = Math.round((1 - item.maxCov) * 100) / 100;
+      if (item.t.lastOp < 0 || Math.abs(nextOp - item.t.lastOp) >= 0.02) {
+        item.t.slot.classList.remove('is-snap-hide');
+        item.t.slot.style.opacity = String(nextOp);
+        item.t.lastOp = nextOp;
+      }
     }
   }
 
-  function scheduleGlassScatterSync() {
+  function scheduleGlassScatterSync(trackMs = 0) {
+    if (trackMs > 0) {
+      const targetEnd = performance.now() + trackMs;
+      if (targetEnd > glassTrackUntilMs) glassTrackUntilMs = targetEnd;
+    }
     if (glassScatterRafId !== null) return;
-    glassScatterRafId = requestAnimationFrame(() => {
+    const step = (now) => {
       glassScatterRafId = null;
       syncGlassAmbientScatter();
-    });
+      if (now < glassTrackUntilMs) {
+        glassScatterRafId = requestAnimationFrame(step);
+      }
+    };
+    glassScatterRafId = requestAnimationFrame(step);
   }
 
   if (typeof MutationObserver === 'function' && chatFeed) {
     try {
-      const glassFeedMo = new MutationObserver(scheduleGlassScatterSync);
+      const glassFeedMo = new MutationObserver(() => scheduleGlassScatterSync(0));
       glassFeedMo.observe(chatFeed, { childList: true });
     } catch (_) {}
   }
 
-  requestAnimationFrame(syncGlassAmbientScatter);
+  requestAnimationFrame(() => {
+    syncPlaybackPillOpenWidth();
+    syncGlassAmbientScatter();
+  });
 
   chatFeed.addEventListener('scroll', () => {
     if (scrollBtnRafId) return;
@@ -1171,10 +1293,12 @@
   window.addEventListener('resize', () => {
     updateComposerLayout();
     syncFloatingPanelsPosition();
+    syncPlaybackPillOpenWidth();
     if (APP.spinner && typeof APP.spinner.syncLayout === 'function') {
       APP.spinner.syncLayout();
     }
     updateScrollBottomBtn();
+    scheduleGlassScatterSync(0);
   });
   if (document.fonts && document.fonts.ready) {
     document.fonts.ready.then(() => {
@@ -2141,6 +2265,11 @@
     syncFeedComposerExtra(false);
     if (!next) {
       syncT2PillG2Contour(false, true);
+    }
+
+    if (changed) {
+      muteGlassTargetsDuringMotion(['dockAgent', 'dockPlayback'], 340);
+      requestAnimationFrame(syncPlaybackPillOpenWidth);
     }
 
     if (changed && bus && typeof bus.emit === 'function') {
@@ -3357,12 +3486,17 @@
 
   function syncPlaybackPillExpanded(forceOpen = null) {
     if (!t2PlaybackPillEl) return;
+    syncPlaybackPillOpenWidth();
     const isOpen = forceOpen !== null
       ? Boolean(forceOpen)
       : Boolean(state.ttsPlayingMsgId);
+    const wasOpen = t2PlaybackPillEl.classList.contains('is-playback-open');
     t2PlaybackPillEl.classList.toggle('is-playback-open', isOpen);
-    scheduleGlassScatterSync();
-    setTimeout(scheduleGlassScatterSync, 360);
+    if (wasOpen !== isOpen) {
+      muteGlassTargetsDuringMotion(['dockPlayback'], isOpen ? 560 : 500);
+    } else {
+      scheduleGlassScatterSync(0);
+    }
   }
 
   if (bus && typeof bus.on === 'function') {

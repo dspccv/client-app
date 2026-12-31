@@ -6337,8 +6337,8 @@ html.cs-composer-light .cap-btn.send-btn {
 
 .cap-btn.send-btn .send-icon-stage {
   position: relative;
-  width: 24px;
-  height: 24px;
+  width: 26px;
+  height: 26px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -6348,8 +6348,8 @@ html.cs-composer-light .cap-btn.send-btn {
 .cap-btn.send-btn .send-ico {
   position: absolute;
   inset: 0;
-  width: 24px;
-  height: 24px;
+  width: 26px;
+  height: 26px;
   stroke: currentColor;
   fill: none;
   stroke-width: 1.85;
@@ -6370,7 +6370,7 @@ html.cs-composer-light .cap-btn.send-btn {
 }
 
 .cap-btn.send-btn .send-ico-arrow {
-  stroke-width: 1.95;
+  stroke-width: 1.85;
   transform: scale(0.42) translateY(5px);
 }
 
@@ -8084,30 +8084,35 @@ html #bottomDock .tier2-row .t2-playback-pill {
   transition: background-color 0.28s ease, box-shadow 0.28s ease;
 }
 
-/* Dynamic Island-style spring expand/collapse on #t2PlaybackPill with balanced optical spacing */
+/* Apple Dynamic Island-grade damped spring expand/collapse on #t2PlaybackPill (zero inner reflow) */
 html #bottomDock .tier2-row .t2-playback-pill {
+  --pb-ease-open: cubic-bezier(0.22, 1.07, 0.36, 1);
+  --pb-ease-close: cubic-bezier(0.28, 1.04, 0.36, 1);
   flex: 0 0 auto;
   width: 42px;
-  min-width: 42px;
+  min-width: 34px;
   gap: 0;
   padding: 0 5px;
   will-change: width;
   transition:
-    width 0.44s cubic-bezier(0.28, 1.22, 0.42, 1),
-    padding 0.32s cubic-bezier(0.28, 1.18, 0.42, 1),
-    gap 0.32s cubic-bezier(0.28, 1.18, 0.42, 1),
+    width 0.48s var(--pb-ease-close),
     background-color 0.28s ease,
     box-shadow 0.28s ease;
 }
 
+@supports (animation-timing-function: linear(0, 1)) {
+  html #bottomDock .tier2-row .t2-playback-pill {
+    --pb-ease-open: linear(0, 0.0445, 0.1518, 0.2901, 0.4368, 0.5764, 0.6996, 0.8021, 0.8832, 0.9442, 0.9877, 1.0165, 1.0334, 1.0411, 1.0422, 1.0389, 1.0331, 1.0262, 1.0191, 1.0127, 1.0072, 1.0030, 1);
+    --pb-ease-close: linear(0, 0.0398, 0.1361, 0.2611, 0.3951, 0.5245, 0.6414, 0.7418, 0.8245, 0.8899, 0.9396, 0.9756, 1.0002, 1.0155, 1.0235, 1.0261, 1.0250, 1.0216, 1.0169, 1.0119, 1.0072, 1.0032, 1);
+  }
+}
+
 html #bottomDock .tier2-row .t2-playback-pill.is-playback-open {
-  width: 100%;
-  padding: 0 15px 0 5px;
-  gap: 4px;
+  width: var(--pb-open-w, 100%);
+  padding: 0 5px;
+  gap: 0;
   transition:
-    width 0.46s cubic-bezier(0.26, 1.28, 0.38, 1),
-    padding 0.34s cubic-bezier(0.26, 1.20, 0.38, 1),
-    gap 0.34s cubic-bezier(0.26, 1.20, 0.38, 1),
+    width 0.54s var(--pb-ease-open),
     background-color 0.28s ease,
     box-shadow 0.28s ease;
 }
@@ -8116,16 +8121,19 @@ html #bottomDock .tier2-row .t2-playback-reveal {
   display: flex;
   align-items: center;
   gap: 6px;
-  flex: 1 1 auto;
+  padding: 0 10px 0 4px;
+  flex: 0 0 var(--pb-reveal-w, auto);
+  width: var(--pb-reveal-w, auto);
   min-width: 0;
   overflow: hidden;
   opacity: 0;
   pointer-events: none;
-  transform: translate3d(-12px, 0, 0) scale(0.88);
+  transform: translate3d(-10px, 0, 0) scale(0.95);
   transform-origin: left center;
+  will-change: transform, opacity;
   transition:
-    opacity 0.16s ease,
-    transform 0.36s cubic-bezier(0.28, 1.20, 0.42, 1);
+    opacity 0.15s ease-out,
+    transform 0.26s cubic-bezier(0.32, 0.08, 0.24, 1);
 }
 
 html #bottomDock .tier2-row .t2-playback-pill.is-playback-open .t2-playback-reveal {
@@ -8133,8 +8141,8 @@ html #bottomDock .tier2-row .t2-playback-pill.is-playback-open .t2-playback-reve
   pointer-events: auto;
   transform: translate3d(0, 0, 0) scale(1);
   transition:
-    opacity 0.20s ease 0.05s,
-    transform 0.42s cubic-bezier(0.26, 1.26, 0.38, 1) 0.02s;
+    opacity 0.24s ease-out 0.07s,
+    transform 0.52s var(--pb-ease-open) 0.02s;
 }
 
 /* Perimeter outline handled natively via --dock-glass-shadow inset hairline (zero mask-quantization mismatch) */
@@ -8511,27 +8519,23 @@ html:not(.t2-collapsed) #bottomDock .tier2-row .t2-playback-pill {
   height: 60px;
   min-height: 60px;
   width: 60px;
-  min-width: 60px;
+  min-width: 52px;
   border-radius: 30px;
   padding: 0 7px;
   gap: 0;
   transition:
-    width 0.44s cubic-bezier(0.28, 1.22, 0.42, 1),
-    padding 0.32s cubic-bezier(0.28, 1.18, 0.42, 1),
-    gap 0.32s cubic-bezier(0.28, 1.18, 0.42, 1),
+    width 0.48s var(--pb-ease-close),
     height 0.30s cubic-bezier(0.22, 1, 0.36, 1),
     background-color 0.28s ease,
     box-shadow 0.28s ease;
 }
 
 html:not(.t2-collapsed) #bottomDock .tier2-row .t2-playback-pill.is-playback-open {
-  width: 100%;
-  padding: 0 18px 0 7px;
-  gap: 4px;
+  width: var(--pb-open-w, 100%);
+  padding: 0 7px;
+  gap: 0;
   transition:
-    width 0.46s cubic-bezier(0.26, 1.28, 0.38, 1),
-    padding 0.34s cubic-bezier(0.26, 1.20, 0.38, 1),
-    gap 0.34s cubic-bezier(0.26, 1.20, 0.38, 1),
+    width 0.54s var(--pb-ease-open),
     height 0.30s cubic-bezier(0.22, 1, 0.36, 1),
     background-color 0.28s ease,
     box-shadow 0.28s ease;
@@ -8539,6 +8543,7 @@ html:not(.t2-collapsed) #bottomDock .tier2-row .t2-playback-pill.is-playback-ope
 
 html:not(.t2-collapsed) #bottomDock .tier2-row .t2-playback-reveal {
   gap: 8px;
+  padding: 0 11px 0 4px;
 }
 
 html:not(.t2-collapsed) #bottomDock .tier2-row .t2-persona {
@@ -8642,9 +8647,9 @@ html:not(.t2-collapsed) body:not(.kb-chat-open):not(.mic-recording):not(.mic-tra
     height: 44px;
     min-height: 44px;
   }
-  html:not(.t2-collapsed) #bottomDock .tier2-row .t2-playback-pill.is-playback-open {
-    padding: 0 14px 0 7px;
-    gap: 3px;
+  html:not(.t2-collapsed) #bottomDock .tier2-row .t2-playback-reveal {
+    gap: 6px;
+    padding: 0 7px 0 3px;
   }
   html:not(.t2-collapsed) #bottomDock .tier2-row .t2-scrub-play {
     width: 40px;
@@ -10238,10 +10243,10 @@ html.cs-override .mic-cancel-pill:active .rec-screen-hint {
 
 .top-header .gmt-level {
   font-family: var(--chat-font-sans);
-  font-size: 15px;
+  font-size: 16px;
   line-height: 1.2;
   font-weight: 500;
-  letter-spacing: 0;
+  letter-spacing: -0.012em;
 }
 
 /* AI Response body text (16.5px / 25.5px, 400, 0em tracking for dark Cyrillic/Latin clarity) */
@@ -10606,74 +10611,61 @@ html.cs-override .mic-cancel-pill:active .rec-screen-hint {
 }
 
 /* ==========================================================================
-   DYNAMIC GLASS AMBIENT TEXT-LINE SCATTERING
-   Simulates a soft blurred center line of field text inside floating glass
-   buttons when empty canvas sits behind them; smoothly fades to 0 as real
-   #chatFeed content approaches or when a banner photo is behind the dock.
+   FAKE BACKDROP TEXT LAYER BEHIND FLOATING GLASS BUTTONS
+   Lives strictly between #chatFeed (auto) and #topHeader (30) / #bottomDock (50)
+   so each glass button's native backdrop-filter refracts real center-aligned
+   text glyphs in the chat field's live palette whenever empty canvas sits
+   behind it, then fades smoothly to 0 as real chat content approaches.
    ========================================================================== */
-.top-header .hdr-left-pill,
-.top-header .hdr-newchat-btn,
-#bottomDock .tier2-row .t2-agent-pair,
-#bottomDock .tier2-row .t2-playback-pill,
-#bottomDock .scroll-bottom-btn {
-  --glass-scatter-color: color-mix(in srgb, var(--cs-chat-text, var(--text-chat, #d3d5d9)) 76%, var(--cs-chat-bg, var(--bg, #000000)));
-}
-
-html.has-dock-banner-bg:not(.t2-collapsed) .top-header .hdr-left-pill,
-html.has-dock-banner-bg:not(.t2-collapsed) .top-header .hdr-newchat-btn,
-html.has-dock-banner-bg:not(.t2-collapsed) #bottomDock .scroll-bottom-btn {
-  --glass-scatter-color: color-mix(in srgb, var(--cs-chat-text, var(--text-chat, #d3d5d9)) 68%, var(--dock-banner-chat-bg, #141519));
-}
-
-html.cs-chat-light .top-header .hdr-left-pill,
-html.cs-chat-light .top-header .hdr-newchat-btn,
-html.cs-chat-light #bottomDock .tier2-row .t2-agent-pair,
-html.cs-chat-light #bottomDock .tier2-row .t2-playback-pill,
-html.cs-chat-light #bottomDock .scroll-bottom-btn {
-  --glass-scatter-color: color-mix(in srgb, var(--cs-chat-bg, #ffffff) 24%, #000000);
-}
-
-.top-header .hdr-left-pill .hdr-ico-btn,
-#bottomDock .scroll-bottom-btn svg,
-#bottomDock .tier2-row .t2-agent-pair > *,
-#bottomDock .tier2-row .t2-playback-pill > * {
-  position: relative;
-  z-index: 1;
-}
-
-.top-header .hdr-left-pill::after,
-.top-header .hdr-newchat-btn::after,
-#bottomDock .tier2-row .t2-agent-pair::after,
-#bottomDock .tier2-row .t2-playback-pill::after,
-#bottomDock .scroll-bottom-btn::after {
-  content: "";
+.glass-fake-text-layer {
   position: absolute;
-  inset: 1px;
-  border-radius: inherit;
+  inset: 0;
+  z-index: 20;
   pointer-events: none;
-  z-index: 0;
-  opacity: var(--glass-scatter, 1);
+  overflow: hidden;
   transition: opacity 0.16s ease-out;
-  background:
-    radial-gradient(
-      ellipse 72% 24% at 50% 50%,
-      color-mix(in srgb, var(--glass-scatter-color) 15%, transparent) 0%,
-      color-mix(in srgb, var(--glass-scatter-color) 7%, transparent) 52%,
-      transparent 100%
-    ),
-    radial-gradient(
-      ellipse 96% 54% at 50% 50%,
-      color-mix(in srgb, var(--glass-scatter-color) 6.5%, transparent) 0%,
-      transparent 100%
-    );
 }
 
-html.has-dock-banner-bg:not(.t2-collapsed) #bottomDock .tier2-row .t2-agent-pair::after,
-html.has-dock-banner-bg:not(.t2-collapsed) #bottomDock .tier2-row .t2-playback-pill::after,
-body.hands-free-active .top-header .hdr-left-pill::after,
-body.hands-free-active .top-header .hdr-newchat-btn::after,
-body.hands-free-active #bottomDock .tier2-row .t2-agent-pair::after,
-body.hands-free-active #bottomDock .tier2-row .t2-playback-pill::after,
-body.hands-free-active #bottomDock .scroll-bottom-btn::after {
+body.hands-free-active .glass-fake-text-layer,
+body.mic-recording:not(.hands-free-active) .glass-fake-text-layer,
+body.mic-transcribing:not(.hands-free-active) .glass-fake-text-layer {
   opacity: 0 !important;
+  visibility: hidden !important;
+}
+
+.glass-ft-slot {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 0;
+  height: 0;
+  border-radius: 9999px;
+  overflow: hidden;
+  pointer-events: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  opacity: 0;
+  will-change: opacity;
+  transition: opacity 0.22s ease-out;
+  -webkit-mask-image: linear-gradient(90deg, transparent 0%, #000 18%, #000 82%, transparent 100%);
+  mask-image: linear-gradient(90deg, transparent 0%, #000 18%, #000 82%, transparent 100%);
+}
+
+.glass-ft-slot.is-snap-hide {
+  transition: none;
+}
+
+.glass-ft-line {
+  font-family: var(--chat-font-sans);
+  font-size: 16.5px;
+  line-height: 1;
+  font-weight: 400;
+  letter-spacing: 0;
+  white-space: nowrap;
+  color: var(--cs-chat-text, var(--text-chat, #d3d5d9));
+}
+
+html.cs-chat-light .glass-ft-line {
+  color: color-mix(in srgb, var(--cs-chat-bg, #ffffff) 14%, #000000);
 }
