@@ -1356,9 +1356,9 @@
     panelBg: '#2D2D2D',
     pillBg: '#14141A',
     collapsedBtnBg: '#14141A',
-    composerBg: '#1A1A22',
+    composerBg: '#1B1B20',
     chatBubbleBg: '#191920',
-    chatBubbleBorder: '#191920',
+    chatBubbleBorder: '#30303B',
     personaPickerBg: '#292929',
     voicePickerBg: '#292929',
     noteBg: '#151515',
@@ -1558,23 +1558,34 @@
           String(src.chatBg || '').toUpperCase() === '#000000' &&
           String(src.pillBg || '').toUpperCase() === '#181818' &&
           String(src.composerBg || '').toUpperCase() === '#2D2D2D' &&
-          String(src.chatBubbleBg || '').toUpperCase() === '#1F1F1F')
+          String(src.chatBubbleBg || '').toUpperCase() === '#1F1F1F') ||
+        (Number(src.warmth) === 0 &&
+          Number(src.tint) === 0 &&
+          String(src.chatBg || '').toUpperCase() === '#0B0B0E' &&
+          String(src.pillBg || '').toUpperCase() === '#14141A' &&
+          String(src.composerBg || '').toUpperCase() === '#1A1A22' &&
+          String(src.chatBubbleBg || '').toUpperCase() === '#191920' &&
+          (String(src.chatBubbleBorder || '').toUpperCase() === '#191920' || String(src.chatBubbleBorder || '').toUpperCase() === '#30303B'))
       );
     if (isUntouchedLegacy) {
       return Object.assign({}, COLOR_SCHEME_DEFAULTS);
     }
+    const chatBg = normalizeHexColor(src.chatBg) || COLOR_SCHEME_DEFAULTS.chatBg;
+    const composerBg = normalizeHexColor(src.composerBg) || computeDerivedComposerBg(chatBg);
+    const chatBubbleBg = normalizeHexColor(src.chatBubbleBg) || COLOR_SCHEME_DEFAULTS.chatBubbleBg;
+    const chatBubbleBorder = normalizeHexColor(src.chatBubbleBorder) || computeDerivedChatBubbleBorder(chatBubbleBg);
     return {
       override: Boolean(src.override),
       warmth: clampColorSchemeAxis(src.warmth, COLOR_SCHEME_DEFAULTS.warmth),
       tint: clampColorSchemeAxis(src.tint, COLOR_SCHEME_DEFAULTS.tint),
-      chatBg: normalizeHexColor(src.chatBg) || COLOR_SCHEME_DEFAULTS.chatBg,
+      chatBg,
       menuBg: normalizeHexColor(src.menuBg) || COLOR_SCHEME_DEFAULTS.menuBg,
       panelBg: normalizeHexColor(src.panelBg) || COLOR_SCHEME_DEFAULTS.panelBg,
       pillBg: normalizeHexColor(src.pillBg) || COLOR_SCHEME_DEFAULTS.pillBg,
       collapsedBtnBg: normalizeHexColor(src.collapsedBtnBg) || COLOR_SCHEME_DEFAULTS.collapsedBtnBg,
-      composerBg: normalizeHexColor(src.composerBg) || COLOR_SCHEME_DEFAULTS.composerBg,
-      chatBubbleBg: normalizeHexColor(src.chatBubbleBg) || COLOR_SCHEME_DEFAULTS.chatBubbleBg,
-      chatBubbleBorder: normalizeHexColor(src.chatBubbleBorder) || COLOR_SCHEME_DEFAULTS.chatBubbleBorder,
+      composerBg,
+      chatBubbleBg,
+      chatBubbleBorder,
       personaPickerBg: normalizeHexColor(src.personaPickerBg) || COLOR_SCHEME_DEFAULTS.personaPickerBg,
       voicePickerBg: normalizeHexColor(src.voicePickerBg) || COLOR_SCHEME_DEFAULTS.voicePickerBg,
       noteBg: normalizeHexColor(src.noteBg) || COLOR_SCHEME_DEFAULTS.noteBg,
@@ -1732,6 +1743,90 @@
     ];
   }
 
+  function computeDerivedChatBubbleBorder(bubbleHex) {
+    const rgb = parseHexToRgbTuple(bubbleHex, [25, 25, 32]);
+    const [L, a, b] = rgbTupleToOklab(rgb);
+    const isLight = L > 0.54;
+    const L2 = isLight
+      ? Math.max(0, L - 0.09714)
+      : Math.min(1, Math.max(0.20, L + 0.09714));
+    const chromaScale = L > 0.02 ? Math.min(1.432, Math.max(0.70, L2 / L)) : 1.0;
+    const a2 = a * chromaScale;
+    const b2 = b * chromaScale;
+
+    const l_ = L2 + 0.3963377774 * a2 + 0.2158037573 * b2;
+    const m_ = L2 - 0.1055613458 * a2 - 0.0638541728 * b2;
+    const s_ = L2 - 0.0894841775 * a2 - 1.2914855480 * b2;
+
+    const l = l_ * l_ * l_;
+    const m = m_ * m_ * m_;
+    const s = s_ * s_ * s_;
+
+    const rLin = +4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s;
+    const gLin = -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s;
+    const bLin = -0.0041960863 * l - 0.7034186147 * m + 1.7076147010 * s;
+
+    const toSrgb = (x) => {
+      const c = Math.max(0, Math.min(1, x));
+      const out = c <= 0.0031308 ? 12.92 * c : 1.055 * Math.pow(c, 1 / 2.4) - 0.055;
+      return Math.max(0, Math.min(255, Math.round(out * 255)));
+    };
+    return rgbTupleToHex(toSrgb(rLin), toSrgb(gLin), toSrgb(bLin)).toUpperCase();
+  }
+
+  function computeDerivedOklabSurface(sourceHex, fallbackRgb, opts) {
+    const rgb = parseHexToRgbTuple(sourceHex, fallbackRgb);
+    const [L, a, b] = rgbTupleToOklab(rgb);
+    const isLight = L > 0.54;
+    const L2 = isLight
+      ? Math.max(0, L - opts.lightDelta)
+      : Math.min(1, Math.max(opts.darkFloor, L + opts.darkDelta));
+    const chromaScale = L > 0.02
+      ? Math.min(opts.maxChromaScale, Math.max(opts.minChromaScale, L2 / L))
+      : 1.0;
+    const a2 = a * chromaScale;
+    const b2 = b * chromaScale;
+
+    const l_ = L2 + 0.3963377774 * a2 + 0.2158037573 * b2;
+    const m_ = L2 - 0.1055613458 * a2 - 0.0638541728 * b2;
+    const s_ = L2 - 0.0894841775 * a2 - 1.2914855480 * b2;
+
+    const l = l_ * l_ * l_;
+    const m = m_ * m_ * m_;
+    const s = s_ * s_ * s_;
+
+    const rLin = +4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s;
+    const gLin = -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s;
+    const bLin = -0.0041960863 * l - 0.7034186147 * m + 1.7076147010 * s;
+
+    const toSrgb = (x) => {
+      const c = Math.max(0, Math.min(1, x));
+      const out = c <= 0.0031308 ? 12.92 * c : 1.055 * Math.pow(c, 1 / 2.4) - 0.055;
+      return Math.max(0, Math.min(255, Math.round(out * 255)));
+    };
+    return rgbTupleToHex(toSrgb(rLin), toSrgb(gLin), toSrgb(bLin)).toUpperCase();
+  }
+
+  function computeDerivedComposerBg(chatBgHex) {
+    return computeDerivedOklabSurface(chatBgHex, [11, 11, 14], {
+      darkDelta: 0.072,
+      darkFloor: 0.222,
+      lightDelta: 0.055,
+      minChromaScale: 0.75,
+      maxChromaScale: 1.50
+    });
+  }
+
+  function computeDerivedComposerBorder(composerBgHex) {
+    return computeDerivedOklabSurface(composerBgHex, [27, 27, 32], {
+      darkDelta: 0.082,
+      darkFloor: 0.21,
+      lightDelta: 0.082,
+      minChromaScale: 0.72,
+      maxChromaScale: 1.38
+    });
+  }
+
   function computePanelAnchoredGreyTuple(v255, panelRgb, warmth, tint) {
     const isDefaultPanel = panelRgb[0] === 45 && panelRgb[1] === 45 && panelRgb[2] === 45;
     if (isDefaultPanel) {
@@ -1785,7 +1880,7 @@
   const COLOR_SCHEME_ROOT_VAR_KEYS = [
     '--cs-chat-bg', '--cs-chat-bg-rgb', '--cs-menu-bg', '--cs-menu-bg-rgb',
     '--cs-plaque', '--cs-pill-bg', '--cs-pill-bg-rgb',
-    '--cs-collapsed-btn-bg', '--cs-composer-bg', '--cs-composer-bg-rgb', '--cs-bubble-bg', '--cs-bubble-border',
+    '--cs-collapsed-btn-bg', '--cs-composer-bg', '--cs-composer-bg-rgb', '--cs-composer-border', '--cs-bubble-bg', '--cs-bubble-border',
     '--cs-persona-picker-bg', '--cs-voice-picker-bg',
     '--cs-note-bg', '--cs-note-bubble-bg', '--cs-note-bubble-border', '--cs-note-input-bg', '--cs-note-btn-bg',
     '--cs-rim-width', '--cs-rim-gradient', '--cs-rim-gradient-pill', '--cs-rim-gradient-circle', '--cs-glass-inner-glow', '--cs-composer-glass-inner-glow',
@@ -1847,6 +1942,7 @@
       '--cs-collapsed-btn-bg': s.collapsedBtnBg,
       '--cs-composer-bg': s.composerBg,
       '--cs-composer-bg-rgb': `${composerRgb[0]}, ${composerRgb[1]}, ${composerRgb[2]}`,
+      '--cs-composer-border': computeDerivedComposerBorder(s.composerBg),
       '--cs-bubble-bg': s.chatBubbleBg,
       '--cs-bubble-border': s.chatBubbleBorder,
       '--cs-persona-picker-bg': s.personaPickerBg,
@@ -5652,7 +5748,7 @@
     clampTtsServerSpeed, clampTtsTemperature, clampTtsTopP, clampTtsTopK,
     normalizeTtsSeed, normalizeAiHistoryAccess, normalizeAiPersonaAccess, clampAutoBackupIntervalMin, clampAutoBackupMaxFiles,
     normalizePinMode, getPinDigitLength, normalizePinHash, hashPinCode, sha256BytesHex, isPinLockActive, syncPinLockCacheFlag,
-    clampColorSchemeAxis, clampColorSchemeRimWidth, clampColorSchemeBevelWidth, clampColorSchemePercent, normalizeColorSchemeRimStyle, normalizeColorSchemeBgEdgeMode, normalizeColorScheme, buildColorSchemeCssVars, applyColorScheme,
+    clampColorSchemeAxis, clampColorSchemeRimWidth, clampColorSchemeBevelWidth, clampColorSchemePercent, normalizeColorSchemeRimStyle, normalizeColorSchemeBgEdgeMode, computeDerivedChatBubbleBorder, computeDerivedComposerBg, computeDerivedComposerBorder, normalizeColorScheme, buildColorSchemeCssVars, applyColorScheme,
     normalizeColorSchemePreset, normalizeColorSchemePresets, buildColorSchemePresetExportPayload, parseColorSchemePresetFile,
     clampHandsFreePauseSec, clampMicSensitivity, getMicSensitivityLabel, normalizeHandsFreeButton, normalizeHandsFreeSecondaryButton, getHandsFreeButtonLabel,
     generatePersonaId, normalizePersonaMode, normalizeTtsSpeechMode, getActiveSpeechMode, clampLoreTokenBudget, clampLoreStickyTurns,

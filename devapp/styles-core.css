@@ -6337,8 +6337,8 @@ html.cs-composer-light .cap-btn.send-btn {
 
 .cap-btn.send-btn .send-icon-stage {
   position: relative;
-  width: 22px;
-  height: 22px;
+  width: 24px;
+  height: 24px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -6348,11 +6348,11 @@ html.cs-composer-light .cap-btn.send-btn {
 .cap-btn.send-btn .send-ico {
   position: absolute;
   inset: 0;
-  width: 22px;
-  height: 22px;
+  width: 24px;
+  height: 24px;
   stroke: currentColor;
   fill: none;
-  stroke-width: 1.95;
+  stroke-width: 1.85;
   stroke-linecap: round;
   stroke-linejoin: round;
   opacity: 0;
@@ -6365,12 +6365,12 @@ html.cs-composer-light .cap-btn.send-btn {
 }
 
 .cap-btn.send-btn .send-ico-hf {
-  stroke-width: 1.9;
+  stroke-width: 1.85;
   transform: scale(0.42) translateY(-3px) rotate(-12deg);
 }
 
 .cap-btn.send-btn .send-ico-arrow {
-  stroke-width: 2.05;
+  stroke-width: 1.95;
   transform: scale(0.42) translateY(5px);
 }
 
@@ -7454,13 +7454,13 @@ html.cs-override .fab-cluster.is-preview-mode:not([data-fab-dir="static"]) .fab-
   --dock-rim-span-w: calc(100vw - 32px);
   --dock-glass-rim-local: linear-gradient(
     135deg,
-    rgba(255, 255, 255, 0.24) 0%,
-    rgba(255, 255, 255, 0.20) 12%,
-    rgba(255, 255, 255, 0.052) 28%,
+    rgba(255, 255, 255, 0.14) 0%,
+    rgba(255, 255, 255, 0.105) 14%,
+    rgba(255, 255, 255, 0.042) 32%,
     rgba(255, 255, 255, 0.016) 50%,
-    rgba(255, 255, 255, 0.044) 72%,
-    rgba(255, 255, 255, 0.145) 88%,
-    rgba(255, 255, 255, 0.175) 100%
+    rgba(255, 255, 255, 0.040) 70%,
+    rgba(255, 255, 255, 0.10) 88%,
+    rgba(255, 255, 255, 0.12) 100%
   );
   --dock-glass-rim: linear-gradient(
     112deg,
@@ -8084,40 +8084,48 @@ html #bottomDock .tier2-row .t2-playback-pill {
   transition: background-color 0.28s ease, box-shadow 0.28s ease;
 }
 
+/* Dynamic Island-style spring expand/collapse on #t2PlaybackPill with balanced optical spacing */
 html #bottomDock .tier2-row .t2-playback-pill {
   flex: 0 0 auto;
   width: 42px;
   min-width: 39px;
   gap: 0;
   padding: 0 3px;
+  will-change: width;
   transition:
-    width 0.34s cubic-bezier(0.34, 1.28, 0.64, 1),
-    padding 0.24s ease,
-    gap 0.24s ease,
+    width 0.44s cubic-bezier(0.28, 1.22, 0.42, 1),
+    padding 0.32s cubic-bezier(0.28, 1.18, 0.42, 1),
+    gap 0.32s cubic-bezier(0.28, 1.18, 0.42, 1),
     background-color 0.28s ease,
     box-shadow 0.28s ease;
 }
 
 html #bottomDock .tier2-row .t2-playback-pill.is-playback-open {
   width: 100%;
-  padding: 0 11px 0 3px;
-  gap: 2px;
+  padding: 0 15px 0 3px;
+  gap: 0;
+  transition:
+    width 0.46s cubic-bezier(0.26, 1.28, 0.38, 1),
+    padding 0.34s cubic-bezier(0.26, 1.20, 0.38, 1),
+    gap 0.34s cubic-bezier(0.26, 1.20, 0.38, 1),
+    background-color 0.28s ease,
+    box-shadow 0.28s ease;
 }
 
 html #bottomDock .tier2-row .t2-playback-reveal {
   display: flex;
   align-items: center;
-  gap: 5px;
+  gap: 6px;
   flex: 1 1 auto;
   min-width: 0;
   overflow: hidden;
   opacity: 0;
   pointer-events: none;
-  transform: translate3d(-10px, 0, 0) scale(0.92);
+  transform: translate3d(-12px, 0, 0) scale(0.88);
   transform-origin: left center;
   transition:
-    opacity 0.14s ease,
-    transform 0.28s cubic-bezier(0.34, 1.28, 0.64, 1);
+    opacity 0.16s ease,
+    transform 0.36s cubic-bezier(0.28, 1.20, 0.42, 1);
 }
 
 html #bottomDock .tier2-row .t2-playback-pill.is-playback-open .t2-playback-reveal {
@@ -8125,8 +8133,8 @@ html #bottomDock .tier2-row .t2-playback-pill.is-playback-open .t2-playback-reve
   pointer-events: auto;
   transform: translate3d(0, 0, 0) scale(1);
   transition:
-    opacity 0.18s ease 0.04s,
-    transform 0.32s cubic-bezier(0.34, 1.28, 0.64, 1) 0.02s;
+    opacity 0.20s ease 0.05s,
+    transform 0.42s cubic-bezier(0.26, 1.26, 0.38, 1) 0.02s;
 }
 
 /* Perimeter outline handled natively via --dock-glass-shadow inset hairline (zero mask-quantization mismatch) */
@@ -8150,8 +8158,8 @@ html #bottomDock .tier2-row .t2-audio {
 }
 
 html #bottomDock .tier2-row .t2-audio {
-  width: 38px;
-  min-width: 38px;
+  width: 36px;
+  min-width: 36px;
 }
 
 html #bottomDock .tier2-row .t2-persona::before,
@@ -8262,10 +8270,15 @@ html #bottomDock .tier2-row .tier2-btn.t2-mode-pill.t2-autotts::after {
 
 html #bottomDock .tier2-row .tier2-btn.t2-mode-pill.t2-autotts .t2-autotts-waves,
 html #bottomDock .tier2-row .tier2-btn.t2-mode-pill.t2-autotts .t2-autotts-x {
-  transform-origin: 17.8px 12px;
+  transform-origin: 17.7px 12px;
   transition:
     opacity 0.16s ease,
     transform 0.30s cubic-bezier(0.34, 1.48, 0.64, 1);
+}
+
+html #bottomDock .tier2-row .tier2-btn.t2-mode-pill.t2-autotts .t2-autotts-x path {
+  fill: currentColor;
+  stroke: none;
 }
 
 html #bottomDock .tier2-row .tier2-btn.t2-mode-pill.t2-autotts:not(.is-active) .t2-autotts-waves {
@@ -8389,18 +8402,20 @@ body.hands-free-active.hf-input-locked #scrubPlayBtn {
   pointer-events: none !important;
 }
 
-/* Bottom Composer Capsule: flat matte Apple iOS input field */
+/* Bottom Composer Capsule: flat matte Apple iOS input field derived from chat background */
 html body:not(.mic-recording):not(.mic-transcribing) #bottomDock .composer-capsule {
+  --composer-surface: var(--cs-composer-bg, color-mix(in oklab, var(--bg, #000000) 88%, #ffffff));
+  --composer-border: var(--cs-composer-border, color-mix(in oklab, var(--composer-surface) 89%, #ffffff));
   overflow: hidden;
-  background-color: #1C1C1E;
+  background-color: var(--composer-surface);
   background-image: none;
   backdrop-filter: none;
   -webkit-backdrop-filter: none;
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.08);
+  box-shadow: inset 0 0 0 1px var(--composer-border);
 }
 
 html body:not(.mic-recording):not(.mic-transcribing) #bottomDock .composer-capsule.is-mic-armed {
-  background-color: #262629;
+  background-color: color-mix(in oklab, var(--composer-surface, #1B1B20) 88%, #ffffff);
 }
 
 html body:not(.mic-recording):not(.mic-transcribing) #bottomDock .composer-capsule::before,
@@ -8501,9 +8516,9 @@ html:not(.t2-collapsed) #bottomDock .tier2-row .t2-playback-pill {
   padding: 0 4px;
   gap: 0;
   transition:
-    width 0.34s cubic-bezier(0.34, 1.28, 0.64, 1),
-    padding 0.24s ease,
-    gap 0.24s ease,
+    width 0.44s cubic-bezier(0.28, 1.22, 0.42, 1),
+    padding 0.32s cubic-bezier(0.28, 1.18, 0.42, 1),
+    gap 0.32s cubic-bezier(0.28, 1.18, 0.42, 1),
     height 0.30s cubic-bezier(0.22, 1, 0.36, 1),
     background-color 0.28s ease,
     box-shadow 0.28s ease;
@@ -8511,12 +8526,19 @@ html:not(.t2-collapsed) #bottomDock .tier2-row .t2-playback-pill {
 
 html:not(.t2-collapsed) #bottomDock .tier2-row .t2-playback-pill.is-playback-open {
   width: 100%;
-  padding: 0 14px 0 4px;
-  gap: 4px;
+  padding: 0 20px 0 4px;
+  gap: 0;
+  transition:
+    width 0.46s cubic-bezier(0.26, 1.28, 0.38, 1),
+    padding 0.34s cubic-bezier(0.26, 1.20, 0.38, 1),
+    gap 0.34s cubic-bezier(0.26, 1.20, 0.38, 1),
+    height 0.30s cubic-bezier(0.22, 1, 0.36, 1),
+    background-color 0.28s ease,
+    box-shadow 0.28s ease;
 }
 
 html:not(.t2-collapsed) #bottomDock .tier2-row .t2-playback-reveal {
-  gap: 6px;
+  gap: 8px;
 }
 
 html:not(.t2-collapsed) #bottomDock .tier2-row .t2-persona {
@@ -8590,13 +8612,15 @@ html:not(.t2-collapsed) #bottomDock .tier2-row .t2-audio-bar {
   height: 21px;
 }
 
-/* Flat matte extracted-color composer capsule in banner mode (Apple iOS flat input) */
+/* Flat matte extracted-color composer capsule in banner mode (derived surface & border) */
 html:not(.t2-collapsed) body:not(.kb-chat-open):not(.mic-recording):not(.mic-transcribing) #bottomDock .composer-capsule {
-  background-color: color-mix(in srgb, var(--dock-banner-chat-bg, #1C1C1E) 76%, #09090B);
+  --composer-surface: color-mix(in oklab, var(--dock-banner-chat-bg, #141519) 90%, #ffffff);
+  --composer-border: color-mix(in oklab, var(--composer-surface) 88%, #ffffff);
+  background-color: var(--composer-surface);
   background-image: none;
   backdrop-filter: none;
   -webkit-backdrop-filter: none;
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.10);
+  box-shadow: inset 0 0 0 1px var(--composer-border);
 }
 
 html:not(.t2-collapsed) body:not(.kb-chat-open):not(.mic-recording):not(.mic-transcribing) #bottomDock .composer-capsule.is-mic-armed {
@@ -9970,21 +9994,25 @@ html.cs-override .header-burger-menu {
   background-color: rgba(19, 20, 28, 0.57);
 }
 
-/* Flat matte Apple iOS composer surface in color scheme override */
+/* Flat matte Apple iOS composer surface in color scheme override (derived from chatBg + derived border) */
 html.cs-override:not(.cs-composer-light) body:not(.mic-recording):not(.mic-transcribing) #bottomDock .composer-capsule {
-  background-color: var(--cs-composer-bg, #1C1C1E);
+  --composer-surface: var(--cs-composer-bg, #1B1B20);
+  --composer-border: var(--cs-composer-border, #2F2F36);
+  background-color: var(--composer-surface);
   background-image: none;
   backdrop-filter: none;
   -webkit-backdrop-filter: none;
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.08);
+  box-shadow: inset 0 0 0 1px var(--composer-border);
 }
 
 html.cs-override.cs-composer-light body:not(.mic-recording):not(.mic-transcribing) #bottomDock .composer-capsule {
-  background-color: var(--cs-composer-bg, #E9E9EE);
+  --composer-surface: var(--cs-composer-bg, #E0E0E4);
+  --composer-border: var(--cs-composer-border, #C5C5C9);
+  background-color: var(--composer-surface);
   background-image: none;
   backdrop-filter: none;
   -webkit-backdrop-filter: none;
-  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.08);
+  box-shadow: inset 0 0 0 1px var(--composer-border);
 }
 
 html.cs-override:not(.cs-composer-light) body:not(.mic-recording):not(.mic-transcribing) #bottomDock .composer-capsule.is-mic-armed {
@@ -9996,7 +10024,7 @@ html.cs-override #bottomDock .scroll-bottom-btn:active {
   background-color: rgba(35, 37, 49, 0.48);
 }
 
-/* Balanced liquid-glass rim (specular lobes for floating pills & circles) */
+/* Subtle liquid-glass rim (restrained specular lobes so borders stay thin and natural) */
 html.cs-override #bottomDock .tier2-row .t2-agent-pair::before,
 html.cs-override #bottomDock .tier2-row .t2-playback-pill::before,
 html.cs-override #bottomDock .scroll-bottom-btn::before,
@@ -10008,29 +10036,29 @@ html.cs-override .header-burger-menu::before {
   position: absolute;
   inset: 0;
   border-radius: inherit;
-  padding: 0.95px;
+  padding: 0.75px;
   pointer-events: none;
   z-index: 3;
   background:
     radial-gradient(
-      ellipse 39% 77% at 11% 8%,
-      rgba(255, 255, 255, 0.40) 0%,
-      rgba(235, 243, 255, 0.145) 45%,
+      ellipse 34% 68% at 12% 10%,
+      rgba(255, 255, 255, 0.18) 0%,
+      rgba(235, 243, 255, 0.065) 45%,
       rgba(255, 255, 255, 0) 100%
     ),
     radial-gradient(
-      ellipse 35% 71% at 89% 92%,
-      rgba(220, 234, 255, 0.265) 0%,
-      rgba(220, 234, 255, 0.088) 48%,
+      ellipse 32% 64% at 88% 90%,
+      rgba(220, 234, 255, 0.15) 0%,
+      rgba(220, 234, 255, 0.05) 48%,
       rgba(255, 255, 255, 0) 100%
     ),
     linear-gradient(
       135deg,
-      rgba(255, 255, 255, 0.21) 0%,
-      rgba(255, 255, 255, 0.068) 24%,
+      rgba(255, 255, 255, 0.13) 0%,
+      rgba(255, 255, 255, 0.052) 26%,
       rgba(255, 255, 255, 0.022) 50%,
-      rgba(255, 255, 255, 0.064) 76%,
-      rgba(255, 255, 255, 0.165) 100%
+      rgba(255, 255, 255, 0.050) 74%,
+      rgba(255, 255, 255, 0.115) 100%
     );
   -webkit-mask:
     linear-gradient(#fff 0 0) content-box,
@@ -10042,30 +10070,28 @@ html.cs-override .header-burger-menu::before {
   mask-composite: exclude;
 }
 
-
-
 html.cs-override .top-header .hdr-newchat-btn::before,
 html.cs-override #bottomDock .scroll-bottom-btn::before {
   background:
     radial-gradient(
-      circle 61% at 18% 14%,
-      rgba(255, 255, 255, 0.43) 0%,
-      rgba(235, 243, 255, 0.16) 46%,
+      circle 54% at 20% 16%,
+      rgba(255, 255, 255, 0.20) 0%,
+      rgba(235, 243, 255, 0.07) 46%,
       rgba(255, 255, 255, 0) 100%
     ),
     radial-gradient(
-      circle 55% at 82% 86%,
-      rgba(220, 234, 255, 0.28) 0%,
-      rgba(220, 234, 255, 0.10) 48%,
+      circle 50% at 80% 84%,
+      rgba(220, 234, 255, 0.16) 0%,
+      rgba(220, 234, 255, 0.055) 48%,
       rgba(255, 255, 255, 0) 100%
     ),
     linear-gradient(
       135deg,
-      rgba(255, 255, 255, 0.21) 0%,
-      rgba(255, 255, 255, 0.068) 26%,
-      rgba(255, 255, 255, 0.026) 50%,
-      rgba(255, 255, 255, 0.068) 74%,
-      rgba(255, 255, 255, 0.165) 100%
+      rgba(255, 255, 255, 0.13) 0%,
+      rgba(255, 255, 255, 0.052) 26%,
+      rgba(255, 255, 255, 0.024) 50%,
+      rgba(255, 255, 255, 0.052) 74%,
+      rgba(255, 255, 255, 0.115) 100%
     );
 }
 
