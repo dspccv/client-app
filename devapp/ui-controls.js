@@ -1754,6 +1754,7 @@
      1B. TIER-2 GRAPHITE PILL VERTICAL SWIPE COLLAPSE / EXPAND
      ========================================================================= */
   const TIER2_COLLAPSED_STORAGE_KEY = 'OpenRouterPWA_Tier2Collapsed_v1';
+  const HERO_COMPACT_STORAGE_KEY = 'OpenRouterPWA_HeroCompact_v1';
   const TIER2_SWIPE_THRESHOLD_PX = 20;
   let tier2Collapsed = document.documentElement.classList.contains('t2-collapsed');
   try {
@@ -1761,6 +1762,14 @@
       tier2Collapsed = true;
     }
   } catch (_) {}
+
+  let heroCompact = document.documentElement.classList.contains('hero-compact');
+  try {
+    if (!heroCompact && !tier2Collapsed && window.localStorage && window.localStorage.getItem(HERO_COMPACT_STORAGE_KEY) === '1') {
+      heroCompact = true;
+    }
+  } catch (_) {}
+  if (tier2Collapsed) heroCompact = false;
 
   let tier2LayoutSyncRaf = null;
   let tier2LayoutSyncUntil = 0;
@@ -2457,8 +2466,58 @@
     }
   }
 
+  function applyHeroCompactState(compact) {
+    const active = Boolean(compact && !tier2Collapsed);
+    document.documentElement.classList.toggle('hero-compact', active);
+    if (heroBannerEl) {
+      heroBannerEl.classList.toggle('is-compact', active);
+    }
+  }
+
+  function setHeroCompact(nextCompact, opts = {}) {
+    const next = Boolean(nextCompact && !tier2Collapsed);
+    const changed = heroCompact !== next;
+    const wasAtFeedBottom = Boolean(
+      changed && chatFeed &&
+      (chatFeed.scrollHeight - chatFeed.scrollTop - chatFeed.clientHeight) <= 36
+    );
+
+    if (changed && state.openPopover && ui.closePopover) {
+      ui.closePopover();
+    }
+
+    heroCompact = next;
+
+    if (opts.persist !== false) {
+      try {
+        if (window.localStorage) {
+          window.localStorage.setItem(HERO_COMPACT_STORAGE_KEY, next ? '1' : '0');
+        }
+      } catch (_) {}
+    }
+
+    applyHeroCompactState(next);
+
+    if (changed) {
+      muteGlassTargetsDuringMotion(['hdrLeft', 'hdrNew'], 340);
+      if (bus && typeof bus.emit === 'function') {
+        bus.emit('hero:compact', { compact: next });
+      }
+      if (!opts.silent) {
+        try {
+          if (navigator.vibrate) navigator.vibrate(10);
+        } catch (_) {}
+        scheduleTier2PanelSync(360, wasAtFeedBottom);
+      } else {
+        syncFloatingPanelsPosition();
+        updateScrollBottomBtn();
+      }
+    }
+  }
+
   function applyTier2CollapsedState(collapsed) {
     document.documentElement.classList.toggle('t2-collapsed', collapsed);
+    applyHeroCompactState(collapsed ? false : heroCompact);
     if (tier2Row) {
       tier2Row.classList.toggle('is-collapsed', collapsed);
       if (collapsed) {
@@ -2486,6 +2545,16 @@
     }
 
     tier2Collapsed = next;
+    if (next && heroCompact) {
+      heroCompact = false;
+      if (opts.persist !== false) {
+        try {
+          if (window.localStorage) {
+            window.localStorage.setItem(HERO_COMPACT_STORAGE_KEY, '0');
+          }
+        } catch (_) {}
+      }
+    }
 
     if (opts.persist !== false) {
       try {
@@ -2784,11 +2853,11 @@
   }
 
   if (heroBannerEl) {
-    const HERO_SWIPE_COLLAPSE_PX = 28;
+    const HERO_SWIPE_THRESHOLD_PX = 26;
     let heroSwipePtrId = null;
     let heroStartX = 0;
     let heroStartY = 0;
-    let heroLockedDown = false;
+    let heroLockedAxis = false;
     let heroSwipeTriggered = false;
     let heroSuppressClickUntil = 0;
 
@@ -2797,7 +2866,7 @@
         heroSuppressClickUntil = Date.now() + 450;
       }
       heroSwipePtrId = null;
-      heroLockedDown = false;
+      heroLockedAxis = false;
       heroSwipeTriggered = false;
       heroBannerEl.classList.remove('is-swiping');
       heroBannerEl.style.setProperty('--hero-drag-y', '0px');
@@ -2810,7 +2879,7 @@
       heroSwipePtrId = e.pointerId;
       heroStartX = e.clientX;
       heroStartY = e.clientY;
-      heroLockedDown = false;
+      heroLockedAxis = false;
       heroSwipeTriggered = false;
     }, { passive: true });
 
@@ -2823,41 +2892,58 @@
       const absX = Math.abs(dx);
       const absY = Math.abs(dy);
 
-      if (!heroLockedDown) {
+      const canSwipeUp = !heroCompact;
+      const canSwipeDown = true;
+
+      if (!heroLockedAxis) {
         if (absX > 10 && absX >= absY) {
           resetHeroSwipe(false);
           return;
         }
-        if (dy < 6 || absY <= absX * 1.15) return;
-        heroLockedDown = true;
+        if (absY < 6 || absY <= absX * 1.15) return;
+        if (dy < 0 && !canSwipeUp) return;
+        if (dy > 0 && !canSwipeDown) return;
+        heroLockedAxis = true;
         heroBannerEl.classList.add('is-swiping');
       }
 
-      if (dy <= 0) {
+      if (dy < 0 && canSwipeUp) {
+        const dragY = Math.max(-18, dy * 0.30);
+        heroBannerEl.style.setProperty('--hero-drag-y', `${dragY.toFixed(1)}px`);
+        if (dy <= -HERO_SWIPE_THRESHOLD_PX) {
+          heroSwipeTriggered = true;
+          heroSuppressClickUntil = Date.now() + 480;
+          heroBannerEl.classList.remove('is-swiping');
+          heroBannerEl.style.setProperty('--hero-drag-y', '0px');
+          setHeroCompact(true);
+        }
+      } else if (dy > 0 && canSwipeDown) {
+        const dragY = Math.min(24, dy * 0.34);
+        heroBannerEl.style.setProperty('--hero-drag-y', `${dragY.toFixed(1)}px`);
+        if (dy >= HERO_SWIPE_THRESHOLD_PX) {
+          heroSwipeTriggered = true;
+          heroSuppressClickUntil = Date.now() + 480;
+          heroBannerEl.classList.remove('is-swiping');
+          heroBannerEl.style.setProperty('--hero-drag-y', '0px');
+          if (heroCompact) {
+            setHeroCompact(false);
+          } else {
+            setTier2Collapsed(true);
+          }
+        }
+      } else {
         heroBannerEl.style.setProperty('--hero-drag-y', '0px');
-        return;
-      }
-
-      const dragY = Math.min(24, dy * 0.34);
-      heroBannerEl.style.setProperty('--hero-drag-y', `${dragY.toFixed(1)}px`);
-
-      if (dy >= HERO_SWIPE_COLLAPSE_PX) {
-        heroSwipeTriggered = true;
-        heroSuppressClickUntil = Date.now() + 480;
-        heroBannerEl.classList.remove('is-swiping');
-        heroBannerEl.style.setProperty('--hero-drag-y', '0px');
-        setTier2Collapsed(true);
       }
     }, { passive: true });
 
     window.addEventListener('pointerup', (e) => {
       if (heroSwipePtrId === null || e.pointerId !== heroSwipePtrId) return;
-      resetHeroSwipe(heroLockedDown || heroSwipeTriggered);
+      resetHeroSwipe(heroLockedAxis || heroSwipeTriggered);
     }, { passive: true });
 
     window.addEventListener('pointercancel', (e) => {
       if (heroSwipePtrId === null || e.pointerId !== heroSwipePtrId) return;
-      resetHeroSwipe(heroLockedDown || heroSwipeTriggered);
+      resetHeroSwipe(heroLockedAxis || heroSwipeTriggered);
     }, { passive: true });
 
     heroBannerEl.addEventListener('click', (e) => {
@@ -4419,6 +4505,8 @@
     isVoicePickerOpen,
     setTier2Collapsed,
     isTier2Collapsed: () => tier2Collapsed,
+    setHeroCompact,
+    isHeroCompact: () => heroCompact,
     confirm: openConfirmDialog,
     isKbOpen: () => kbOverlayActive,
     isEditScrollAnimating,
