@@ -856,8 +856,144 @@
       lastScrollBtnVisible = shouldShow;
       scrollBottomBtn.classList.toggle('visible', shouldShow);
     }
+    scheduleGlassScatterSync();
     return shouldShow;
   }
+
+  /* =========================================================================
+     DYNAMIC GLASS AMBIENT SCATTERING (FAKE CENTER TEXT LINE <-> REAL CONTENT)
+     Fades simulated center text diffusion on floating glass buttons smoothly
+     to 0 as real #chatFeed content enters their backdrop blur radius.
+     ========================================================================= */
+  const glassScatterTargets = [
+    { el: document.querySelector('#topHeader .hdr-left-pill'), dock: false, scrollBtn: false, last: -1 },
+    { el: document.getElementById('btn-new-chat'), dock: false, scrollBtn: false, last: -1 },
+    { el: document.querySelector('#tier2Row .t2-agent-pair'), dock: true, scrollBtn: false, last: -1 },
+    { el: document.getElementById('t2PlaybackPill'), dock: true, scrollBtn: false, last: -1 },
+    { el: scrollBottomBtn, dock: false, scrollBtn: true, last: -1 }
+  ].filter((t) => Boolean(t.el));
+
+  let glassScatterRafId = null;
+  const GLASS_SCATTER_CHILD_SEL = '.msg-user-card, .msg-note-card, .ai-content, .msg-attachments, .msg-images, .msg-footer, .live-thinking-row';
+
+  function syncGlassAmbientScatter() {
+    if (!chatFeed || glassScatterTargets.length === 0) return;
+    if (
+      state.handsFree ||
+      (drawer && drawer.classList.contains('open')) ||
+      (historyDrawerEl && historyDrawerEl.classList.contains('open')) ||
+      (audioPanel && audioPanel.classList.contains('open')) ||
+      (personaPanel && personaPanel.classList.contains('open'))
+    ) {
+      return;
+    }
+
+    const root = document.documentElement;
+    const isCollapsed = root.classList.contains('t2-collapsed');
+    const isKbChat = document.body.classList.contains('kb-chat-open');
+    const bannerEl = document.getElementById('dockBanner');
+    const dockHasBannerImg = !isCollapsed && Boolean(
+      root.classList.contains('has-dock-banner-bg') ||
+      (bannerEl && bannerEl.classList.contains('has-banner-img'))
+    );
+
+    const activeTargets = [];
+    const writes = [];
+    let minTop = Infinity;
+    let maxBot = -Infinity;
+
+    for (let i = 0; i < glassScatterTargets.length; i++) {
+      const t = glassScatterTargets[i];
+      if (t.dock && (dockHasBannerImg || isKbChat)) {
+        if (t.last !== 0) writes.push([t, 0]);
+        continue;
+      }
+      if (t.scrollBtn && !t.el.classList.contains('visible')) {
+        continue;
+      }
+      const r = t.el.getBoundingClientRect();
+      if (r.width <= 0 || r.height <= 0) continue;
+      activeTargets.push({ t, r, maxCov: 0 });
+      if (r.top < minTop) minTop = r.top;
+      if (r.bottom > maxBot) maxBot = r.bottom;
+    }
+
+    if (activeTargets.length > 0) {
+      const bandTop = minTop - 22;
+      const bandBot = maxBot + 22;
+      const blocks = chatFeed.children;
+
+      const accumulateBox = (cr) => {
+        if (cr.width <= 0 || cr.height <= 0 || cr.bottom <= bandTop || cr.top >= bandBot) return;
+        for (let ti = 0; ti < activeTargets.length; ti++) {
+          const item = activeTargets[ti];
+          if (item.maxCov >= 0.995) continue;
+          const br = item.r;
+          const ovY = Math.min(br.bottom, cr.bottom) - Math.max(br.top, cr.top);
+          if (ovY <= -20) continue;
+          const ovX = Math.min(br.right, cr.right) - Math.max(br.left, cr.left);
+          if (ovX <= -14) continue;
+          const vy = Math.max(0, Math.min(1, (ovY + 20) / 30));
+          const vx = Math.max(0, Math.min(1, (ovX + 14) / 24));
+          const cov = vy * vx;
+          const smooth = cov * cov * (3 - 2 * cov);
+          if (smooth > item.maxCov) item.maxCov = smooth;
+        }
+      };
+
+      for (let bi = 0; bi < blocks.length; bi++) {
+        const blk = blocks[bi];
+        if (!blk || blk.nodeType !== 1) continue;
+        const br = blk.getBoundingClientRect();
+        if (br.width <= 0 || br.height <= 0 || br.bottom <= bandTop || br.top >= bandBot) continue;
+
+        if (blk.classList.contains('msg-block')) {
+          const parts = blk.querySelectorAll(GLASS_SCATTER_CHILD_SEL);
+          if (parts.length > 0) {
+            for (let pi = 0; pi < parts.length; pi++) {
+              accumulateBox(parts[pi].getBoundingClientRect());
+            }
+          } else {
+            accumulateBox(br);
+          }
+        } else {
+          accumulateBox(br);
+        }
+      }
+
+      for (let ti = 0; ti < activeTargets.length; ti++) {
+        const item = activeTargets[ti];
+        const nextVal = Math.round((1 - item.maxCov) * 100) / 100;
+        if (item.t.last < 0 || Math.abs(nextVal - item.t.last) >= 0.02) {
+          writes.push([item.t, nextVal]);
+        }
+      }
+    }
+
+    for (let wi = 0; wi < writes.length; wi++) {
+      const target = writes[wi][0];
+      const val = writes[wi][1];
+      target.last = val;
+      target.el.style.setProperty('--glass-scatter', String(val));
+    }
+  }
+
+  function scheduleGlassScatterSync() {
+    if (glassScatterRafId !== null) return;
+    glassScatterRafId = requestAnimationFrame(() => {
+      glassScatterRafId = null;
+      syncGlassAmbientScatter();
+    });
+  }
+
+  if (typeof MutationObserver === 'function' && chatFeed) {
+    try {
+      const glassFeedMo = new MutationObserver(scheduleGlassScatterSync);
+      glassFeedMo.observe(chatFeed, { childList: true });
+    } catch (_) {}
+  }
+
+  requestAnimationFrame(syncGlassAmbientScatter);
 
   chatFeed.addEventListener('scroll', () => {
     if (scrollBtnRafId) return;
@@ -3225,6 +3361,8 @@
       ? Boolean(forceOpen)
       : Boolean(state.ttsPlayingMsgId);
     t2PlaybackPillEl.classList.toggle('is-playback-open', isOpen);
+    scheduleGlassScatterSync();
+    setTimeout(scheduleGlassScatterSync, 360);
   }
 
   if (bus && typeof bus.on === 'function') {

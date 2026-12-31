@@ -8069,8 +8069,8 @@ html #bottomDock .tier2-row .t2-playback-pill {
   touch-action: none;
   height: 42px;
   min-height: 42px;
-  padding: 0 3px;
-  gap: 3px;
+  padding: 0 5px;
+  gap: 4px;
   flex: 0 0 auto;
   display: inline-flex;
   align-items: center;
@@ -8088,9 +8088,9 @@ html #bottomDock .tier2-row .t2-playback-pill {
 html #bottomDock .tier2-row .t2-playback-pill {
   flex: 0 0 auto;
   width: 42px;
-  min-width: 39px;
+  min-width: 42px;
   gap: 0;
-  padding: 0 3px;
+  padding: 0 5px;
   will-change: width;
   transition:
     width 0.44s cubic-bezier(0.28, 1.22, 0.42, 1),
@@ -8102,8 +8102,8 @@ html #bottomDock .tier2-row .t2-playback-pill {
 
 html #bottomDock .tier2-row .t2-playback-pill.is-playback-open {
   width: 100%;
-  padding: 0 15px 0 3px;
-  gap: 0;
+  padding: 0 15px 0 5px;
+  gap: 4px;
   transition:
     width 0.46s cubic-bezier(0.26, 1.28, 0.38, 1),
     padding 0.34s cubic-bezier(0.26, 1.20, 0.38, 1),
@@ -8146,10 +8146,10 @@ html #bottomDock .tier2-row .t2-playback-pill::before {
 /* Left Pill: Persona + Voice buttons */
 html #bottomDock .tier2-row .t2-persona,
 html #bottomDock .tier2-row .t2-audio {
-  width: 36px;
-  min-width: 36px;
-  height: 36px;
-  min-height: 36px;
+  width: 32px;
+  min-width: 32px;
+  height: 32px;
+  min-height: 32px;
   border-radius: 50%;
   background-color: transparent;
   color: #f2f4f8;
@@ -8158,8 +8158,8 @@ html #bottomDock .tier2-row .t2-audio {
 }
 
 html #bottomDock .tier2-row .t2-audio {
-  width: 36px;
-  min-width: 36px;
+  width: 32px;
+  min-width: 32px;
 }
 
 html #bottomDock .tier2-row .t2-persona::before,
@@ -8212,10 +8212,10 @@ html #bottomDock .tier2-row .t2-modes-pair {
 }
 
 html #bottomDock .tier2-row .t2-scrub-play {
-  width: 36px;
-  min-width: 36px;
-  height: 36px;
-  min-height: 36px;
+  width: 32px;
+  min-width: 32px;
+  height: 32px;
+  min-height: 32px;
   border-radius: 50%;
   background-color: transparent;
   color: #f2f4f8;
@@ -8233,8 +8233,8 @@ html #bottomDock .tier2-row .t2-scrub-play:active {
 }
 
 html #bottomDock .tier2-row .t2-scrub-play svg {
-  width: 18.4px;
-  height: 18.4px;
+  width: 17px;
+  height: 17px;
   filter: none;
 }
 
@@ -8243,10 +8243,10 @@ html #bottomDock .tier2-row .tier2-btn.t2-mode-pill.t2-autotts,
 html #bottomDock .tier2-row .tier2-btn.t2-mode-pill.t2-autotts.is-active {
   position: relative;
   flex-shrink: 0;
-  width: 36px;
-  min-width: 36px;
-  height: 36px;
-  min-height: 36px;
+  width: 32px;
+  min-width: 32px;
+  height: 32px;
+  min-height: 32px;
   border-radius: 50%;
   background-color: transparent;
   backdrop-filter: none;
@@ -8367,15 +8367,15 @@ html #bottomDock .tier2-row .t2-scrub-controls {
   display: none;
 }
 
-/* Preserve exact icon geometry inside 42px pills across both modes */
+/* Preserve balanced icon geometry inside 42px pills across both modes */
 html #bottomDock .tier2-row .t2-persona svg,
 html #bottomDock .tier2-row .t2-audio-icon-stage,
 html #bottomDock .tier2-row .t2-audio svg,
 html #bottomDock .tier2-row .t2-audio-speaker,
 html #bottomDock .tier2-row .t2-autotts svg,
 html #bottomDock .tier2-row .t2-autotts:not(.is-active) svg {
-  width: 23px;
-  height: 23px;
+  width: 21.5px;
+  height: 21.5px;
   stroke-width: 1.85;
   filter: none;
 }
@@ -8386,13 +8386,13 @@ html #bottomDock .tier2-row .t2-audio svg.t2-audio-wave {
 }
 
 html #bottomDock .tier2-row .t2-audio-eq {
-  gap: 2.78px;
+  gap: 2.6px;
   filter: none;
 }
 
 html #bottomDock .tier2-row .t2-audio-bar {
-  width: 2.25px;
-  height: 18.4px;
+  width: 2.15px;
+  height: 17.2px;
 }
 
 /* Hands-Free input lock covers detached #scrubPlayBtn */
@@ -8499,8 +8499,8 @@ html:not(.t2-collapsed) #bottomDock .tier2-row .t2-agent-pair {
   height: 60px;
   min-height: 60px;
   border-radius: 30px;
-  padding: 0 4px;
-  gap: 2px;
+  padding: 0 7px;
+  gap: 4px;
   transition:
     height 0.30s cubic-bezier(0.22, 1, 0.36, 1),
     background-color 0.28s ease,
@@ -8511,9 +8511,9 @@ html:not(.t2-collapsed) #bottomDock .tier2-row .t2-playback-pill {
   height: 60px;
   min-height: 60px;
   width: 60px;
-  min-width: 57px;
+  min-width: 60px;
   border-radius: 30px;
-  padding: 0 4px;
+  padding: 0 7px;
   gap: 0;
   transition:
     width 0.44s cubic-bezier(0.28, 1.22, 0.42, 1),
@@ -8526,8 +8526,8 @@ html:not(.t2-collapsed) #bottomDock .tier2-row .t2-playback-pill {
 
 html:not(.t2-collapsed) #bottomDock .tier2-row .t2-playback-pill.is-playback-open {
   width: 100%;
-  padding: 0 20px 0 4px;
-  gap: 0;
+  padding: 0 18px 0 7px;
+  gap: 4px;
   transition:
     width 0.46s cubic-bezier(0.26, 1.28, 0.38, 1),
     padding 0.34s cubic-bezier(0.26, 1.20, 0.38, 1),
@@ -8542,34 +8542,34 @@ html:not(.t2-collapsed) #bottomDock .tier2-row .t2-playback-reveal {
 }
 
 html:not(.t2-collapsed) #bottomDock .tier2-row .t2-persona {
-  width: 52px;
-  min-width: 52px;
-  height: 52px;
-  min-height: 52px;
+  width: 46px;
+  min-width: 46px;
+  height: 46px;
+  min-height: 46px;
 }
 
 html:not(.t2-collapsed) #bottomDock .tier2-row .t2-audio {
-  width: 48px;
-  min-width: 48px;
-  height: 52px;
-  min-height: 52px;
+  width: 46px;
+  min-width: 46px;
+  height: 46px;
+  min-height: 46px;
 }
 
 html:not(.t2-collapsed) #bottomDock .tier2-row .tier2-btn.t2-mode-pill.t2-autotts,
 html:not(.t2-collapsed) #bottomDock .tier2-row .tier2-btn.t2-mode-pill.t2-autotts:active,
 html:not(.t2-collapsed) #bottomDock .tier2-row .tier2-btn.t2-mode-pill.t2-autotts.is-active,
 html:not(.t2-collapsed) #bottomDock .tier2-row .tier2-btn.t2-mode-pill.t2-autotts.is-active:active {
-  width: 52px;
-  min-width: 52px;
-  height: 52px;
-  min-height: 52px;
-}
-
-html:not(.t2-collapsed) #bottomDock .tier2-row .t2-scrub-play {
   width: 46px;
   min-width: 46px;
   height: 46px;
   min-height: 46px;
+}
+
+html:not(.t2-collapsed) #bottomDock .tier2-row .t2-scrub-play {
+  width: 44px;
+  min-width: 44px;
+  height: 44px;
+  min-height: 44px;
 }
 
 html:not(.t2-collapsed) #bottomDock .tier2-row .t2-scrub-bar {
@@ -8589,8 +8589,8 @@ html:not(.t2-collapsed) #bottomDock .tier2-row .t2-audio svg,
 html:not(.t2-collapsed) #bottomDock .tier2-row .t2-audio-speaker,
 html:not(.t2-collapsed) #bottomDock .tier2-row .t2-autotts svg,
 html:not(.t2-collapsed) #bottomDock .tier2-row .t2-autotts:not(.is-active) svg {
-  width: 26px;
-  height: 26px;
+  width: 24.5px;
+  height: 24.5px;
   stroke-width: 1.85;
 }
 
@@ -8599,17 +8599,17 @@ html:not(.t2-collapsed) #bottomDock .tier2-row .t2-audio svg.t2-audio-wave {
 }
 
 html:not(.t2-collapsed) #bottomDock .tier2-row .t2-scrub-play svg {
-  width: 21.5px;
-  height: 21.5px;
+  width: 20px;
+  height: 20px;
 }
 
 html:not(.t2-collapsed) #bottomDock .tier2-row .t2-audio-eq {
-  gap: 3.15px;
+  gap: 3px;
 }
 
 html:not(.t2-collapsed) #bottomDock .tier2-row .t2-audio-bar {
-  width: 2.55px;
-  height: 21px;
+  width: 2.45px;
+  height: 19.6px;
 }
 
 /* Flat matte extracted-color composer capsule in banner mode (derived surface & border) */
@@ -8633,22 +8633,24 @@ html:not(.t2-collapsed) body:not(.kb-chat-open):not(.mic-recording):not(.mic-tra
     padding: 0 16px;
   }
   html:not(.t2-collapsed) #bottomDock .tier2-row .t2-agent-pair {
-    padding: 0 4px;
-    gap: 0;
-  }
-  html:not(.t2-collapsed) #bottomDock .tier2-row .t2-audio {
-    width: 46px;
-    min-width: 46px;
-  }
-  html:not(.t2-collapsed) #bottomDock .tier2-row .t2-playback-pill.is-playback-open {
-    padding: 0 12px 0 4px;
+    padding: 0 6px;
     gap: 2px;
   }
+  html:not(.t2-collapsed) #bottomDock .tier2-row .t2-audio {
+    width: 44px;
+    min-width: 44px;
+    height: 44px;
+    min-height: 44px;
+  }
+  html:not(.t2-collapsed) #bottomDock .tier2-row .t2-playback-pill.is-playback-open {
+    padding: 0 14px 0 7px;
+    gap: 3px;
+  }
   html:not(.t2-collapsed) #bottomDock .tier2-row .t2-scrub-play {
-    width: 42px;
-    min-width: 42px;
-    height: 42px;
-    min-height: 42px;
+    width: 40px;
+    min-width: 40px;
+    height: 40px;
+    min-height: 40px;
   }
 }
 
@@ -8961,7 +8963,7 @@ html.cs-override .chat-search-bar:not(.is-preview-search) {
 
 .top-header .gmt-level {
   font-size: 17px;
-  font-weight: 400;
+  font-weight: 500;
   color: #a5a6aa;
   letter-spacing: -0.012em;
 }
@@ -10238,7 +10240,7 @@ html.cs-override .mic-cancel-pill:active .rec-screen-hint {
   font-family: var(--chat-font-sans);
   font-size: 15px;
   line-height: 1.2;
-  font-weight: 400;
+  font-weight: 500;
   letter-spacing: 0;
 }
 
@@ -10601,4 +10603,77 @@ html.cs-override .mic-cancel-pill:active .rec-screen-hint {
   font-weight: 500;
   letter-spacing: 0.01em;
   font-variant-numeric: tabular-nums;
+}
+
+/* ==========================================================================
+   DYNAMIC GLASS AMBIENT TEXT-LINE SCATTERING
+   Simulates a soft blurred center line of field text inside floating glass
+   buttons when empty canvas sits behind them; smoothly fades to 0 as real
+   #chatFeed content approaches or when a banner photo is behind the dock.
+   ========================================================================== */
+.top-header .hdr-left-pill,
+.top-header .hdr-newchat-btn,
+#bottomDock .tier2-row .t2-agent-pair,
+#bottomDock .tier2-row .t2-playback-pill,
+#bottomDock .scroll-bottom-btn {
+  --glass-scatter-color: color-mix(in srgb, var(--cs-chat-text, var(--text-chat, #d3d5d9)) 76%, var(--cs-chat-bg, var(--bg, #000000)));
+}
+
+html.has-dock-banner-bg:not(.t2-collapsed) .top-header .hdr-left-pill,
+html.has-dock-banner-bg:not(.t2-collapsed) .top-header .hdr-newchat-btn,
+html.has-dock-banner-bg:not(.t2-collapsed) #bottomDock .scroll-bottom-btn {
+  --glass-scatter-color: color-mix(in srgb, var(--cs-chat-text, var(--text-chat, #d3d5d9)) 68%, var(--dock-banner-chat-bg, #141519));
+}
+
+html.cs-chat-light .top-header .hdr-left-pill,
+html.cs-chat-light .top-header .hdr-newchat-btn,
+html.cs-chat-light #bottomDock .tier2-row .t2-agent-pair,
+html.cs-chat-light #bottomDock .tier2-row .t2-playback-pill,
+html.cs-chat-light #bottomDock .scroll-bottom-btn {
+  --glass-scatter-color: color-mix(in srgb, var(--cs-chat-bg, #ffffff) 24%, #000000);
+}
+
+.top-header .hdr-left-pill .hdr-ico-btn,
+#bottomDock .scroll-bottom-btn svg,
+#bottomDock .tier2-row .t2-agent-pair > *,
+#bottomDock .tier2-row .t2-playback-pill > * {
+  position: relative;
+  z-index: 1;
+}
+
+.top-header .hdr-left-pill::after,
+.top-header .hdr-newchat-btn::after,
+#bottomDock .tier2-row .t2-agent-pair::after,
+#bottomDock .tier2-row .t2-playback-pill::after,
+#bottomDock .scroll-bottom-btn::after {
+  content: "";
+  position: absolute;
+  inset: 1px;
+  border-radius: inherit;
+  pointer-events: none;
+  z-index: 0;
+  opacity: var(--glass-scatter, 1);
+  transition: opacity 0.16s ease-out;
+  background:
+    radial-gradient(
+      ellipse 72% 24% at 50% 50%,
+      color-mix(in srgb, var(--glass-scatter-color) 15%, transparent) 0%,
+      color-mix(in srgb, var(--glass-scatter-color) 7%, transparent) 52%,
+      transparent 100%
+    ),
+    radial-gradient(
+      ellipse 96% 54% at 50% 50%,
+      color-mix(in srgb, var(--glass-scatter-color) 6.5%, transparent) 0%,
+      transparent 100%
+    );
+}
+
+html.has-dock-banner-bg:not(.t2-collapsed) #bottomDock .tier2-row .t2-agent-pair::after,
+html.has-dock-banner-bg:not(.t2-collapsed) #bottomDock .tier2-row .t2-playback-pill::after,
+body.hands-free-active .top-header .hdr-left-pill::after,
+body.hands-free-active .top-header .hdr-newchat-btn::after,
+body.hands-free-active #bottomDock .tier2-row .t2-agent-pair::after,
+body.hands-free-active #bottomDock .tier2-row .t2-playback-pill::after,
+body.hands-free-active #bottomDock .scroll-bottom-btn::after {
+  opacity: 0 !important;
 }
