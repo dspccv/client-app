@@ -1668,6 +1668,8 @@
 
     audioDockBtn.classList.toggle('is-active', isAudio || isVoicePickerOpen());
     personaDockBtn.classList.toggle('is-active', isPersona || isPersonaPickerOpen());
+    const heroInfoBtn = document.getElementById('heroInfoBtn');
+    if (heroInfoBtn) heroInfoBtn.classList.toggle('is-active', isPersona);
 
     const audioCloseBtn = ui.getAudioPanelCloseBtn ? ui.getAudioPanelCloseBtn() : document.getElementById('audioPanelCloseBtn');
     if (isAudio && ui.wasAudioDraftDirty && ui.wasAudioDraftDirty()) {
@@ -2852,6 +2854,16 @@
         e.stopImmediatePropagation();
       }
     }, true);
+
+    const heroInfoBtnEl = document.getElementById('heroInfoBtn');
+    if (heroInfoBtnEl) {
+      heroInfoBtnEl.addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (state.micState !== 'idle' || state.micStarting || state.handsFree) return;
+        if (Date.now() < heroSuppressClickUntil) return;
+        toggleBottomPanel('persona');
+      });
+    }
 
     heroBannerEl.addEventListener('transitionend', (e) => {
       if (e.target !== heroBannerEl || e.propertyName !== 'height') return;

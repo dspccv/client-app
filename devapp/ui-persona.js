@@ -3183,7 +3183,7 @@
 
 
   const MAX_PILL_BG_LIGHT_CACHE = 16;
-  const BANNER_CACHE_VER = 2;
+  const BANNER_CACHE_VER = 3;
   const BANNER_CACHE_PREFIX = 'bannerCache:';
   const BANNER_CACHE_INDEX_KEY = 'bannerCache:index';
   const BANNER_TAME_MAX_DIM = 960;
@@ -3563,7 +3563,23 @@
   }
 
   function extractBannerToneFromImage(img, nw, nh) {
-    const pos = (nw / nh) < 0.95 ? 'center 12%' : 'center 20%';
+    const posY = (nw / nh) < 0.95 ? 0.14 : 0.20;
+    const pos = (nw / nh) < 0.95 ? 'center 14%' : 'center 20%';
+    // Sample strictly the visible hero banner crop (~390x264 => AR ~1.48) so the lower seam matches on-screen melt
+    const targetAr = 390 / 264;
+    const srcAr = nw / Math.max(1, nh);
+    let sx = 0;
+    let sy = 0;
+    let sw = nw;
+    let sh = nh;
+    if (srcAr > targetAr) {
+      sw = nh * targetAr;
+      sx = (nw - sw) * 0.5;
+    } else {
+      sh = nw / targetAr;
+      sy = Math.max(0, (nh - sh) * posY);
+    }
+
     const cw = 36;
     const ch = 36;
     const canvas = document.createElement('canvas');
@@ -3572,134 +3588,148 @@
     const ctx = canvas.getContext('2d', { willReadFrequently: true });
     ctx.fillStyle = '#141519';
     ctx.fillRect(0, 0, cw, ch);
-    ctx.drawImage(img, 0, 0, nw, nh, 0, 0, cw, ch);
+    ctx.drawImage(img, sx, sy, sw, sh, 0, 0, cw, ch);
     const data = ctx.getImageData(0, 0, cw, ch).data;
     canvas.width = 0;
     canvas.height = 0;
 
+    // Apple Music perimeter background sampler:
+    // Side strips (outer ~17% left & right) isolate true backdrop behind centered portrait subject;
+    // Lower ~28% band matches the progressive blur melt seam into the full-screen chat canvas.
+    const sideLs = [];
+    const botLs = [];
+    const samples = [];
     const N_BINS = 24;
-    const bins = new Float64Array(N_BINS);
-    const pxA = new Float32Array(cw * ch);
-    const pxB = new Float32Array(cw * ch);
-    const pxC = new Float32Array(cw * ch);
-    const pxH = new Float32Array(cw * ch);
-    let lSum = 0;
-    let sceneCSum = 0;
-    let sceneASum = 0;
-    let sceneBSum = 0;
+    const hBins = new Float64Array(N_BINS);
+    let wSum = 0;
+    let aSum = 0;
+    let bSum = 0;
+    let cSum = 0;
 
     for (let y = 0; y < ch; y++) {
-      const topW = y < 12 ? 1.35 : 1.0;
+      const inBot = y >= 26;
       for (let x = 0; x < cw; x++) {
-        const p = y * cw + x;
-        const idx = p * 4;
+        const inSide = x < 6 || x >= cw - 6;
+        if (!inSide && !inBot) continue;
+        const w = (inSide && inBot) ? 2.6 : (inSide ? 1.8 : 1.5);
+        const idx = (y * cw + x) * 4;
         const lab = rgbToOklabTriple(data[idx], data[idx + 1], data[idx + 2]);
         const L = lab[0];
         const a = lab[1];
         const b = lab[2];
         const C = Math.hypot(a, b);
         const H = Math.atan2(b, a);
-        pxA[p] = a;
-        pxB[p] = b;
-        pxC[p] = C;
-        pxH[p] = H;
-        lSum += L;
-        sceneCSum += C;
-        sceneASum += a;
-        sceneBSum += b;
-        if (C >= 0.014) {
-          const edgeW = (x < 7 || x >= cw - 7) ? 1.25 : 1.0;
-          const lW = (L >= 0.08 && L <= 0.92) ? 1.0 : 0.55;
+        if (inSide) sideLs.push(L);
+        if (inBot) botLs.push(L);
+        samples.push(L, a, b, C, H, w);
+        wSum += w;
+        aSum += a * w;
+        bSum += b * w;
+        cSum += C * w;
+        if (C >= 0.012) {
           const bi = Math.floor(((H + Math.PI) / (2 * Math.PI)) * N_BINS) % N_BINS;
-          bins[(bi + N_BINS) % N_BINS] += topW * edgeW * lW * Math.pow(C, 0.95);
+          hBins[(bi + N_BINS) % N_BINS] += w * Math.pow(C, 0.9);
         }
       }
     }
 
+    sideLs.sort((u, v) => u - v);
+    botLs.sort((u, v) => u - v);
+    const sideMedL = sideLs.length ? sideLs[sideLs.length >> 1] : 0.16;
+    const botMedL = botLs.length ? botLs[botLs.length >> 1] : sideMedL;
+
+    const rawL = sideMedL < 0.18
+      ? (0.80 * sideMedL + 0.20 * Math.min(sideMedL + 0.08, botMedL))
+      : (0.45 * sideMedL + 0.55 * botMedL);
+
+    let botL;
+    if (rawL <= 0.12) {
+      botL = Math.max(0.025, rawL * 0.72);
+    } else if (rawL <= 0.46) {
+      botL = rawL;
+    } else {
+      botL = 0.46 + 0.032 * (1 - Math.exp(-(rawL - 0.46) / 0.16));
+    }
+    botL = Math.max(0.025, Math.min(0.492, botL));
+
+    const meanA = wSum > 1e-6 ? aSum / wSum : 0;
+    const meanB = wSum > 1e-6 ? bSum / wSum : 0;
+    const meanC = wSum > 1e-6 ? cSum / wSum : 0;
+
     let peakBin = 0;
     let peakVal = -1;
     for (let i = 0; i < N_BINS; i++) {
-      const sm = 0.22 * bins[(i - 1 + N_BINS) % N_BINS] + 0.56 * bins[i] + 0.22 * bins[(i + 1) % N_BINS];
+      const sm = 0.22 * hBins[(i - 1 + N_BINS) % N_BINS] + 0.56 * hBins[i] + 0.22 * hBins[(i + 1) % N_BINS];
       if (sm > peakVal) {
         peakVal = sm;
         peakBin = i;
       }
     }
     const peakAngle = ((peakBin + 0.5) / N_BINS) * 2 * Math.PI - Math.PI;
-    const avgL = Math.max(0, Math.min(1, lSum / (cw * ch)));
-    const meanSceneC = sceneCSum / (cw * ch);
 
-    let wTot = 0;
-    let aTot = 0;
-    let bTot = 0;
-    const maxAngDist = Math.PI / 3;
-    for (let y = 0; y < ch; y++) {
-      const topW = y < 12 ? 1.35 : 1.0;
-      for (let x = 0; x < cw; x++) {
-        const p = y * cw + x;
-        const C = pxC[p];
-        if (C < 0.010) continue;
-        const d = Math.abs(Math.atan2(Math.sin(pxH[p] - peakAngle), Math.cos(pxH[p] - peakAngle)));
-        if (d <= maxAngDist) {
-          const edgeW = (x < 7 || x >= cw - 7) ? 1.25 : 1.0;
-          const w = topW * edgeW * (0.20 + 4.0 * C) * Math.cos(d * 1.5);
-          aTot += pxA[p] * w;
-          bTot += pxB[p] * w;
-          wTot += w;
-        }
+    let haTot = 0;
+    let hbTot = 0;
+    let hwTot = 0;
+    for (let i = 0; i < samples.length; i += 6) {
+      const a = samples[i + 1];
+      const b = samples[i + 2];
+      const C = samples[i + 3];
+      const H = samples[i + 4];
+      const w = samples[i + 5];
+      if (C < 0.010) continue;
+      const d = Math.abs(Math.atan2(Math.sin(H - peakAngle), Math.cos(H - peakAngle)));
+      if (d <= 0.96) {
+        const ww = w * (0.25 + 4.5 * C) * Math.cos(d * 1.5);
+        haTot += a * ww;
+        hbTot += b * ww;
+        hwTot += ww;
       }
     }
 
     let hue = 0;
-    let effC = 0;
-    if (wTot > 1e-6) {
-      const domA = aTot / wTot;
-      const domB = bTot / wTot;
+    let domC = 0;
+    if (hwTot > 1e-6) {
+      const domA = haTot / hwTot;
+      const domB = hbTot / hwTot;
       hue = Math.atan2(domB, domA);
-      effC = Math.min(Math.hypot(domA, domB), meanSceneC * 2.0);
+      domC = Math.hypot(domA, domB);
+    } else {
+      hue = Math.atan2(meanB, meanA);
+      domC = Math.hypot(meanA, meanB);
     }
 
-    const hueDeg = (hue * 180) / Math.PI;
-    const totalPx = cw * ch;
-    const vecC = Math.hypot(sceneASum / totalPx, sceneBSum / totalPx);
-    const coherence = vecC / Math.max(1e-6, meanSceneC);
-    const rawCohT = Math.max(0, Math.min(1, (coherence - 0.48) / 0.42));
-    const smoothCohT = rawCohT * rawCohT * (3 - 2 * rawCohT);
-    const vecStrength = Math.max(0, Math.min(1, (vecC - 0.014) / 0.028));
-    const monoT = smoothCohT * vecStrength;
-
-    const [splitRel, monoRel] = bannerHueSplitAndMonoRatio(hueDeg);
-    const satTrim = 0.81;
-    const relCap = (splitRel + (monoRel - splitRel) * monoT) * satTrim;
-    const absCap = (0.049 + 0.008 * monoT) * satTrim;
-
-    const botL = 0.252 + 0.030 * avgL;
-    const cMaxRef = maxSrgbChromaAt(0.242, hue);
+    const neutralGate = Math.max(0, Math.min(1, (meanC - 0.007) / 0.014));
+    const rawC = Math.min(0.095, 0.45 * Math.hypot(meanA, meanB) + 0.55 * domC);
+    const lChromaScale = Math.min(1, Math.max(0, (botL - 0.04) / 0.18));
     const cMaxBot = maxSrgbChromaAt(botL, hue);
-    const cCap = Math.min(absCap, relCap * cMaxRef);
-    let botC = 0;
-    if (effC > 1e-5) {
-      const softC = cCap * (1 - Math.exp(-effC / Math.max(0.010, cCap * 0.48)));
-      const neutralGate = Math.min(1, Math.max(0, (effC - 0.005) / 0.012));
-      botC = Math.min(softC, effC * (0.98 + 0.18 * monoT) * satTrim, cMaxBot * 0.95) * neutralGate;
-    }
+    const botC = Math.min(rawC * neutralGate * lChromaScale, cMaxBot * 0.94);
     const botRgb = oklabTripleToSrgb(botL, Math.cos(hue) * botC, Math.sin(hue) * botC);
 
-    const toneL = Math.min(0.315, botL + 0.018);
+    const toneL = Math.min(0.51, botL + 0.02);
     const toneMax = maxSrgbChromaAt(toneL, hue);
-    const toneC = Math.min(0.060, toneMax * 0.95, botC * 1.04);
+    const toneC = Math.min(0.096, toneMax * 0.94, botC * 1.03);
     const toneRgb = oklabTripleToSrgb(toneL, Math.cos(hue) * toneC, Math.sin(hue) * toneC);
 
-    const scrubL = 0.375 + 0.035 * avgL;
+    const scrubL = Math.min(0.62, Math.max(0.36, botL + 0.11));
     const scrubMax = maxSrgbChromaAt(scrubL, hue);
-    const scrubC = Math.min(0.064, scrubMax * Math.min(0.68, relCap + 0.06), effC * (0.95 + 0.12 * monoT));
+    const scrubC = Math.min(0.085, scrubMax * 0.85, botC * 0.95);
     const scrubRgb = oklabTripleToSrgb(scrubL, Math.cos(hue) * scrubC, Math.sin(hue) * scrubC);
+
+    // Harmonized matte composer surface & border (lifts gently on obsidian, deepens cleanly on mid-tone backdrops)
+    const compL = botL < 0.27 ? Math.min(0.32, botL + 0.068) : Math.max(0.20, botL - 0.062);
+    const compC = Math.min(maxSrgbChromaAt(compL, hue) * 0.92, botC * 0.88);
+    const compRgb = oklabTripleToSrgb(compL, Math.cos(hue) * compC, Math.sin(hue) * compC);
+    const borderL = Math.min(0.64, compL + (botL < 0.27 ? 0.075 : 0.095));
+    const borderC = Math.min(maxSrgbChromaAt(borderL, hue) * 0.85, botC * 0.72);
+    const borderRgb = oklabTripleToSrgb(borderL, Math.cos(hue) * borderC, Math.sin(hue) * borderC);
 
     return {
       toneRgb: `${toneRgb[0]}, ${toneRgb[1]}, ${toneRgb[2]}`,
       botRgb: `${botRgb[0]}, ${botRgb[1]}, ${botRgb[2]}`,
       chatHex: rgbTupleToHexStr(botRgb),
       scrubRgb: `${scrubRgb[0]}, ${scrubRgb[1]}, ${scrubRgb[2]}`,
+      composerBg: rgbTupleToHexStr(compRgb),
+      composerBorder: rgbTupleToHexStr(borderRgb),
       pos
     };
   }
@@ -3981,19 +4011,23 @@
 
   function applyDockBannerVisual(dataUrl) {
     const dockBannerEl = document.getElementById('dockBanner');
+    const heroBannerEl = document.getElementById('heroBanner');
     const bottomDockEl = document.getElementById('bottomDock');
     const root = document.documentElement;
-    if (!dockBannerEl) return;
+    if (!dockBannerEl && !heroBannerEl) return;
     bannerToneReqId += 1;
     const reqId = bannerToneReqId;
     activeBannerDataUrl = dataUrl || '';
+    const targets = [dockBannerEl, heroBannerEl].filter(Boolean);
     if (!dataUrl) {
       activeBannerChatHex = '';
-      dockBannerEl.classList.remove('has-banner-img');
-      dockBannerEl.style.removeProperty('--dock-banner-img');
-      dockBannerEl.style.removeProperty('--dock-banner-tone-rgb');
-      dockBannerEl.style.removeProperty('--dock-banner-tone-bot-rgb');
-      dockBannerEl.style.removeProperty('--dock-banner-pos');
+      for (let i = 0; i < targets.length; i++) {
+        targets[i].classList.remove('has-banner-img');
+        targets[i].style.removeProperty('--dock-banner-img');
+        targets[i].style.removeProperty('--dock-banner-tone-rgb');
+        targets[i].style.removeProperty('--dock-banner-tone-bot-rgb');
+        targets[i].style.removeProperty('--dock-banner-pos');
+      }
       if (bottomDockEl) {
         bottomDockEl.classList.remove('has-banner-img');
         bottomDockEl.style.removeProperty('--dock-banner-scrub-rgb');
@@ -4002,6 +4036,8 @@
         root.classList.remove('has-dock-banner-bg');
         root.style.removeProperty('--dock-banner-chat-bg');
         root.style.removeProperty('--dock-banner-chat-bg-rgb');
+        root.style.removeProperty('--dock-banner-composer-bg');
+        root.style.removeProperty('--dock-banner-composer-border');
       }
       syncBannerThemeColor();
       return;
@@ -4010,23 +4046,37 @@
     const applyBannerEntry = (entry) => {
       const targetUrl = (entry && entry.renderUrl) ? entry.renderUrl : dataUrl;
       const safeUrl = `url("${targetUrl.replace(/"/g, '\\"')}")`;
-      if (dockBannerEl.style.getPropertyValue('--dock-banner-img') !== safeUrl) {
-        dockBannerEl.style.setProperty('--dock-banner-img', safeUrl);
+      for (let i = 0; i < targets.length; i++) {
+        if (targets[i].style.getPropertyValue('--dock-banner-img') !== safeUrl) {
+          targets[i].style.setProperty('--dock-banner-img', safeUrl);
+        }
+        targets[i].classList.add('has-banner-img');
       }
-      dockBannerEl.classList.add('has-banner-img');
       if (bottomDockEl) bottomDockEl.classList.add('has-banner-img');
 
       const tone = entry && entry.tone;
       if (!tone) return;
-      dockBannerEl.style.setProperty('--dock-banner-tone-rgb', tone.toneRgb);
-      dockBannerEl.style.setProperty('--dock-banner-tone-bot-rgb', tone.botRgb);
-      dockBannerEl.style.setProperty('--dock-banner-pos', tone.pos);
+      for (let i = 0; i < targets.length; i++) {
+        targets[i].style.setProperty('--dock-banner-tone-rgb', tone.toneRgb);
+        targets[i].style.setProperty('--dock-banner-tone-bot-rgb', tone.botRgb);
+        targets[i].style.setProperty('--dock-banner-pos', tone.pos);
+      }
       if (bottomDockEl && tone.scrubRgb) {
         bottomDockEl.style.setProperty('--dock-banner-scrub-rgb', tone.scrubRgb);
       }
       if (root) {
         root.style.setProperty('--dock-banner-chat-bg', `rgb(${tone.botRgb})`);
         root.style.setProperty('--dock-banner-chat-bg-rgb', tone.botRgb);
+        if (tone.composerBg) {
+          root.style.setProperty('--dock-banner-composer-bg', tone.composerBg);
+        } else {
+          root.style.removeProperty('--dock-banner-composer-bg');
+        }
+        if (tone.composerBorder) {
+          root.style.setProperty('--dock-banner-composer-border', tone.composerBorder);
+        } else {
+          root.style.removeProperty('--dock-banner-composer-border');
+        }
         root.classList.add('has-dock-banner-bg');
       }
       activeBannerChatHex = tone.chatHex || '';
@@ -4376,6 +4426,10 @@
     const displayName = getPersonaDisplayName(idx);
     if (personaSelectLabel) {
       personaSelectLabel.textContent = displayName;
+    }
+    const heroPersonaNameEl = document.getElementById('heroPersonaName');
+    if (heroPersonaNameEl && heroPersonaNameEl.textContent !== displayName) {
+      heroPersonaNameEl.textContent = displayName;
     }
 
     if (personaDockBtn) {

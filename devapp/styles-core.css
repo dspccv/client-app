@@ -11360,7 +11360,42 @@ body.mic-transcribing:not(.hands-free-active) .hero-banner {
   filter: none;
 }
 
-/* Right Smaller Voice Button (44px frosted glass circle matching Apple Music secondary icon) */
+/* Left Info Button ('i' serif glyph, bare icon without plaque like Apple Music ref) */
+#heroBanner .hero-info-btn {
+  position: relative;
+  width: 44px;
+  min-width: 44px;
+  height: 44px;
+  min-height: 44px;
+  border-radius: 50%;
+  background-color: transparent;
+  box-shadow: none;
+  color: rgba(255, 255, 255, 0.94);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: transform 0.12s ease, background-color 0.16s ease, color 0.16s ease;
+}
+
+#heroBanner .hero-info-btn:active {
+  background-color: rgba(255, 255, 255, 0.14);
+  color: #ffffff;
+  transform: scale(0.91);
+}
+
+#heroBanner .hero-info-btn.is-active {
+  background-color: rgba(255, 255, 255, 0.16);
+  color: #ffffff;
+}
+
+#heroBanner .hero-info-btn svg {
+  width: 22px;
+  height: 22px;
+  display: block;
+  filter: drop-shadow(0 1px 4px rgba(0, 0, 0, 0.28));
+}
+
+/* Right Voice Button (bare white waveform icon without plaque, symmetric to left 'i') */
 #heroBanner .t2-audio {
   position: relative;
   width: 44px;
@@ -11368,14 +11403,12 @@ body.mic-transcribing:not(.hands-free-active) .hero-banner {
   height: 44px;
   min-height: 44px;
   border-radius: 50%;
-  background-color: rgba(255, 255, 255, 0.18);
-  backdrop-filter: blur(14px) saturate(140%);
-  -webkit-backdrop-filter: blur(14px) saturate(140%);
-  box-shadow:
-    inset 0 0 0 0.75px rgba(255, 255, 255, 0.18),
-    0 4px 14px rgba(0, 0, 0, 0.18);
-  color: #ffffff;
-  overflow: hidden;
+  background-color: transparent;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  box-shadow: none;
+  color: rgba(255, 255, 255, 0.94);
+  overflow: visible;
   transition: transform 0.12s ease, background-color 0.16s ease, color 0.16s ease;
 }
 
@@ -11385,27 +11418,27 @@ body.mic-transcribing:not(.hands-free-active) .hero-banner {
 }
 
 #heroBanner .t2-audio:active {
-  background-color: rgba(255, 255, 255, 0.28);
+  background-color: rgba(255, 255, 255, 0.14);
   color: #ffffff;
   transform: scale(0.91);
 }
 
 #heroBanner .t2-audio.is-active {
-  background-color: rgba(255, 255, 255, 0.30);
+  background-color: rgba(255, 255, 255, 0.16);
   color: #ffffff;
 }
 
 #heroBanner .t2-audio.is-speaking {
-  background-color: rgba(255, 255, 255, 0.24);
+  background-color: transparent;
   color: #ffffff;
 }
 
 #heroBanner .t2-audio-icon-stage,
 #heroBanner .t2-audio svg,
 #heroBanner .t2-audio-speaker {
-  width: 21px;
-  height: 21px;
-  filter: none;
+  width: 23px;
+  height: 23px;
+  filter: drop-shadow(0 1px 4px rgba(0, 0, 0, 0.28));
 }
 
 #heroBanner .t2-audio svg.t2-audio-wave {
@@ -11413,13 +11446,13 @@ body.mic-transcribing:not(.hands-free-active) .hero-banner {
 }
 
 #heroBanner .t2-audio-eq {
-  gap: 2.5px;
-  filter: none;
+  gap: 2.8px;
+  filter: drop-shadow(0 1px 4px rgba(0, 0, 0, 0.28));
 }
 
 #heroBanner .t2-audio-bar {
-  width: 2.1px;
-  height: 16.5px;
+  width: 2.25px;
+  height: 18px;
 }
 
 /* Always-Visible Apple iOS 26/27 Player Row directly under Banner: [Play] [Scrub Bar] [AutoPlay] */
@@ -11807,4 +11840,40 @@ html.cs-override.has-dock-banner-bg:not(.t2-collapsed) body:not(.mic-recording):
 html.has-dock-banner-bg:not(.t2-collapsed) body:not(.mic-recording):not(.mic-transcribing) #bottomDock .composer-capsule .cap-btn:not(.send-btn),
 html.cs-override.has-dock-banner-bg:not(.t2-collapsed) body:not(.mic-recording):not(.mic-transcribing) #bottomDock .composer-capsule .cap-btn:not(.send-btn) {
   color: rgba(255, 255, 255, 0.78);
+}
+
+/* Pure alpha-mask fade for collapsed messages in #chatFeed (zero opaque overlay box artifacts on translucent bubbles) */
+#chatFeed .msg-collapsible::after,
+#chatFeed .clamped::after,
+html.cs-override #chatFeed .msg-collapsible::after,
+html.cs-override #chatFeed .clamped::after,
+html.has-dock-banner-bg:not(.t2-collapsed) #chatFeed .msg-collapsible::after,
+html.has-dock-banner-bg:not(.t2-collapsed) #chatFeed .clamped::after,
+html.t2-collapsed #chatFeed .msg-collapsible::after,
+html.t2-collapsed #chatFeed .clamped::after,
+html:not(.has-dock-banner-bg) #chatFeed .msg-collapsible::after,
+html:not(.has-dock-banner-bg) #chatFeed .clamped::after {
+  display: none !important;
+  opacity: 0 !important;
+  background: none !important;
+}
+
+#chatFeed .msg-collapsible.has-fade,
+#chatFeed .clamped {
+  -webkit-mask-image: linear-gradient(
+    to bottom,
+    #000000 0%,
+    #000000 calc(100% - var(--msg-fade-h, 29px)),
+    rgba(0, 0, 0, 0.72) calc(100% - var(--msg-fade-h, 29px) * 0.58),
+    rgba(0, 0, 0, 0.24) calc(100% - var(--msg-fade-h, 29px) * 0.22),
+    transparent 100%
+  );
+  mask-image: linear-gradient(
+    to bottom,
+    #000000 0%,
+    #000000 calc(100% - var(--msg-fade-h, 29px)),
+    rgba(0, 0, 0, 0.72) calc(100% - var(--msg-fade-h, 29px) * 0.58),
+    rgba(0, 0, 0, 0.24) calc(100% - var(--msg-fade-h, 29px) * 0.22),
+    transparent 100%
+  );
 }
