@@ -7442,6 +7442,55 @@ html.cs-override .fab-cluster.is-preview-mode:not([data-fab-dir="static"]) .fab-
      playback progress line (gray buffered chunks + bright white active playback)
    ========================================================================== */
 :root {
+  /* "System" button style (1:1 iOS 26 `<` button: flat #141414 smoked glass + 135deg diagonal specular rim) */
+  --sys-btn-bg: rgba(24, 24, 26, 0.78);
+  --sys-btn-bg-press: rgba(46, 46, 50, 0.84);
+  --sys-btn-blur: blur(18px) saturate(140%);
+  --sys-btn-color: #f3f3f5;
+  --sys-btn-shadow: 0 2px 10px rgba(0, 0, 0, 0.34);
+  --sys-btn-rim:
+    radial-gradient(
+      ellipse 46% 62% at 14% 14%,
+      rgba(255, 255, 255, 0.22) 0%,
+      rgba(255, 255, 255, 0.08) 48%,
+      rgba(255, 255, 255, 0) 100%
+    ),
+    radial-gradient(
+      ellipse 44% 60% at 86% 86%,
+      rgba(255, 255, 255, 0.18) 0%,
+      rgba(255, 255, 255, 0.06) 48%,
+      rgba(255, 255, 255, 0) 100%
+    ),
+    linear-gradient(
+      135deg,
+      rgba(255, 255, 255, 0.15) 0%,
+      rgba(255, 255, 255, 0.085) 22%,
+      rgba(255, 255, 255, 0.025) 50%,
+      rgba(255, 255, 255, 0.080) 78%,
+      rgba(255, 255, 255, 0.135) 100%
+    );
+  --sys-btn-rim-circle:
+    radial-gradient(
+      circle 56% at 18% 18%,
+      rgba(255, 255, 255, 0.23) 0%,
+      rgba(255, 255, 255, 0.085) 48%,
+      rgba(255, 255, 255, 0) 100%
+    ),
+    radial-gradient(
+      circle 54% at 82% 82%,
+      rgba(255, 255, 255, 0.185) 0%,
+      rgba(255, 255, 255, 0.065) 48%,
+      rgba(255, 255, 255, 0) 100%
+    ),
+    linear-gradient(
+      135deg,
+      rgba(255, 255, 255, 0.15) 0%,
+      rgba(255, 255, 255, 0.085) 22%,
+      rgba(255, 255, 255, 0.025) 50%,
+      rgba(255, 255, 255, 0.080) 78%,
+      rgba(255, 255, 255, 0.135) 100%
+    );
+
   --dock-glass-bg: rgba(25, 25, 28, 0.56);
   --dock-glass-composer-bg: rgba(25, 25, 28, 0.56);
   --dock-glass-bg-press: rgba(255, 255, 255, 0.12);
@@ -8796,7 +8845,7 @@ html.cs-override .chat-search-bar:not(.is-preview-search) {
   pointer-events: auto;
 }
 
-/* 44x44 Circular Dark Glass Header Buttons (calibrated to iOS 26 44pt Files/Notes circles) */
+/* 44x44 Circular System Glass Header Buttons (1:1 iOS 26 `<` button style) */
 .top-header .hdr-ico-btn {
   position: relative;
   isolation: isolate;
@@ -8807,14 +8856,12 @@ html.cs-override .chat-search-bar:not(.is-preview-search) {
   flex: 0 0 44px;
   border-radius: 50%;
   overflow: hidden;
-  background-color: rgba(12, 12, 15, 0.62);
-  background-image: var(--dock-glass-sheen);
-  backdrop-filter: blur(7px) brightness(0.86) saturate(116%);
-  -webkit-backdrop-filter: blur(7px) brightness(0.86) saturate(116%);
-  box-shadow:
-    0 2px 8px rgba(0, 0, 0, 0.28),
-    inset 0 0.5px 0 rgba(241, 242, 246, 0.11);
-  color: #f1f2f6;
+  background-color: var(--sys-btn-bg);
+  background-image: none;
+  backdrop-filter: var(--sys-btn-blur);
+  -webkit-backdrop-filter: var(--sys-btn-blur);
+  box-shadow: var(--sys-btn-shadow);
+  color: var(--sys-btn-color);
   transition: background-color 0.14s ease, color 0.14s ease, transform 0.1s ease;
 }
 
@@ -8823,13 +8870,10 @@ html.cs-override .chat-search-bar:not(.is-preview-search) {
   position: absolute;
   inset: 0;
   border-radius: inherit;
-  padding: 0.9px;
+  padding: 1px;
   pointer-events: none;
   z-index: 2;
-  background-color: transparent;
-  background-image: var(--dock-glass-rim-local), var(--dock-glass-rim);
-  background-repeat: no-repeat;
-  background-size: 100% 100%, 100% 100%;
+  background: var(--sys-btn-rim-circle);
   -webkit-mask:
     linear-gradient(#fff 0 0) content-box,
     linear-gradient(#fff 0 0);
@@ -8842,7 +8886,7 @@ html.cs-override .chat-search-bar:not(.is-preview-search) {
 
 .top-header .hdr-ico-btn:active,
 .top-header .hdr-ico-btn.is-active {
-  background-color: rgba(24, 24, 28, 0.74);
+  background-color: var(--sys-btn-bg-press);
   color: #ffffff;
 }
 
@@ -8872,7 +8916,7 @@ html.cs-override .chat-search-bar:not(.is-preview-search) {
   height: 21px;
 }
 
-/* Merged Left Header Pill (Burger + Chat History 4-squares inside one 44px dark glass capsule) */
+/* Merged Left Header Pill (Burger + Chat History inside one 44px System Glass capsule) */
 .top-header .hdr-left-pill {
   position: relative;
   isolation: isolate;
@@ -8884,13 +8928,11 @@ html.cs-override .chat-search-bar:not(.is-preview-search) {
   overflow: hidden;
   display: inline-flex;
   align-items: center;
-  background-color: rgba(12, 12, 15, 0.62);
-  background-image: var(--dock-glass-sheen);
-  backdrop-filter: blur(7px) brightness(0.86) saturate(116%);
-  -webkit-backdrop-filter: blur(7px) brightness(0.86) saturate(116%);
-  box-shadow:
-    0 2px 8px rgba(0, 0, 0, 0.28),
-    inset 0 0.5px 0 rgba(241, 242, 246, 0.11);
+  background-color: var(--sys-btn-bg);
+  background-image: none;
+  backdrop-filter: var(--sys-btn-blur);
+  -webkit-backdrop-filter: var(--sys-btn-blur);
+  box-shadow: var(--sys-btn-shadow);
 }
 
 .top-header .hdr-left-pill::before {
@@ -8898,13 +8940,10 @@ html.cs-override .chat-search-bar:not(.is-preview-search) {
   position: absolute;
   inset: 0;
   border-radius: inherit;
-  padding: 0.9px;
+  padding: 1px;
   pointer-events: none;
   z-index: 2;
-  background-color: transparent;
-  background-image: var(--dock-glass-rim-local), var(--dock-glass-rim);
-  background-repeat: no-repeat;
-  background-size: 100% 100%, 100% 100%;
+  background: var(--sys-btn-rim);
   -webkit-mask:
     linear-gradient(#fff 0 0) content-box,
     linear-gradient(#fff 0 0);
@@ -9861,9 +9900,12 @@ html.cs-override .top-header .gmt-level {
 }
 
 html.cs-override .top-header .gmt-vendor-ico,
-html.cs-override .top-header .gmt-chev,
-html.cs-override .top-header .hdr-ico-btn {
+html.cs-override .top-header .gmt-chev {
   color: var(--cs-header-icons, rgba(235, 235, 245, 0.72));
+}
+
+html.cs-override .top-header .hdr-ico-btn {
+  color: var(--sys-btn-color);
 }
 
 html.cs-override .top-header .hdr-ico-btn:active,
@@ -9967,8 +10009,6 @@ html.cs-override:not(.has-dock-banner-bg):not(.cs-chat-light) #chatFeed .msg-not
 html.cs-override #bottomDock .tier2-row .t2-agent-pair,
 html.cs-override #bottomDock .tier2-row .t2-playback-pill,
 html.cs-override #bottomDock .scroll-bottom-btn,
-html.cs-override .top-header .hdr-left-pill,
-html.cs-override .top-header .hdr-newchat-btn,
 html.cs-override .header-burger-menu {
   background-color: rgba(21, 22, 30, 0.36);
   background-image:
@@ -10026,7 +10066,6 @@ html.cs-override:not(.cs-composer-light) body:not(.mic-recording):not(.mic-trans
   background-color: color-mix(in srgb, var(--cs-composer-bg, #1C1C1E) 88%, #ffffff);
 }
 
-html.cs-override .top-header .hdr-newchat-btn:active,
 html.cs-override #bottomDock .scroll-bottom-btn:active {
   background-color: rgba(35, 37, 49, 0.48);
 }
@@ -10035,8 +10074,6 @@ html.cs-override #bottomDock .scroll-bottom-btn:active {
 html.cs-override #bottomDock .tier2-row .t2-agent-pair::before,
 html.cs-override #bottomDock .tier2-row .t2-playback-pill::before,
 html.cs-override #bottomDock .scroll-bottom-btn::before,
-html.cs-override .top-header .hdr-left-pill::before,
-html.cs-override .top-header .hdr-newchat-btn::before,
 html.cs-override .header-burger-menu::before {
   content: "";
   display: block !important;
@@ -10077,7 +10114,6 @@ html.cs-override .header-burger-menu::before {
   mask-composite: exclude;
 }
 
-html.cs-override .top-header .hdr-newchat-btn::before,
 html.cs-override #bottomDock .scroll-bottom-btn::before {
   background:
     radial-gradient(

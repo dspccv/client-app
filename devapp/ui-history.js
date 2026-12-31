@@ -168,27 +168,22 @@
   const newChatBtn = document.getElementById('btn-new-chat');
   const historyBtn = document.getElementById('btn-history');
 
-  /* 1:1 Apple iOS 26 Files folder icon (34x27 calibrated: compact 33% left tab, bright white-cyan top lip, crisp tight corners) */
+  /* 1:1 34x27 razor-sharp Apple iOS 26 Files folder:
+     - Layer 1 (.folder-svg-back): back tab plate + stationary crisp white paper sheet
+     - Layer 2 (.folder-svg-flap): front blue flap that smoothly hinges open in 3D via CSS */
   const SOLID_FOLDER_ICON =
-    '<svg viewBox="0 0 44 35" aria-hidden="true">' +
-      '<path d="M1 3.6C1 2.16 2.16 1 3.6 1H13.4C14.7 1 15.6 1.55 16.45 2.65L17.35 3.75C17.95 4.45 18.75 4.8 19.75 4.8H39.8C41.57 4.8 43 6.23 43 8.0V30.8C43 32.57 41.57 34 39.8 34H4.2C2.43 34 1 32.57 1 30.8V3.6Z" fill="currentColor"/>' +
-      '<path d="M1 3.6C1 2.16 2.16 1 3.6 1H13.4C14.7 1 15.6 1.55 16.45 2.65L17.35 3.75C17.95 4.45 18.75 4.8 19.75 4.8H39.8C41.57 4.8 43 6.23 43 8.0V30.8C43 32.57 41.57 34 39.8 34H4.2C2.43 34 1 32.57 1 30.8V3.6Z" fill="url(#folderBackShade)"/>' +
-      '<path class="folder-rim-layer" d="M1.45 6.8V3.6C1.45 2.42 2.42 1.45 3.6 1.45H13.4C14.52 1.45 15.32 1.92 16.08 2.92L17.0 4.05C17.7 4.88 18.62 5.25 19.75 5.25H39.8C41.32 5.25 42.55 6.48 42.55 8.0" fill="none" stroke="url(#folderBackRim)" stroke-width="0.75"/>' +
-      '<rect x="1" y="5.6" width="42" height="28.4" rx="3.4" fill="currentColor"/>' +
-      '<rect class="folder-front-light-layer" x="1" y="5.6" width="42" height="28.4" rx="3.4" fill="url(#folderFrontLight)"/>' +
-      '<rect class="folder-front-light-layer" x="1.35" y="5.75" width="41.3" height="2.75" rx="1.35" fill="url(#folderTopLip)"/>' +
-      '<rect class="folder-rim-layer" x="1.4" y="6.0" width="41.2" height="27.6" rx="3.0" fill="none" stroke="url(#folderFrontRim)" stroke-width="0.75"/>' +
-    '</svg>';
-
-  const SOLID_FOLDER_OPEN_ICON =
-    '<svg viewBox="0 0 44 35" aria-hidden="true">' +
-      '<path d="M1 3.6C1 2.16 2.16 1 3.6 1H13.4C14.7 1 15.6 1.55 16.45 2.65L17.35 3.75C17.95 4.45 18.75 4.8 19.75 4.8H38.4C40.17 4.8 41.6 6.23 41.6 8.0V30.8C41.6 32.57 40.17 34 38.4 34H4.2C2.43 34 1 32.57 1 30.8V3.6Z" fill="currentColor"/>' +
-      '<path d="M1 3.6C1 2.16 2.16 1 3.6 1H13.4C14.7 1 15.6 1.55 16.45 2.65L17.35 3.75C17.95 4.45 18.75 4.8 19.75 4.8H38.4C40.17 4.8 41.6 6.23 41.6 8.0V30.8C41.6 32.57 40.17 34 38.4 34H4.2C2.43 34 1 32.57 1 30.8V3.6Z" fill="url(#folderBackOpenShade)"/>' +
-      '<path class="folder-rim-layer" d="M1.45 7.4V3.6C1.45 2.42 2.42 1.45 3.6 1.45H13.4C14.52 1.45 15.32 1.92 16.08 2.92L17.0 4.05C17.7 4.88 18.62 5.25 19.75 5.25H38.4C39.92 5.25 41.15 6.48 41.15 8.0" fill="none" stroke="url(#folderBackRim)" stroke-width="0.75"/>' +
-      '<path d="M3.15 11.4C3.42 9.65 4.93 8.4 6.7 8.4H39.8C41.68 8.4 43.08 10.05 42.8 11.9L40.6 30.9C40.35 32.67 38.84 34 37.05 34H4.2C2.32 34 0.92 32.35 1.2 30.5L3.15 11.4Z" fill="currentColor"/>' +
-      '<path class="folder-front-light-layer" d="M3.15 11.4C3.42 9.65 4.93 8.4 6.7 8.4H39.8C41.68 8.4 43.08 10.05 42.8 11.9L40.6 30.9C40.35 32.67 38.84 34 37.05 34H4.2C2.32 34 0.92 32.35 1.2 30.5L3.15 11.4Z" fill="url(#folderOpenFlapLight)"/>' +
-      '<path class="folder-front-light-layer" d="M4.6 8.65H39.65C40.6 8.65 41.4 9.25 41.55 10.15L41.4 11.15H3.85L4.0 10.1C4.12 9.25 4.35 8.65 4.6 8.65Z" fill="url(#folderTopLip)"/>' +
-      '<path class="folder-rim-layer" d="M3.55 11.45C3.8 9.9 5.13 8.8 6.7 8.8H39.75C41.4 8.8 42.62 10.25 42.38 11.88L40.2 30.85C39.97 32.42 38.64 33.6 37.05 33.6H4.25C2.6 33.6 1.38 32.15 1.62 30.52L3.55 11.45Z" fill="none" stroke="url(#folderFrontRim)" stroke-width="0.75"/>' +
+    '<svg class="folder-svg-back" viewBox="0 0 34 27" shape-rendering="geometricPrecision" aria-hidden="true">' +
+      '<path d="M0.5 3C0.5 1.62 1.62 0.5 3 0.5H10.6C11.65 0.5 12.35 0.92 13.05 1.82L13.75 2.7C14.25 3.28 14.92 3.5 15.75 3.5H31C32.38 3.5 33.5 4.62 33.5 6V24C33.5 25.38 32.38 26.5 31 26.5H3C1.62 26.5 0.5 25.38 0.5 24V3Z" fill="currentColor"/>' +
+      '<path d="M0.5 3C0.5 1.62 1.62 0.5 3 0.5H10.6C11.65 0.5 12.35 0.92 13.05 1.82L13.75 2.7C14.25 3.28 14.92 3.5 15.75 3.5H31C32.38 3.5 33.5 4.62 33.5 6V24C33.5 25.38 32.38 26.5 31 26.5H3C1.62 26.5 0.5 25.38 0.5 24V3Z" fill="url(#folderBackShade)"/>' +
+      '<path class="folder-rim-layer" d="M0.85 5.4V3C0.85 1.82 1.82 0.85 3 0.85H10.6C11.52 0.85 12.14 1.22 12.78 2.04L13.48 2.92C14.04 3.56 14.8 3.85 15.75 3.85H31C32.18 3.85 33.15 4.82 33.15 6" fill="none" stroke="url(#folderBackRim)" stroke-width="0.55"/>' +
+      '<rect class="folder-paper-sheet" x="2" y="4" width="30" height="20" rx="1.6" fill="url(#folderPaperGrad)"/>' +
+      '<line class="folder-paper-sheet" x1="3.4" y1="4.25" x2="30.6" y2="4.25" stroke="#ffffff" stroke-width="0.6" stroke-linecap="round"/>' +
+    '</svg>' +
+    '<svg class="folder-svg-flap" viewBox="0 0 34 27" shape-rendering="geometricPrecision" aria-hidden="true">' +
+      '<line x1="1.6" y1="5.4" x2="32.4" y2="5.4" stroke="rgba(0,0,0,0.22)" stroke-width="0.65" stroke-linecap="round"/>' +
+      '<rect x="0.5" y="5.5" width="33" height="21" rx="2.6" fill="currentColor"/>' +
+      '<rect class="folder-front-light-layer" x="0.5" y="5.5" width="33" height="21" rx="2.6" fill="url(#folderFrontLight)"/>' +
+      '<rect class="folder-rim-layer" x="0.78" y="5.78" width="32.44" height="20.44" rx="2.32" fill="none" stroke="url(#folderFrontRim)" stroke-width="0.55"/>' +
     '</svg>';
 
   if (!(state.selectedFolderIds instanceof Set)) {
@@ -5817,7 +5812,19 @@
       renderChatList();
 
       const { anchorEl, subtreeRows, belowRows } = getVisibleSubtreePartition(folderId);
-      if (!anchorEl || subtreeRows.length === 0) return;
+      if (!anchorEl) return;
+
+      // Start the 3D blue flap closed on frame 0 so it smoothly hinges open over the white paper sheet
+      anchorEl.classList.add('is-flap-closed');
+
+      if (subtreeRows.length === 0) {
+        void anchorEl.offsetWidth;
+        folderAnim.rafId = requestAnimationFrame(() => {
+          folderAnim.rafId = null;
+          anchorEl.classList.remove('is-flap-closed');
+        });
+        return;
+      }
 
       const anchorTop = anchorEl.offsetTop;
       const activeEls = [anchorEl];
@@ -5852,6 +5859,7 @@
 
       folderAnim.rafId = requestAnimationFrame(() => {
         folderAnim.rafId = null;
+        anchorEl.classList.remove('is-flap-closed');
         let maxDelay = 0;
         subtreeRows.forEach((el, idx) => {
           const delayMs = Math.min(idx, 7) * 18;
@@ -5880,10 +5888,16 @@
     // Collapsing an expanded folder: clear any selections inside this folder and nested subfolders
     clearFolderSubtreeSelections(folderId);
     const { anchorEl, subtreeRows, belowRows } = getVisibleSubtreePartition(folderId);
-    if (!anchorEl || subtreeRows.length === 0) {
+    if (!anchorEl) {
       state.expandedFolderIds.delete(folderId);
       saveNavState();
       renderChatList();
+      return;
+    }
+    if (subtreeRows.length === 0) {
+      state.expandedFolderIds.delete(folderId);
+      saveNavState();
+      anchorEl.classList.remove('is-expanded');
       return;
     }
 
@@ -5899,11 +5913,9 @@
       collapseShift = Math.max(0, firstBelow.offsetTop - targetFirstBelowTop);
     }
 
-    // Immediate folder icon feedback
+    // Smooth 3D flap close (CSS transition on .folder-svg-flap)
     anchorEl.classList.remove('is-expanded');
     anchorEl.classList.add('is-folder-anim-anchor');
-    const iconEl = anchorEl.querySelector('.chat-folder-icon');
-    if (iconEl) iconEl.innerHTML = SOLID_FOLDER_ICON;
 
     folderAnim.pendingCollapseFolderId = folderId;
     folderAnim.activeEls = [anchorEl].concat(subtreeRows, belowRows);
@@ -6136,9 +6148,8 @@
     mainArea.className = 'chat-item-main';
 
     if (isFolder) {
-      const folderIconSvg = isExpanded ? SOLID_FOLDER_OPEN_ICON : SOLID_FOLDER_ICON;
       mainArea.innerHTML = `
-        <div class="chat-folder-icon" aria-hidden="true">${folderIconSvg}</div>
+        <div class="chat-folder-icon" aria-hidden="true">${SOLID_FOLDER_ICON}</div>
         <div class="chat-item-text">
           <div class="chat-title">${escapeHtml(item.name)}</div>
         </div>
@@ -6198,13 +6209,22 @@
       if (isFolder) {
         clearPendingChatTap();
         if (isPinnedLink) {
-          if (pinnedLinkExpandedFolderIds.has(item.id)) {
+          const opening = !pinnedLinkExpandedFolderIds.has(item.id);
+          if (!opening) {
             pinnedLinkExpandedFolderIds.delete(item.id);
             clearFolderSubtreeSelections(item.id);
           } else {
             pinnedLinkExpandedFolderIds.add(item.id);
           }
           renderChatList();
+          if (opening && historyPinnedListEl) {
+            const pRow = historyPinnedListEl.querySelector(`.chat-item[data-item-type="folder"][data-item-id="${item.id}"]`);
+            if (pRow) {
+              pRow.classList.add('is-flap-closed');
+              void pRow.offsetWidth;
+              requestAnimationFrame(() => pRow.classList.remove('is-flap-closed'));
+            }
+          }
           return;
         }
         if (isSearchActive()) {
