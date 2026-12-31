@@ -176,8 +176,9 @@
       '<path d="M0.5 3C0.5 1.62 1.62 0.5 3 0.5H10.6C11.65 0.5 12.35 0.92 13.05 1.82L13.75 2.7C14.25 3.28 14.92 3.5 15.75 3.5H31C32.38 3.5 33.5 4.62 33.5 6V24C33.5 25.38 32.38 26.5 31 26.5H3C1.62 26.5 0.5 25.38 0.5 24V3Z" fill="currentColor"/>' +
       '<path d="M0.5 3C0.5 1.62 1.62 0.5 3 0.5H10.6C11.65 0.5 12.35 0.92 13.05 1.82L13.75 2.7C14.25 3.28 14.92 3.5 15.75 3.5H31C32.38 3.5 33.5 4.62 33.5 6V24C33.5 25.38 32.38 26.5 31 26.5H3C1.62 26.5 0.5 25.38 0.5 24V3Z" fill="url(#folderBackShade)"/>' +
       '<path class="folder-rim-layer" d="M0.85 5.4V3C0.85 1.82 1.82 0.85 3 0.85H10.6C11.52 0.85 12.14 1.22 12.78 2.04L13.48 2.92C14.04 3.56 14.8 3.85 15.75 3.85H31C32.18 3.85 33.15 4.82 33.15 6" fill="none" stroke="url(#folderBackRim)" stroke-width="0.55"/>' +
-      '<rect class="folder-paper-sheet" x="2" y="4" width="30" height="21" rx="1.6" fill="url(#folderPaperGrad)"/>' +
-      '<line class="folder-paper-sheet" x1="3.4" y1="4.25" x2="30.6" y2="4.25" stroke="#ffffff" stroke-width="0.6" stroke-linecap="round"/>' +
+      '<rect class="folder-paper-sheet folder-paper-back" x="2.6" y="4.1" width="28.4" height="19.6" rx="1.4" fill="#d7e4ef" stroke="rgba(0,0,0,0.16)" stroke-width="0.45"/>' +
+      '<rect class="folder-paper-sheet folder-paper-front" x="2.2" y="5.0" width="27.0" height="19.4" rx="1.4" fill="url(#folderPaperGrad)" stroke="rgba(0,0,0,0.18)" stroke-width="0.45"/>' +
+      '<line class="folder-paper-sheet" x1="3.4" y1="4.35" x2="29.8" y2="4.35" stroke="#ffffff" stroke-width="0.55" stroke-linecap="round"/>' +
     '</svg>' +
     '<svg class="folder-svg-flap" viewBox="0 0 34 27" shape-rendering="geometricPrecision" aria-hidden="true">' +
       '<line x1="1.6" y1="5.4" x2="32.4" y2="5.4" stroke="rgba(0,0,0,0.22)" stroke-width="0.65" stroke-linecap="round"/>' +

@@ -9891,15 +9891,13 @@ html.cs-override #historyDrawer {
   overflow: hidden;
 }
 
-/* Razor-sharp 1:1 34x27 Apple Files folder icon: stationary white paper sheet + sideways-opening blue front flap */
+/* Razor-sharp 1:1 34x27 Apple Files folder icon: tucked layered white sheets + sideways-ajar 3D front flap */
 #historyDrawer .chat-folder-icon {
   position: relative;
   width: 34px;
   height: 27px;
   flex: 0 0 34px;
   display: inline-block;
-  perspective: 220px;
-  -webkit-perspective: 220px;
 }
 
 #historyDrawer .chat-folder-icon .folder-svg-back,
@@ -9919,34 +9917,34 @@ html.cs-override #historyDrawer {
 
 #historyDrawer .chat-folder-icon .folder-svg-flap {
   z-index: 2;
-  transform-origin: 4% 58%;
-  -webkit-transform-origin: 4% 58%;
-  transform: rotateY(0deg) translateZ(0);
-  -webkit-transform: rotateY(0deg) translateZ(0);
+  transform-origin: 2.5% 58%;
+  -webkit-transform-origin: 2.5% 58%;
+  transform: perspective(300px) rotateY(0deg);
+  -webkit-transform: perspective(300px) rotateY(0deg);
   will-change: transform;
   transition:
-    transform 0.34s cubic-bezier(0.22, 1.14, 0.36, 1),
-    filter 0.26s ease;
+    transform 0.32s cubic-bezier(0.22, 1.12, 0.36, 1),
+    filter 0.24s ease;
 }
 
 #historyDrawer .chat-item.is-folder.is-expanded .chat-folder-icon .folder-svg-flap {
-  transform: rotateY(-58deg) translateZ(0);
-  -webkit-transform: rotateY(-58deg) translateZ(0);
-  filter: brightness(1.04) drop-shadow(1.5px 0.5px 1.2px rgba(0, 0, 0, 0.28));
+  transform: perspective(300px) rotateY(-45deg);
+  -webkit-transform: perspective(300px) rotateY(-45deg);
+  filter: brightness(1.03) drop-shadow(1.5px 0.5px 1.2px rgba(0, 0, 0, 0.34));
 }
 
 #historyDrawer .chat-item.is-folder.is-flap-closed .chat-folder-icon .folder-svg-flap {
   transition: none !important;
-  transform: rotateY(0deg) translateZ(0) !important;
-  -webkit-transform: rotateY(0deg) translateZ(0) !important;
+  transform: perspective(300px) rotateY(0deg) !important;
+  -webkit-transform: perspective(300px) rotateY(0deg) !important;
   filter: none !important;
 }
 
 #historyDrawer .chat-item.is-folder.is-flap-open-snap .chat-folder-icon .folder-svg-flap {
   transition: none !important;
-  transform: rotateY(-58deg) translateZ(0) !important;
-  -webkit-transform: rotateY(-58deg) translateZ(0) !important;
-  filter: brightness(1.04) drop-shadow(1.5px 0.5px 1.2px rgba(0, 0, 0, 0.28)) !important;
+  transform: perspective(300px) rotateY(-45deg) !important;
+  -webkit-transform: perspective(300px) rotateY(-45deg) !important;
+  filter: brightness(1.03) drop-shadow(1.5px 0.5px 1.2px rgba(0, 0, 0, 0.34)) !important;
 }
 
 #historyDrawer .chat-item.is-folder.is-dark-color .chat-folder-icon .folder-paper-sheet {
@@ -10013,10 +10011,10 @@ html.cs-override #historyDrawer {
   bottom: -2px;
 }
 
-/* Keep top divider anchored right above next item after an open folder tail gap */
+/* Single divider per nesting boundary: keep closing item's bottom divider, hide next row's top divider */
 #historyDrawer .chat-item.is-folder-tail + .chat-item > .chat-item-sep,
 #historyDrawer .chat-item.is-folder.is-folder-tail + .chat-item > .chat-item-sep {
-  top: -2px;
+  display: none;
 }
 
 #historyDrawer .chat-item.is-folder.is-folder-tail {
