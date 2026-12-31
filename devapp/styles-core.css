@@ -1690,14 +1690,14 @@ html.t2-collapsed.is-t2-feed-anim .chat-feed {
   51%, 100% { opacity: 0.15; }
 }
 
-/* Unified Right-Aligned Post Footer (R->L: Chevron, Resend/Regen, Edit/Copy, Spring < Pill) */
+/* Unified Right-Aligned Post Footer (R->L: Chevron, Resend/Regen, Edit/Copy, Spring < Strip) */
 .msg-footer {
   display: flex;
   align-items: center;
   justify-content: flex-end;
   margin-top: 6px;
   padding: 0 2px;
-  min-height: 34px;
+  min-height: 32px;
   width: 100%;
 }
 
@@ -1708,10 +1708,10 @@ html.t2-collapsed.is-t2-feed-anim .chat-feed {
 }
 
 .msg-icon-btn {
-  width: 34px;
-  height: 34px;
-  min-width: 34px;
-  min-height: 34px;
+  width: 32px;
+  height: 32px;
+  min-width: 32px;
+  min-height: 32px;
   flex-shrink: 0;
   border-radius: 9999px;
   color: var(--chat-icon-dim);
@@ -1742,20 +1742,20 @@ html.t2-collapsed.is-t2-feed-anim .chat-feed {
 }
 
 .msg-icon-btn svg {
-  width: 18px;
-  height: 18px;
+  width: 16.5px;
+  height: 16.5px;
   stroke: currentColor;
   fill: none;
-  stroke-width: 2.15;
+  stroke-width: 2.05;
   stroke-linecap: round;
   stroke-linejoin: round;
   transition: transform 0.34s cubic-bezier(0.28, 0.08, 0.12, 1);
 }
 
 .msg-icon-btn.collapse-btn svg {
-  width: 20px;
-  height: 20px;
-  stroke-width: 2.55;
+  width: 18.5px;
+  height: 18.5px;
+  stroke-width: 2.45;
 }
 
 .msg-icon-btn.collapse-btn.is-expanded svg {
@@ -1766,27 +1766,23 @@ html.t2-collapsed.is-t2-feed-anim .chat-feed {
   transform: translateX(0.6px);
 }
 
-/* Spring-expanding < pill (cloned 1:1 from Main Chat #t2PlaybackPill scrub-bar spring) */
+/* Plaque-free spring-expanding < action strip (trigger glides left to far end, icons match main row) */
 .msg-more-pill {
   --more-ease-open: cubic-bezier(0.22, 1.07, 0.36, 1);
   --more-ease-close: cubic-bezier(0.28, 1.04, 0.36, 1);
   flex: 0 0 auto;
   display: inline-flex;
   align-items: center;
-  justify-content: flex-end;
-  width: 34px;
-  height: 34px;
+  justify-content: space-between;
+  width: 32px;
+  height: 32px;
   padding: 0;
   border-radius: 9999px;
   background-color: transparent;
   box-shadow: none;
   overflow: hidden;
   will-change: width;
-  transition:
-    width 0.48s var(--more-ease-close),
-    padding 0.48s var(--more-ease-close),
-    background-color 0.24s ease,
-    box-shadow 0.24s ease;
+  transition: width 0.48s var(--more-ease-close);
 }
 
 @supports (animation-timing-function: linear(0, 1)) {
@@ -1797,30 +1793,27 @@ html.t2-collapsed.is-t2-feed-anim .chat-feed {
 }
 
 .msg-more-pill.is-more-open {
-  width: 148px;
-  padding: 0 3px;
-  background-color: rgba(241, 242, 246, 0.065);
-  box-shadow: inset 0 0 0 1px rgba(241, 242, 246, 0.09);
-  transition:
-    width 0.54s var(--more-ease-open),
-    padding 0.54s var(--more-ease-open),
-    background-color 0.24s ease,
-    box-shadow 0.24s ease;
+  width: 146px;
+  padding: 0;
+  background-color: transparent;
+  box-shadow: none;
+  transition: width 0.54s var(--more-ease-open);
 }
 
 .msg-more-reveal {
   display: inline-flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 2px;
-  flex: 0 0 106px;
-  width: 106px;
-  margin-right: 2px;
+  justify-content: flex-start;
+  gap: 6px;
+  flex: 0 0 108px;
+  width: 108px;
+  margin-left: 6px;
+  margin-right: 0;
   min-width: 0;
   overflow: hidden;
   opacity: 0;
   pointer-events: none;
-  transform: translate3d(14px, 0, 0) scale(0.94);
+  transform: translate3d(12px, 0, 0) scale(0.94);
   transform-origin: right center;
   will-change: transform, opacity;
   transition:
@@ -1838,13 +1831,13 @@ html.t2-collapsed.is-t2-feed-anim .chat-feed {
 }
 
 .msg-more-pill .msg-more-trigger {
-  flex: 0 0 34px;
+  flex: 0 0 32px;
 }
 
 .msg-more-pill .msg-more-trigger svg {
-  width: 19px;
-  height: 19px;
-  stroke-width: 2.35;
+  width: 17.5px;
+  height: 17.5px;
+  stroke-width: 2.25;
   transition: transform 0.48s var(--more-ease-close);
 }
 
@@ -2061,20 +2054,23 @@ html.t2-collapsed.is-t2-feed-anim .chat-feed {
   align-items: center;
   justify-content: flex-end;
   margin-top: 4px;
-  padding: 0 3px;
-  min-height: 24px;
+  padding: 0 2px;
+  min-height: 32px;
   width: 100%;
 }
 
 .preview-msg-actions {
   display: flex;
   align-items: center;
-  gap: 18px;
+  gap: 6px;
 }
 
 .preview-msg-icon-btn {
-  width: 34px;
+  width: 32px;
   height: 32px;
+  min-width: 32px;
+  min-height: 32px;
+  flex-shrink: 0;
   border-radius: 9999px;
   color: var(--note-mode-icon-dim);
   display: inline-flex;
@@ -2094,20 +2090,20 @@ html.t2-collapsed.is-t2-feed-anim .chat-feed {
 }
 
 .preview-msg-icon-btn svg {
-  width: 18px;
-  height: 18px;
+  width: 16.5px;
+  height: 16.5px;
   stroke: currentColor;
   fill: none;
-  stroke-width: 2.15;
+  stroke-width: 2.05;
   stroke-linecap: round;
   stroke-linejoin: round;
   transition: transform 0.34s cubic-bezier(0.28, 0.08, 0.12, 1);
 }
 
 .preview-msg-icon-btn.collapse-btn svg {
-  width: 20px;
-  height: 20px;
-  stroke-width: 2.55;
+  width: 18.5px;
+  height: 18.5px;
+  stroke-width: 2.45;
 }
 
 .preview-msg-icon-btn.collapse-btn.is-expanded svg {
@@ -9629,11 +9625,6 @@ html.has-dock-banner-bg:not(.t2-collapsed) #chatFeed .msg-icon-btn.speaking svg 
   opacity: 1;
 }
 
-html.has-dock-banner-bg:not(.t2-collapsed) #chatFeed .msg-more-pill.is-more-open {
-  background-color: rgba(255, 255, 255, 0.085);
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.13);
-}
-
 html.has-dock-banner-bg:not(.t2-collapsed) .scroll-bottom-btn {
   background-color: var(--dock-scroll-bg, var(--dock-glass-bg));
   background-image: var(--dock-scroll-sheen, var(--dock-glass-sheen));
@@ -9690,12 +9681,6 @@ html.cs-chat-light:not(.has-dock-banner-bg) #chatFeed .msg-icon-btn.active,
 html.cs-chat-light:not(.has-dock-banner-bg) #chatFeed .msg-icon-btn.speaking {
   background-color: rgba(25, 25, 28, 0.09);
   color: #19191c;
-}
-
-html.cs-chat-light.t2-collapsed #chatFeed .msg-more-pill.is-more-open,
-html.cs-chat-light:not(.has-dock-banner-bg) #chatFeed .msg-more-pill.is-more-open {
-  background-color: rgba(25, 25, 28, 0.065);
-  box-shadow: inset 0 0 0 1px rgba(25, 25, 28, 0.11);
 }
 
 /* Palette-adaptive inline code & markdown code blocks in #chatFeed (legible on OLED black, banner mood & light/dark CS) */
@@ -10722,23 +10707,23 @@ html.cs-override .mic-cancel-pill:active .rec-screen-hint {
   letter-spacing: 0em;
 }
 
-/* 3-line collapsible clamp heights matched to 27px (AI) & 24.5px (User) line-heights */
+/* 3-line collapsible clamp heights matched to 25.5px (AI) & 23px (User) line-heights */
 #chatFeed .msg-collapsible {
-  --msg-collapsed-h: calc(27px * 3);
-  --msg-fade-h: calc(27px * 1.25);
+  --msg-collapsed-h: calc(25.5px * 3);
+  --msg-fade-h: calc(25.5px * 1.25);
 }
 
 #chatFeed .clamped {
-  max-height: calc(27px * 3);
+  max-height: calc(25.5px * 3);
 }
 
 #chatFeed .msg-user-card .msg-collapsible {
-  --msg-collapsed-h: calc(24.5px * 3);
-  --msg-fade-h: calc(24.5px * 1.25);
+  --msg-collapsed-h: calc(23px * 3);
+  --msg-fade-h: calc(23px * 1.25);
 }
 
 #chatFeed .msg-user-card .clamped {
-  max-height: calc(24.5px * 3);
+  max-height: calc(23px * 3);
 }
 
 /* Inline & block code (SF Mono 15px / 22.5px for optical x-height parity with 17.5px SF Pro) */
