@@ -183,7 +183,7 @@
   --note-mode-bubble-text: #DCDCD6;
   --note-mode-note-bg: #1E1B14;
   --note-mode-note-text: #F4EFE4;
-  --note-mode-bubble-label: rgba(229, 184, 75, 0.72);
+  --note-mode-bubble-label: rgba(218, 183, 96, 0.69);
   --note-mode-bubble-bar: #E5B84B;
   --note-mode-amber: #E5B84B;
   --note-mode-amber-dot: #FFD60A;
@@ -1690,27 +1690,30 @@ html.t2-collapsed.is-t2-feed-anim .chat-feed {
   51%, 100% { opacity: 0.15; }
 }
 
-/* Unified Right-Aligned 5-Icon Dim Footer (Copy -> Delete -> Speak -> ••• -> Collapse) */
+/* Unified Right-Aligned Post Footer (R->L: Chevron, Resend/Regen, Edit/Copy, Spring ••• Pill) */
 .msg-footer {
   display: flex;
   align-items: center;
   justify-content: flex-end;
   margin-top: 6px;
   padding: 0 2px;
-  min-height: 30px;
+  min-height: 34px;
   width: 100%;
 }
 
 .msg-actions {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
 }
 
 .msg-icon-btn {
-  width: 30px;
-  height: 30px;
-  border-radius: 8px;
+  width: 34px;
+  height: 34px;
+  min-width: 34px;
+  min-height: 34px;
+  flex-shrink: 0;
+  border-radius: 9999px;
   color: var(--chat-icon-dim);
   display: inline-flex;
   align-items: center;
@@ -1739,18 +1742,107 @@ html.t2-collapsed.is-t2-feed-anim .chat-feed {
 }
 
 .msg-icon-btn svg {
-  width: 16px;
-  height: 16px;
+  width: 18px;
+  height: 18px;
   stroke: currentColor;
   fill: none;
-  stroke-width: 1.8;
+  stroke-width: 2.15;
   stroke-linecap: round;
   stroke-linejoin: round;
   transition: transform 0.34s cubic-bezier(0.28, 0.08, 0.12, 1);
 }
 
+.msg-icon-btn.collapse-btn svg {
+  width: 20px;
+  height: 20px;
+  stroke-width: 2.55;
+}
+
 .msg-icon-btn.collapse-btn.is-expanded svg {
   transform: rotate(180deg);
+}
+
+.msg-icon-btn.msg-tts-btn:not(.speaking) svg {
+  transform: translateX(0.6px);
+}
+
+/* Spring-expanding ••• pill (cloned 1:1 from Main Chat #t2PlaybackPill Dynamic Island spring) */
+.msg-more-pill {
+  --more-ease-open: cubic-bezier(0.22, 1.07, 0.36, 1);
+  --more-ease-close: cubic-bezier(0.28, 1.04, 0.36, 1);
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border-radius: 9999px;
+  background-color: transparent;
+  box-shadow: none;
+  overflow: hidden;
+  will-change: width;
+  transition:
+    width 0.48s var(--more-ease-close),
+    padding 0.48s var(--more-ease-close),
+    background-color 0.24s ease,
+    box-shadow 0.24s ease;
+}
+
+@supports (animation-timing-function: linear(0, 1)) {
+  .msg-more-pill {
+    --more-ease-open: linear(0, 0.0445, 0.1518, 0.2901, 0.4368, 0.5764, 0.6996, 0.8021, 0.8832, 0.9442, 0.9877, 1.0165, 1.0334, 1.0411, 1.0422, 1.0389, 1.0331, 1.0262, 1.0191, 1.0127, 1.0072, 1.0030, 1);
+    --more-ease-close: linear(0, 0.0398, 0.1361, 0.2611, 0.3951, 0.5245, 0.6414, 0.7418, 0.8245, 0.8899, 0.9396, 0.9756, 1.0002, 1.0155, 1.0235, 1.0261, 1.0250, 1.0216, 1.0169, 1.0119, 1.0072, 1.0032, 1);
+  }
+}
+
+.msg-more-pill.is-more-open {
+  width: 148px;
+  padding: 0 3px;
+  background-color: rgba(241, 242, 246, 0.065);
+  box-shadow: inset 0 0 0 1px rgba(241, 242, 246, 0.09);
+  transition:
+    width 0.54s var(--more-ease-open),
+    padding 0.54s var(--more-ease-open),
+    background-color 0.24s ease,
+    box-shadow 0.24s ease;
+}
+
+.msg-more-reveal {
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 2px;
+  flex: 0 0 106px;
+  width: 106px;
+  margin-right: 2px;
+  min-width: 0;
+  overflow: hidden;
+  opacity: 0;
+  pointer-events: none;
+  transform: translate3d(12px, 0, 0) scale(0.92);
+  transform-origin: right center;
+  will-change: transform, opacity;
+  transition:
+    opacity 0.15s ease-out,
+    transform 0.26s cubic-bezier(0.32, 0.08, 0.24, 1);
+}
+
+.msg-more-pill.is-more-open .msg-more-reveal {
+  opacity: 1;
+  pointer-events: auto;
+  transform: translate3d(0, 0, 0) scale(1);
+  transition:
+    opacity 0.24s ease-out 0.07s,
+    transform 0.52s var(--more-ease-open) 0.02s;
+}
+
+.msg-more-pill .msg-more-trigger {
+  flex: 0 0 34px;
+}
+
+.msg-more-pill.is-more-open .msg-more-trigger.active {
+  background-color: transparent;
 }
 
 /* ==========================================================================
@@ -2045,15 +2137,17 @@ html.t2-collapsed.is-t2-feed-anim .chat-feed {
 }
 
 .chat-preview-tools {
+  --note-tools-surface: var(--note-mode-tool-bg, rgba(26, 25, 22, 0.80));
+  --note-tools-border: color-mix(in oklab, var(--note-tools-surface) 89%, #ffffff);
   display: inline-flex;
   align-items: center;
   gap: 2px;
   padding: 3px 4px;
   border-radius: 9999px;
-  background-color: rgba(26, 25, 22, 0.80);
+  background-color: var(--note-tools-surface);
   backdrop-filter: blur(22px);
   -webkit-backdrop-filter: blur(22px);
-  box-shadow: none;
+  box-shadow: inset 0 0 0 1px var(--note-tools-border);
 }
 
 .chat-preview-tool-btn {
@@ -2371,11 +2465,11 @@ html.t2-collapsed.is-t2-feed-anim .chat-feed {
 
 .chat-preview-feed .msg-note-card::before {
   display: block;
-  background-color: var(--note-mode-bubble-label, rgba(229, 184, 75, 0.72));
+  background-color: var(--note-mode-bubble-label, rgba(218, 183, 96, 0.69));
 }
 
 .chat-preview-feed .msg-note-label {
-  color: var(--note-mode-bubble-label, rgba(229, 184, 75, 0.72));
+  color: var(--note-mode-bubble-label, rgba(218, 183, 96, 0.69));
 }
 
 .chat-preview-feed .msg-note-edit-btn.is-cancel {
@@ -6291,8 +6385,12 @@ input[type="range"].mono-range::-webkit-slider-thumb {
 }
 
 .mic-swipe-plaque.is-armed {
-  background-color: var(--panel-on-bg);
-  color: var(--panel-on-fg);
+  background-color: color-mix(in oklab, var(--panel-plaque-bg) 82%, #ffffff);
+  color: #ffffff;
+  box-shadow:
+    0 22px 40px -4px rgba(0, 0, 0, 0.90),
+    0 8px 20px -2px rgba(0, 0, 0, 0.74),
+    inset 0 0 0 1px color-mix(in oklab, var(--panel-plaque-bg) 72%, #ffffff);
   transform: translate3d(-50%, -2px, 0) scale(1.04);
   -webkit-transform: translate3d(-50%, -2px, 0) scale(1.04);
 }
@@ -7472,6 +7570,10 @@ html.cs-override.cs-note-input-light {
   --note-mode-tool-bg: color-mix(in srgb, var(--note-mode-input-bg) 90%, #000000);
   --note-mode-tool-active-bg: color-mix(in srgb, var(--note-mode-input-bg) 80%, #000000);
   --note-mode-tool-icon: color-mix(in srgb, var(--note-mode-input-bg) 14%, #000000);
+}
+
+html.cs-override.cs-note-input-light .chat-preview-tools {
+  --note-tools-border: color-mix(in oklab, var(--note-tools-surface) 89%, #000000);
 }
 
 html.cs-override.cs-note-input-light .chat-preview-input-row::after,
@@ -9509,6 +9611,11 @@ html.has-dock-banner-bg:not(.t2-collapsed) #chatFeed .msg-icon-btn.speaking svg 
   opacity: 1;
 }
 
+html.has-dock-banner-bg:not(.t2-collapsed) #chatFeed .msg-more-pill.is-more-open {
+  background-color: rgba(255, 255, 255, 0.085);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.13);
+}
+
 html.has-dock-banner-bg:not(.t2-collapsed) .scroll-bottom-btn {
   background-color: var(--dock-scroll-bg, var(--dock-glass-bg));
   background-image: var(--dock-scroll-sheen, var(--dock-glass-sheen));
@@ -9565,6 +9672,12 @@ html.cs-chat-light:not(.has-dock-banner-bg) #chatFeed .msg-icon-btn.active,
 html.cs-chat-light:not(.has-dock-banner-bg) #chatFeed .msg-icon-btn.speaking {
   background-color: rgba(25, 25, 28, 0.09);
   color: #19191c;
+}
+
+html.cs-chat-light.t2-collapsed #chatFeed .msg-more-pill.is-more-open,
+html.cs-chat-light:not(.has-dock-banner-bg) #chatFeed .msg-more-pill.is-more-open {
+  background-color: rgba(25, 25, 28, 0.065);
+  box-shadow: inset 0 0 0 1px rgba(25, 25, 28, 0.11);
 }
 
 /* Palette-adaptive inline code & markdown code blocks in #chatFeed (legible on OLED black, banner mood & light/dark CS) */
@@ -10440,8 +10553,8 @@ html.cs-override #bottomDock .rec-dot {
 }
 
 html.cs-override #bottomDock .mic-swipe-plaque.is-armed {
-  background-color: var(--cs-accent-stt, #FF9F0A);
-  color: #0B0B0E;
+  background-color: color-mix(in oklab, var(--panel-plaque-bg) 82%, #ffffff);
+  color: #ffffff;
 }
 
 html.cs-override body.mic-recording:not(.hands-free-active) .mic-cancel-pill:active .rec-screen-face,

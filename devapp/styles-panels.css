@@ -2011,27 +2011,69 @@
 }
 
 .ios-text-modal-tools {
-  display: flex;
+  position: relative;
+  isolation: isolate;
+  align-self: flex-start;
+  display: inline-flex;
   align-items: center;
   justify-content: flex-start;
-  gap: 10px;
-  width: 100%;
-  padding: 2px 0 0 2px;
+  gap: 2px;
+  width: auto;
+  padding: 3px 4px;
+  border-radius: var(--radius-pill, 9999px);
+  background-color: var(--panel-modal-surface-bg);
+  background-image: none;
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+  box-shadow:
+    0 12px 30px rgba(0, 0, 0, 0.68),
+    0 4px 12px rgba(0, 0, 0, 0.48),
+    inset 0 0.5px 0 rgba(232, 234, 246, 0.06);
+  overflow: hidden;
   pointer-events: none;
+}
+
+.ios-text-modal-tools::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  padding: 1px;
+  pointer-events: none;
+  z-index: 4;
+  background: linear-gradient(
+    135deg,
+    rgba(232, 234, 246, 0.22) 0%,
+    rgba(232, 234, 246, 0.085) 24%,
+    rgba(232, 234, 246, 0.022) 50%,
+    rgba(232, 234, 246, 0.08) 76%,
+    rgba(232, 234, 246, 0.19) 100%
+  );
+  -webkit-mask:
+    linear-gradient(#fff 0 0) content-box,
+    linear-gradient(#fff 0 0);
+  -webkit-mask-composite: xor;
+  mask:
+    linear-gradient(#fff 0 0) content-box,
+    linear-gradient(#fff 0 0);
+  mask-composite: exclude;
+}
+
+.ios-text-modal.open .ios-text-modal-tools {
+  pointer-events: auto;
 }
 
 .ios-text-modal-tool-btn {
   position: relative;
-  width: 40px;
-  height: 40px;
-  min-width: 40px;
-  min-height: 40px;
+  width: 36px;
+  height: 36px;
+  min-width: 36px;
+  min-height: 36px;
+  flex-shrink: 0;
   border-radius: 50%;
-  background-color: var(--panel-plaque-bg);
+  background-color: transparent;
   color: var(--panel-param-color);
-  box-shadow:
-    0 4px 14px rgba(0, 0, 0, 0.48),
-    inset 0 0.5px 0 rgba(232, 234, 246, 0.08);
+  box-shadow: none;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -2060,8 +2102,8 @@
 }
 
 .ios-text-modal-tool-btn svg {
-  width: 18px;
-  height: 18px;
+  width: 17px;
+  height: 17px;
   stroke: currentColor;
   fill: none;
   stroke-width: 1.85;

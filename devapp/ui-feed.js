@@ -24,6 +24,36 @@
   let previewClipboardKnownEmpty = false;
   let mainFeedSearch = null;
   let previewFeedSearch = null;
+  let expandedMoreMsgId = null;
+
+  function collapseAllMsgMorePills(exceptMsgId = null) {
+    if (!chatFeed) return;
+    chatFeed.querySelectorAll('.msg-more-pill.is-more-open').forEach((pillEl) => {
+      const mId = pillEl.dataset.moreMsgId || '';
+      if (exceptMsgId && mId === exceptMsgId) return;
+      pillEl.classList.remove('is-more-open');
+      const trig = pillEl.querySelector('.msg-more-trigger');
+      if (trig) {
+        trig.classList.remove('active');
+        trig.setAttribute('aria-expanded', 'false');
+      }
+      const rev = pillEl.querySelector('.msg-more-reveal');
+      if (rev) rev.setAttribute('aria-hidden', 'true');
+      if (state.openInfoMsgId && state.openInfoMsgId === mId && APP.ui) {
+        APP.ui.closePopover();
+      }
+    });
+    if (!exceptMsgId) {
+      expandedMoreMsgId = null;
+    }
+  }
+
+  document.addEventListener('click', (e) => {
+    if (!expandedMoreMsgId) return;
+    const t = e.target;
+    if (t && t.closest && (t.closest('.msg-more-pill') || t.closest('#popoverMenu'))) return;
+    collapseAllMsgMorePills(null);
+  });
 
   function isNoteMessage(msg) {
     return Boolean(msg && msg.role === 'user' && msg.kind === 'note');
@@ -3725,6 +3755,7 @@
       if (mainFeedSearch && mainFeedSearch.open) {
         mainFeedSearch.close({ silent: true });
       }
+      expandedMoreMsgId = null;
       resetMainFeedTopSnap();
       unloadMediaInContainer(chatFeed, false);
       if (APP.media && typeof APP.media.releaseAllUrls === 'function') {
@@ -4145,10 +4176,12 @@
       actions.className = 'msg-actions';
 
       const copyBtn = document.createElement('button');
+      copyBtn.type = 'button';
       copyBtn.className = 'msg-icon-btn';
       copyBtn.setAttribute('aria-label', 'Copy');
       copyBtn.innerHTML = ICONS.copy;
-      copyBtn.addEventListener('click', () => {
+      copyBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
         if (state.micState !== 'idle') return;
         let raw = msg.role === 'user' ? msg.text : (msg.plainText || '');
         if (msg.role === 'assistant') {
@@ -4164,6 +4197,7 @@
       });
 
       const delBtn = document.createElement('button');
+      delBtn.type = 'button';
       delBtn.className = 'msg-icon-btn';
       delBtn.setAttribute('aria-label', 'Delete');
       delBtn.innerHTML = ICONS.trash;
@@ -4173,6 +4207,7 @@
         const doDelete = () => {
           if (state.micState !== 'idle') return;
           if (!chat.messages.some((m) => m.id === msg.id)) return;
+          if (expandedMoreMsgId === msg.id) expandedMoreMsgId = null;
           if (state.openInfoMsgId === msg.id && APP.ui) APP.ui.closePopover();
           if (state.editingMsgId === msg.id) {
             state.editingMsgId = null;
@@ -4219,22 +4254,17 @@
       });
 
       const ttsBtn = document.createElement('button');
-      ttsBtn.className = 'msg-icon-btn';
+      ttsBtn.type = 'button';
+      ttsBtn.className = 'msg-icon-btn msg-tts-btn';
       ttsBtn.dataset.ttsBtn = msg.id;
       APP.tts.applyBtnState(ttsBtn, msg.id);
-      ttsBtn.addEventListener('click', () => APP.tts.toggle(msg.id));
-
-      const infoBtn = document.createElement('button');
-      infoBtn.className = 'msg-icon-btn';
-      infoBtn.setAttribute('aria-label', 'Message info');
-      infoBtn.innerHTML = ICONS.moreDots;
-      infoBtn.addEventListener('click', (e) => {
-        if (state.micState !== 'idle') return;
+      ttsBtn.addEventListener('click', (e) => {
         e.stopPropagation();
-        APP.ui.openPopover('info', infoBtn, msg);
+        APP.tts.toggle(msg.id);
       });
 
       const foldBtn = document.createElement('button');
+      foldBtn.type = 'button';
       foldBtn.className = `msg-icon-btn collapse-btn${msg.collapsed ? '' : ' is-expanded'}`;
       foldBtn.setAttribute('aria-label', msg.collapsed ? 'Expand' : 'Collapse');
       foldBtn.innerHTML = ICONS.chevron;
@@ -4245,8 +4275,10 @@
         toggleMessageCollapse(block, msg, chat, !msg.collapsed);
       });
 
+      let editBtn = null;
       if (msg.role === 'user') {
-        const editBtn = document.createElement('button');
+        editBtn = document.createElement('button');
+        editBtn.type = 'button';
         editBtn.className = `msg-icon-btn${state.editingMsgId === msg.id ? ' active' : ''}`;
         editBtn.dataset.editToggleMsg = msg.id;
         editBtn.setAttribute('aria-label', isNote ? 'Edit note' : 'Edit message');
@@ -4264,14 +4296,15 @@
             APP.chat.startEdit(msg.id);
           }
         });
-        actions.appendChild(editBtn);
       }
 
+      let retryBtn = null;
       const canRetry = (!isNote && msg.role === 'user') || (msg.role !== 'user' && hasSeenUserMsg);
       if (canRetry) {
-        const retryBtn = document.createElement('button');
+        retryBtn = document.createElement('button');
+        retryBtn.type = 'button';
         retryBtn.className = 'msg-icon-btn';
-        retryBtn.setAttribute('aria-label', 'Retry');
+        retryBtn.setAttribute('aria-label', msg.role === 'user' ? 'Resend' : 'Regenerate');
         retryBtn.innerHTML = ICONS.retry;
         retryBtn.addEventListener('click', (e) => {
           e.stopPropagation();
@@ -4297,8 +4330,69 @@
             doRetry();
           }
         });
-        actions.appendChild(retryBtn);
       }
+
+      // Spring-expanding ••• pill (matches Main Chat #t2PlaybackPill animation)
+      const isMoreOpen = expandedMoreMsgId === msg.id;
+      const morePill = document.createElement('div');
+      morePill.className = `msg-more-pill${isMoreOpen ? ' is-more-open' : ''}`;
+      morePill.dataset.moreMsgId = msg.id;
+
+      const moreReveal = document.createElement('div');
+      moreReveal.className = 'msg-more-reveal';
+      moreReveal.setAttribute('aria-hidden', String(!isMoreOpen));
+
+      if (msg.role === 'user') {
+        moreReveal.appendChild(copyBtn);
+        moreReveal.appendChild(delBtn);
+        moreReveal.appendChild(ttsBtn);
+      } else {
+        const statsBtn = document.createElement('button');
+        statsBtn.type = 'button';
+        statsBtn.className = `msg-icon-btn msg-stats-btn${state.openInfoMsgId === msg.id ? ' info-open active' : ''}`;
+        statsBtn.setAttribute('aria-label', 'Message stats');
+        statsBtn.innerHTML = ICONS.statsBars || ICONS.moreDots;
+        statsBtn.addEventListener('click', (e) => {
+          if (state.micState !== 'idle') return;
+          e.stopPropagation();
+          APP.ui.openPopover('info', statsBtn, msg);
+        });
+        moreReveal.appendChild(delBtn);
+        moreReveal.appendChild(ttsBtn);
+        moreReveal.appendChild(statsBtn);
+      }
+
+      const moreTriggerBtn = document.createElement('button');
+      moreTriggerBtn.type = 'button';
+      moreTriggerBtn.className = `msg-icon-btn msg-more-trigger${isMoreOpen ? ' active' : ''}`;
+      moreTriggerBtn.setAttribute('aria-label', 'More actions');
+      moreTriggerBtn.setAttribute('aria-expanded', String(isMoreOpen));
+      moreTriggerBtn.innerHTML = ICONS.moreDots;
+      moreTriggerBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (state.micState !== 'idle') return;
+        const willOpen = !morePill.classList.contains('is-more-open');
+        collapseAllMsgMorePills(willOpen ? msg.id : null);
+        if (willOpen) {
+          expandedMoreMsgId = msg.id;
+          morePill.classList.add('is-more-open');
+          moreTriggerBtn.classList.add('active');
+          moreTriggerBtn.setAttribute('aria-expanded', 'true');
+          moreReveal.setAttribute('aria-hidden', 'false');
+        } else {
+          expandedMoreMsgId = null;
+          morePill.classList.remove('is-more-open');
+          moreTriggerBtn.classList.remove('active');
+          moreTriggerBtn.setAttribute('aria-expanded', 'false');
+          moreReveal.setAttribute('aria-hidden', 'true');
+          if (state.openInfoMsgId === msg.id && APP.ui) {
+            APP.ui.closePopover();
+          }
+        }
+      });
+
+      morePill.appendChild(moreReveal);
+      morePill.appendChild(moreTriggerBtn);
 
       if (
         msg.role === 'user' &&
@@ -4353,10 +4447,17 @@
         footer.appendChild(greetNav);
       }
 
-      actions.appendChild(copyBtn);
-      actions.appendChild(delBtn);
-      actions.appendChild(ttsBtn);
-      actions.appendChild(infoBtn);
+      // Main row order (right-to-left):
+      // User:  chevron, resend, edit, •••   (DOM L->R: •••, edit, resend, chevron)
+      // Model: chevron, regenerate, copy, ••• (DOM L->R: •••, copy, regenerate, chevron)
+      actions.appendChild(morePill);
+      if (msg.role === 'user') {
+        if (editBtn) actions.appendChild(editBtn);
+        if (retryBtn) actions.appendChild(retryBtn);
+      } else {
+        actions.appendChild(copyBtn);
+        if (retryBtn) actions.appendChild(retryBtn);
+      }
       actions.appendChild(foldBtn);
       footer.appendChild(actions);
 
