@@ -9840,7 +9840,7 @@ html.cs-override:not(.has-dock-banner-bg):not(.cs-chat-light) #chatFeed .msg-not
   );
 }
 
-/* Dock glass (composer + pills + header glass controls + scroll button) */
+/* Apple Liquid Glass material (dock pills, composer, header controls, scroll button & burger menu) */
 html.cs-override #bottomDock .tier2-row .t2-agent-pair,
 html.cs-override #bottomDock .tier2-row .t2-playback-pill,
 html.cs-override:not(.cs-composer-light) body:not(.mic-recording):not(.mic-transcribing) #bottomDock .composer-capsule,
@@ -9848,18 +9848,49 @@ html.cs-override #bottomDock .scroll-bottom-btn,
 html.cs-override .top-header .hdr-left-pill,
 html.cs-override .top-header .hdr-newchat-btn,
 html.cs-override .header-burger-menu {
-  background-color: transparent;
-  background-image: linear-gradient(
-    180deg,
-    rgba(40, 40, 50, 0.68) 0%,
-    rgba(20, 20, 26, 0.76) 55%,
-    rgba(26, 26, 34, 0.72) 100%
-  );
-  backdrop-filter: blur(28px) saturate(175%);
-  -webkit-backdrop-filter: blur(28px) saturate(175%);
-  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.72);
+  background-color: rgba(24, 25, 34, 0.30);
+  background-image:
+    radial-gradient(
+      ellipse 70% 55% at 22% 0%,
+      rgba(255, 255, 255, 0.11) 0%,
+      rgba(255, 255, 255, 0) 72%
+    ),
+    linear-gradient(
+      180deg,
+      rgba(255, 255, 255, 0.16) 0%,
+      rgba(255, 255, 255, 0.055) 11%,
+      rgba(255, 255, 255, 0.008) 26%,
+      rgba(8, 9, 14, 0.18) 54%,
+      rgba(10, 11, 17, 0.10) 82%,
+      rgba(215, 226, 255, 0.075) 100%
+    );
+  backdrop-filter: blur(22px) saturate(190%) brightness(1.06);
+  -webkit-backdrop-filter: blur(22px) saturate(190%) brightness(1.06);
+  box-shadow:
+    0 12px 32px rgba(0, 0, 0, 0.62),
+    0 2px 8px rgba(0, 0, 0, 0.38),
+    inset 0 1px 1.2px rgba(255, 255, 255, 0.28),
+    inset 0 3px 10px rgba(235, 243, 255, 0.055),
+    inset 0 -1px 1.2px rgba(205, 220, 255, 0.13),
+    inset 0 -5px 12px rgba(0, 0, 0, 0.18);
 }
 
+html.cs-override .header-burger-menu {
+  background-color: rgba(20, 21, 29, 0.54);
+}
+
+html.cs-override:not(.cs-composer-light) body.kb-chat-open:not(.mic-recording):not(.mic-transcribing) #bottomDock .composer-capsule {
+  background-color: rgba(24, 25, 34, 0.44);
+  backdrop-filter: blur(24px) saturate(190%) brightness(1.04);
+  -webkit-backdrop-filter: blur(24px) saturate(190%) brightness(1.04);
+}
+
+html.cs-override .top-header .hdr-newchat-btn:active,
+html.cs-override #bottomDock .scroll-bottom-btn:active {
+  background-color: rgba(38, 40, 54, 0.44);
+}
+
+/* Prismatic specular liquid-glass rim (geometry-matched lobes for pills, wide composer & circles) */
 html.cs-override #bottomDock .tier2-row .t2-agent-pair::before,
 html.cs-override #bottomDock .tier2-row .t2-playback-pill::before,
 html.cs-override:not(.cs-no-composer-rim):not(.cs-no-dock-effect) body:not(.mic-recording):not(.mic-transcribing) #bottomDock .composer-capsule::before,
@@ -9875,12 +9906,27 @@ html.cs-override .header-burger-menu::before {
   padding: 1px;
   pointer-events: none;
   z-index: 3;
-  background: linear-gradient(
-    180deg,
-    rgba(255, 255, 255, 0.14) 0%,
-    rgba(255, 255, 255, 0.03) 50%,
-    rgba(255, 255, 255, 0) 100%
-  );
+  background:
+    radial-gradient(
+      ellipse 40% 78% at 11% 8%,
+      rgba(255, 255, 255, 0.54) 0%,
+      rgba(235, 243, 255, 0.20) 45%,
+      rgba(255, 255, 255, 0) 100%
+    ),
+    radial-gradient(
+      ellipse 36% 72% at 89% 92%,
+      rgba(220, 234, 255, 0.36) 0%,
+      rgba(220, 234, 255, 0.12) 48%,
+      rgba(255, 255, 255, 0) 100%
+    ),
+    linear-gradient(
+      135deg,
+      rgba(255, 255, 255, 0.28) 0%,
+      rgba(255, 255, 255, 0.09) 24%,
+      rgba(255, 255, 255, 0.03) 50%,
+      rgba(255, 255, 255, 0.085) 76%,
+      rgba(255, 255, 255, 0.22) 100%
+    );
   -webkit-mask:
     linear-gradient(#fff 0 0) content-box,
     linear-gradient(#fff 0 0);
@@ -9889,6 +9935,53 @@ html.cs-override .header-burger-menu::before {
     linear-gradient(#fff 0 0) content-box,
     linear-gradient(#fff 0 0);
   mask-composite: exclude;
+}
+
+html.cs-override:not(.cs-no-composer-rim):not(.cs-no-dock-effect) body:not(.mic-recording):not(.mic-transcribing) #bottomDock .composer-capsule::before {
+  background:
+    radial-gradient(
+      ellipse 22% 84% at 7% 10%,
+      rgba(255, 255, 255, 0.52) 0%,
+      rgba(235, 243, 255, 0.19) 46%,
+      rgba(255, 255, 255, 0) 100%
+    ),
+    radial-gradient(
+      ellipse 20% 80% at 93% 90%,
+      rgba(220, 234, 255, 0.35) 0%,
+      rgba(220, 234, 255, 0.12) 48%,
+      rgba(255, 255, 255, 0) 100%
+    ),
+    linear-gradient(
+      180deg,
+      rgba(255, 255, 255, 0.22) 0%,
+      rgba(255, 255, 255, 0.06) 46%,
+      rgba(215, 228, 255, 0.14) 100%
+    );
+}
+
+html.cs-override .top-header .hdr-newchat-btn::before,
+html.cs-override #bottomDock .scroll-bottom-btn::before {
+  background:
+    radial-gradient(
+      circle 62% at 18% 14%,
+      rgba(255, 255, 255, 0.58) 0%,
+      rgba(235, 243, 255, 0.22) 46%,
+      rgba(255, 255, 255, 0) 100%
+    ),
+    radial-gradient(
+      circle 56% at 82% 86%,
+      rgba(220, 234, 255, 0.38) 0%,
+      rgba(220, 234, 255, 0.14) 48%,
+      rgba(255, 255, 255, 0) 100%
+    ),
+    linear-gradient(
+      135deg,
+      rgba(255, 255, 255, 0.28) 0%,
+      rgba(255, 255, 255, 0.09) 26%,
+      rgba(255, 255, 255, 0.035) 50%,
+      rgba(255, 255, 255, 0.09) 74%,
+      rgba(255, 255, 255, 0.22) 100%
+    );
 }
 
 html.cs-override.cs-no-dock-effect #bottomDock .tier2-row .t2-agent-pair::before,
@@ -9900,6 +9993,7 @@ html.cs-override.cs-no-dock-effect #bottomDock .scroll-bottom-btn::before {
 html.cs-override.t2-collapsed body.hands-free-active #bottomDock .tier2-row .t2-agent-pair,
 html.cs-override.t2-collapsed body.hands-free-active #bottomDock .tier2-row .t2-playback-pill,
 html.cs-override.t2-collapsed body.hands-free-active #bottomDock .composer-capsule {
+  background-color: rgba(24, 25, 34, 0.78);
   backdrop-filter: none !important;
   -webkit-backdrop-filter: none !important;
 }
@@ -9939,11 +10033,15 @@ html.cs-override #bottomDock .tier2-row .tier2-btn.t2-mode-pill.t2-handsfree:act
 html.cs-override #bottomDock .tier2-row .tier2-btn.t2-mode-pill.t2-handsfree.is-active,
 html.cs-override #bottomDock .tier2-row .tier2-btn.t2-mode-pill.t2-handsfree.is-active:active {
   background-color: #F5F5F7;
-  background-image: none;
+  background-image: linear-gradient(180deg, rgba(255, 255, 255, 0.96) 0%, rgba(236, 237, 242, 0.94) 100%);
   backdrop-filter: none;
   -webkit-backdrop-filter: none;
   color: #0B0B0E;
-  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.72);
+  box-shadow:
+    0 12px 32px rgba(0, 0, 0, 0.62),
+    0 2px 8px rgba(0, 0, 0, 0.38),
+    inset 0 1px 1.5px rgba(255, 255, 255, 0.95),
+    inset 0 -1.5px 3px rgba(11, 11, 14, 0.14);
 }
 
 html.cs-override #bottomDock .tier2-row .tier2-btn.t2-mode-pill.t2-handsfree::before {
