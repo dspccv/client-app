@@ -11076,17 +11076,137 @@ html.cs-chat-light .glass-fake-text-layer.is-dock-ft .glass-ft-line {
 
 /* ==========================================================================
    PINNED APPLE MUSIC-STYLE TOP PERSONA HERO BANNER (Banner Mode)
-   - Fixed ~30dvh portrait stage under floating #topHeader with tightened
-     4-layer progressive downward blur & C2 melt hiding bottom seam completely
-   - Centered SF Pro Bold persona title + live Model/Thinking trigger below
-   - Auto dark-ink inversion (.is-hero-light) when image behind text/icons is light
+   - Fixed ~34.5dvh portrait stage under floating #topHeader with curved
+     U-arch 4-layer progressive blur & C2 radial melt (flanks rise softly
+     while center stays open for subject; bottom edge 100% solid)
+   - Lowered SF Pro Bold persona title + bigger/bolder tappable Model trigger
+   - Auto dark-ink inversion (.is-hero-light) on bright/pastel images
    - 54px white Persona button (~20% soft shadow) flanked by bare 'i' & Voice
+   - Hero Mode Adaptive Liquid Glass system buttons (.hdr-left-pill, #btn-new-chat,
+     #scrollBottomBtn): smoked darkening glass on bright/mid tones, luminous
+     lightening glass on dark backdrops (.hero-top-dark / .hero-chat-dark)
    - Always-visible iOS 26/27 player row right below: [Play] [Scrub Bar] [AutoPlay]
    - Bottom dock holds strictly the flat matte composer; blur/fade ends at composer midpoint
-   - Scroll-to-bottom button uses System Glass plaque (--sys-btn-*) w/ ~20% shadow
    ========================================================================== */
+:root {
+  /* Hero Mode Adaptive Liquid Glass System Button Tokens (default: smoked darkening glass) */
+  --hero-sys-top-bg: rgba(14, 15, 20, 0.30);
+  --hero-sys-top-bg-press: rgba(14, 15, 20, 0.46);
+  --hero-sys-top-blur: blur(16px) saturate(165%) brightness(0.86);
+  --hero-sys-top-sheen: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.14) 0%,
+    rgba(255, 255, 255, 0.03) 22%,
+    rgba(0, 0, 0, 0.12) 60%,
+    rgba(0, 0, 0, 0.06) 88%,
+    rgba(255, 255, 255, 0.06) 100%
+  );
+  --hero-sys-top-shadow:
+    0 4px 14px rgba(0, 0, 0, 0.11),
+    inset 0 0.75px 0.8px rgba(255, 255, 255, 0.22),
+    inset 0 -0.75px 0.8px rgba(255, 255, 255, 0.09);
+
+  --hero-sys-bot-bg: rgba(14, 15, 20, 0.30);
+  --hero-sys-bot-bg-press: rgba(14, 15, 20, 0.46);
+  --hero-sys-bot-blur: blur(16px) saturate(165%) brightness(0.86);
+  --hero-sys-bot-sheen: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.14) 0%,
+    rgba(255, 255, 255, 0.03) 22%,
+    rgba(0, 0, 0, 0.12) 60%,
+    rgba(0, 0, 0, 0.06) 88%,
+    rgba(255, 255, 255, 0.06) 100%
+  );
+  --hero-sys-bot-shadow:
+    0 4px 14px rgba(0, 0, 0, 0.11),
+    inset 0 0.75px 0.8px rgba(255, 255, 255, 0.22),
+    inset 0 -0.75px 0.8px rgba(255, 255, 255, 0.09);
+
+  --hero-sys-rim-pill:
+    radial-gradient(
+      ellipse 36% 70% at 12% 10%,
+      rgba(255, 255, 255, 0.28) 0%,
+      rgba(255, 255, 255, 0.10) 48%,
+      rgba(255, 255, 255, 0) 100%
+    ),
+    radial-gradient(
+      ellipse 34% 66% at 88% 90%,
+      rgba(255, 255, 255, 0.22) 0%,
+      rgba(255, 255, 255, 0.08) 50%,
+      rgba(255, 255, 255, 0) 100%
+    ),
+    linear-gradient(
+      135deg,
+      rgba(255, 255, 255, 0.20) 0%,
+      rgba(255, 255, 255, 0.08) 28%,
+      rgba(255, 255, 255, 0.04) 50%,
+      rgba(255, 255, 255, 0.08) 74%,
+      rgba(255, 255, 255, 0.18) 100%
+    );
+
+  --hero-sys-rim-circle:
+    radial-gradient(
+      ellipse 54% 54% at 18% 14%,
+      rgba(255, 255, 255, 0.30) 0%,
+      rgba(255, 255, 255, 0.11) 48%,
+      rgba(255, 255, 255, 0) 100%
+    ),
+    radial-gradient(
+      ellipse 50% 50% at 82% 86%,
+      rgba(255, 255, 255, 0.22) 0%,
+      rgba(255, 255, 255, 0.08) 50%,
+      rgba(255, 255, 255, 0) 100%
+    ),
+    linear-gradient(
+      135deg,
+      rgba(255, 255, 255, 0.20) 0%,
+      rgba(255, 255, 255, 0.08) 28%,
+      rgba(255, 255, 255, 0.04) 50%,
+      rgba(255, 255, 255, 0.08) 74%,
+      rgba(255, 255, 255, 0.18) 100%
+    );
+}
+
+/* Luminous lightening liquid glass when upper photo zone is dark (or bannerless default dark hero) */
+html.hero-top-dark:not(.t2-collapsed),
+html:not(.has-dock-banner-bg):not(.t2-collapsed) {
+  --hero-sys-top-bg: rgba(255, 255, 255, 0.13);
+  --hero-sys-top-bg-press: rgba(255, 255, 255, 0.22);
+  --hero-sys-top-blur: blur(16px) saturate(160%) brightness(1.24);
+  --hero-sys-top-sheen: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.18) 0%,
+    rgba(255, 255, 255, 0.05) 26%,
+    rgba(255, 255, 255, 0.01) 62%,
+    rgba(255, 255, 255, 0.08) 100%
+  );
+  --hero-sys-top-shadow:
+    0 4px 14px rgba(0, 0, 0, 0.16),
+    inset 0 0.75px 0.8px rgba(255, 255, 255, 0.28),
+    inset 0 -0.75px 0.8px rgba(255, 255, 255, 0.11);
+}
+
+/* Luminous lightening liquid glass when chat ambient background is dark */
+html.hero-chat-dark:not(.t2-collapsed),
+html:not(.has-dock-banner-bg):not(.t2-collapsed) {
+  --hero-sys-bot-bg: rgba(255, 255, 255, 0.13);
+  --hero-sys-bot-bg-press: rgba(255, 255, 255, 0.22);
+  --hero-sys-bot-blur: blur(16px) saturate(160%) brightness(1.24);
+  --hero-sys-bot-sheen: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.18) 0%,
+    rgba(255, 255, 255, 0.05) 26%,
+    rgba(255, 255, 255, 0.01) 62%,
+    rgba(255, 255, 255, 0.08) 100%
+  );
+  --hero-sys-bot-shadow:
+    0 4px 14px rgba(0, 0, 0, 0.16),
+    inset 0 0.75px 0.8px rgba(255, 255, 255, 0.28),
+    inset 0 -0.75px 0.8px rgba(255, 255, 255, 0.11);
+}
+
 .hero-banner {
-  --hero-stage-h: clamp(244px, 30dvh, 286px);
+  --hero-stage-h: clamp(284px, 34.5dvh, 330px);
   --hero-player-h: 44px;
   --hero-drag-y: 0px;
   position: relative;
@@ -11176,14 +11296,13 @@ body.mic-transcribing:not(.hands-free-active) .hero-banner {
   background-repeat: no-repeat;
 }
 
-/* Tightened 4-layer progressive downward blur (preserves sharp upper portrait, dissolves bottom cleanly) */
+/* Curved U-arch 4-layer progressive blur:
+   Left & right flanks sweep smoothly higher while center stays open lower around subject;
+   upper 0-25% stays crystal sharp with zero top-corner haze */
 .hero-banner-blur {
   display: none;
   position: absolute;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  height: 48%;
+  inset: 0;
   z-index: 1;
   pointer-events: none;
 }
@@ -11199,53 +11318,58 @@ body.mic-transcribing:not(.hands-free-active) .hero-banner {
 }
 
 .hero-banner-blur span:nth-child(1) {
-  backdrop-filter: blur(2.5px);
-  -webkit-backdrop-filter: blur(2.5px);
-  -webkit-mask-image: linear-gradient(to bottom, transparent 0%, #000 30%, #000 100%);
-  mask-image: linear-gradient(to bottom, transparent 0%, #000 30%, #000 100%);
+  backdrop-filter: blur(3px);
+  -webkit-backdrop-filter: blur(3px);
+  -webkit-mask-image: radial-gradient(ellipse 90% 106% at 50% -14%, transparent 55%, rgba(0, 0, 0, 0.45) 69%, #000 83%, #000 100%);
+  mask-image: radial-gradient(ellipse 90% 106% at 50% -14%, transparent 55%, rgba(0, 0, 0, 0.45) 69%, #000 83%, #000 100%);
 }
 
 .hero-banner-blur span:nth-child(2) {
-  backdrop-filter: blur(6px);
-  -webkit-backdrop-filter: blur(6px);
-  -webkit-mask-image: linear-gradient(to bottom, transparent 22%, #000 54%, #000 100%);
-  mask-image: linear-gradient(to bottom, transparent 22%, #000 54%, #000 100%);
+  backdrop-filter: blur(7px);
+  -webkit-backdrop-filter: blur(7px);
+  -webkit-mask-image: radial-gradient(ellipse 90% 106% at 50% -14%, transparent 63%, rgba(0, 0, 0, 0.54) 77%, #000 89%, #000 100%);
+  mask-image: radial-gradient(ellipse 90% 106% at 50% -14%, transparent 63%, rgba(0, 0, 0, 0.54) 77%, #000 89%, #000 100%);
 }
 
 .hero-banner-blur span:nth-child(3) {
-  backdrop-filter: blur(13px);
-  -webkit-backdrop-filter: blur(13px);
-  -webkit-mask-image: linear-gradient(to bottom, transparent 42%, #000 72%, #000 100%);
-  mask-image: linear-gradient(to bottom, transparent 42%, #000 72%, #000 100%);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  -webkit-mask-image: radial-gradient(ellipse 90% 106% at 50% -14%, transparent 71%, rgba(0, 0, 0, 0.64) 84%, #000 94%, #000 100%);
+  mask-image: radial-gradient(ellipse 90% 106% at 50% -14%, transparent 71%, rgba(0, 0, 0, 0.64) 84%, #000 94%, #000 100%);
 }
 
 .hero-banner-blur span:nth-child(4) {
-  backdrop-filter: blur(22px) saturate(110%);
-  -webkit-backdrop-filter: blur(22px) saturate(110%);
-  -webkit-mask-image: linear-gradient(to bottom, transparent 58%, #000 84%, #000 100%);
-  mask-image: linear-gradient(to bottom, transparent 58%, #000 84%, #000 100%);
+  backdrop-filter: blur(24px) saturate(110%);
+  -webkit-backdrop-filter: blur(24px) saturate(110%);
+  -webkit-mask-image: radial-gradient(ellipse 90% 106% at 50% -14%, transparent 78%, rgba(0, 0, 0, 0.75) 90%, #000 98%, #000 100%);
+  mask-image: radial-gradient(ellipse 90% 106% at 50% -14%, transparent 78%, rgba(0, 0, 0, 0.75) 90%, #000 98%, #000 100%);
 }
 
-/* Tightened C2-continuous smootherstep melt hitting 100% solid at 82% so bottom image edge never shows */
+/* Curved U-arch smootherstep melt into solid ambient backdrop + bottom edge seal (zero visible cut line) */
 .hero-banner-fade {
   position: absolute;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  height: 56%;
+  inset: 0;
   z-index: 2;
   pointer-events: none;
-  background: linear-gradient(
-    to bottom,
-    rgba(var(--dock-banner-chat-bg-rgb, var(--cs-chat-bg-rgb, 11, 11, 14)), 0) 0%,
-    rgba(var(--dock-banner-chat-bg-rgb, var(--cs-chat-bg-rgb, 11, 11, 14)), 0.05) 14%,
-    rgba(var(--dock-banner-chat-bg-rgb, var(--cs-chat-bg-rgb, 11, 11, 14)), 0.18) 28%,
-    rgba(var(--dock-banner-chat-bg-rgb, var(--cs-chat-bg-rgb, 11, 11, 14)), 0.42) 44%,
-    rgba(var(--dock-banner-chat-bg-rgb, var(--cs-chat-bg-rgb, 11, 11, 14)), 0.70) 58%,
-    rgba(var(--dock-banner-chat-bg-rgb, var(--cs-chat-bg-rgb, 11, 11, 14)), 0.92) 72%,
-    rgb(var(--dock-banner-chat-bg-rgb, var(--cs-chat-bg-rgb, 11, 11, 14))) 82%,
-    rgb(var(--dock-banner-chat-bg-rgb, var(--cs-chat-bg-rgb, 11, 11, 14))) 100%
-  );
+  background-image:
+    linear-gradient(
+      to bottom,
+      rgba(var(--dock-banner-chat-bg-rgb, var(--cs-chat-bg-rgb, 11, 11, 14)), 0) 89%,
+      rgba(var(--dock-banner-chat-bg-rgb, var(--cs-chat-bg-rgb, 11, 11, 14)), 0.74) 95.5%,
+      rgb(var(--dock-banner-chat-bg-rgb, var(--cs-chat-bg-rgb, 11, 11, 14))) 99%,
+      rgb(var(--dock-banner-chat-bg-rgb, var(--cs-chat-bg-rgb, 11, 11, 14))) 100%
+    ),
+    radial-gradient(
+      ellipse 90% 106% at 50% -14%,
+      rgba(var(--dock-banner-chat-bg-rgb, var(--cs-chat-bg-rgb, 11, 11, 14)), 0) 58%,
+      rgba(var(--dock-banner-chat-bg-rgb, var(--cs-chat-bg-rgb, 11, 11, 14)), 0.06) 66%,
+      rgba(var(--dock-banner-chat-bg-rgb, var(--cs-chat-bg-rgb, 11, 11, 14)), 0.20) 74%,
+      rgba(var(--dock-banner-chat-bg-rgb, var(--cs-chat-bg-rgb, 11, 11, 14)), 0.46) 82%,
+      rgba(var(--dock-banner-chat-bg-rgb, var(--cs-chat-bg-rgb, 11, 11, 14)), 0.74) 89%,
+      rgba(var(--dock-banner-chat-bg-rgb, var(--cs-chat-bg-rgb, 11, 11, 14)), 0.92) 95%,
+      rgb(var(--dock-banner-chat-bg-rgb, var(--cs-chat-bg-rgb, 11, 11, 14))) 99%,
+      rgb(var(--dock-banner-chat-bg-rgb, var(--cs-chat-bg-rgb, 11, 11, 14))) 100%
+    );
 }
 
 .hero-banner-top-scrim {
@@ -11253,27 +11377,27 @@ body.mic-transcribing:not(.hands-free-active) .hero-banner {
   top: 0;
   left: 0;
   right: 0;
-  height: calc(max(10px, var(--safe-top)) + 48px);
+  height: calc(max(10px, var(--safe-top)) + 44px);
   z-index: 3;
   pointer-events: none;
   background: linear-gradient(
     to bottom,
-    rgba(0, 0, 0, 0.30) 0%,
-    rgba(0, 0, 0, 0.10) 52%,
+    rgba(0, 0, 0, 0.28) 0%,
+    rgba(0, 0, 0, 0.09) 52%,
     rgba(0, 0, 0, 0) 100%
   );
 }
 
-/* Persona Name + Model Subtitle + Centered 3-Slot Action Row (['i'] [Persona 54px] [Voice]) */
+/* Lowered Persona Name + Bigger/Bolder Model Trigger + Centered 3-Slot Action Row */
 .hero-banner-overlay {
   position: relative;
   z-index: 4;
   width: 100%;
-  padding: 0 20px 10px;
+  padding: 0 20px 3px;
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 10px;
+  gap: 6px;
 }
 
 .hero-title-stack {
@@ -11281,7 +11405,7 @@ body.mic-transcribing:not(.hands-free-active) .hero-banner {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 1px;
+  gap: 2px;
 }
 
 .hero-persona-name {
@@ -11306,86 +11430,88 @@ body.mic-transcribing:not(.hands-free-active) .hero-banner {
   display: flex;
   align-items: center;
   justify-content: center;
-  min-height: 24px;
+  min-height: 36px;
   pointer-events: auto;
 }
 
 #heroBanner .gemini-header-triggers {
   justify-content: center;
+  align-items: center;
   gap: 0;
 }
 
 #heroBanner .gemini-model-trigger {
-  gap: 4px;
-  padding: 2px 3px;
-  border-radius: 8px;
+  min-height: 36px;
+  gap: 5px;
+  padding: 6px 5px;
+  border-radius: 10px;
   line-height: 1.2;
 }
 
 #heroBanner .gemini-model-trigger.gmt-part-model {
-  padding: 2px 4px 2px 2px;
+  padding: 6px 5px 6px 10px;
 }
 
 #heroBanner .gemini-model-trigger.gmt-part-thinking {
-  padding: 2px 3px 2px 1px;
-  gap: 3px;
+  padding: 6px 10px 6px 3px;
+  gap: 4px;
 }
 
 #heroBanner .gmt-model {
   font-family: var(--chat-font-sans);
-  font-size: 14px;
-  font-weight: 500;
+  font-size: 16.5px;
+  font-weight: 650;
   line-height: 1.2;
-  letter-spacing: -0.012em;
-  color: rgba(255, 255, 255, 0.88);
-  text-shadow: 0 1px 6px rgba(0, 0, 0, 0.24);
+  letter-spacing: -0.015em;
+  color: rgba(255, 255, 255, 0.95);
+  text-shadow: 0 1px 7px rgba(0, 0, 0, 0.24);
   transition: color 0.24s ease;
 }
 
 #heroBanner .gmt-level {
   font-family: var(--chat-font-sans);
-  font-size: 14px;
-  font-weight: 400;
+  font-size: 16px;
+  font-weight: 500;
   line-height: 1.2;
-  letter-spacing: -0.01em;
-  color: rgba(255, 255, 255, 0.64);
+  letter-spacing: -0.012em;
+  color: rgba(255, 255, 255, 0.74);
   text-shadow: 0 1px 6px rgba(0, 0, 0, 0.22);
   transition: color 0.24s ease;
 }
 
 #heroBanner .gmt-vendor-ico {
-  height: 13px;
-  color: rgba(255, 255, 255, 0.78);
+  height: 15px;
+  color: rgba(255, 255, 255, 0.84);
   margin-left: 3px;
   pointer-events: none;
   transition: color 0.24s ease;
 }
 
 #heroBanner .gmt-vendor-ico svg {
-  width: 13px;
-  height: 13px;
-}
-
-#heroBanner .gmt-vendor-ico svg.pp-vendor-wide {
-  width: 17px;
-  height: 12px;
-}
-
-#heroBanner .gmt-vendor-ico svg.pp-vendor-eleven {
-  width: 23px;
-  height: 11px;
-}
-
-#heroBanner .gmt-vendor-ico svg.pp-vendor-fish {
   width: 15px;
   height: 15px;
 }
 
+#heroBanner .gmt-vendor-ico svg.pp-vendor-wide {
+  width: 19px;
+  height: 13px;
+}
+
+#heroBanner .gmt-vendor-ico svg.pp-vendor-eleven {
+  width: 26px;
+  height: 13px;
+}
+
+#heroBanner .gmt-vendor-ico svg.pp-vendor-fish {
+  width: 18px;
+  height: 18px;
+}
+
 #heroBanner .gmt-chev {
-  width: 12px;
-  height: 12px;
-  color: rgba(255, 255, 255, 0.68);
-  stroke-width: 2;
+  width: 14px;
+  height: 14px;
+  color: rgba(255, 255, 255, 0.78);
+  stroke-width: 2.2;
   margin-left: 0;
   transition: color 0.24s ease, transform 0.16s ease;
 }
@@ -11562,18 +11688,18 @@ body.mic-transcribing:not(.hands-free-active) .hero-banner {
 }
 
 #heroBanner.is-hero-light .gmt-model {
-  color: rgba(17, 18, 22, 0.90);
+  color: rgba(17, 18, 22, 0.92);
   text-shadow: none;
 }
 
 #heroBanner.is-hero-light .gmt-level {
-  color: rgba(17, 18, 22, 0.60);
+  color: rgba(17, 18, 22, 0.64);
   text-shadow: none;
 }
 
 #heroBanner.is-hero-light .gmt-vendor-ico,
 #heroBanner.is-hero-light .gmt-chev {
-  color: rgba(17, 18, 22, 0.72);
+  color: rgba(17, 18, 22, 0.76);
 }
 
 #heroBanner.is-hero-light .hero-info-btn,
@@ -11822,12 +11948,7 @@ body.mic-transcribing:not(.hands-free-active) .hero-banner {
 }
 
 /* ==========================================================================
-   BANNER MODE SHELL & DOCK INTEGRATION (html:not(.t2-collapsed))
-   - Hide legacy bottom #dockBanner & #tier2Row
-   - Bottom dock holds ONLY flat matte composer (strict-mode geometry)
-   - Top header floats crisply over portrait (no cloudy blur strip)
-   - Chat feed scrolls cleanly below #heroBanner down to bottom composer
-   - Bottom blur & scrim terminate at the vertical midpoint of the composer
+   BANNER MODE SHELL, HERO LIQUID GLASS SYSTEM BUTTONS & DOCK INTEGRATION
    ========================================================================== */
 html:not(.t2-collapsed) #dockBanner,
 html:not(.t2-collapsed) #bottomDock .tier2-row {
@@ -11845,11 +11966,9 @@ html:not(.t2-collapsed) .scroll-bottom-btn {
   bottom: calc(100% + 10px);
 }
 
-/* Unified System Glass Plaque for #scrollBottomBtn (1:1 --sys-btn-* + ~20% density shadow) */
+/* Strict / Collapsed Mode: System Glass Plaque for #scrollBottomBtn (--sys-btn-* + ~20% shadow) */
 html #bottomDock .scroll-bottom-btn,
-html.cs-override #bottomDock .scroll-bottom-btn,
-html.has-dock-banner-bg:not(.t2-collapsed) #bottomDock .scroll-bottom-btn,
-html.cs-override.has-dock-banner-bg:not(.t2-collapsed) #bottomDock .scroll-bottom-btn {
+html.cs-override #bottomDock .scroll-bottom-btn {
   position: absolute;
   isolation: isolate;
   overflow: hidden;
@@ -11862,16 +11981,14 @@ html.cs-override.has-dock-banner-bg:not(.t2-collapsed) #bottomDock .scroll-botto
 }
 
 html #bottomDock .scroll-bottom-btn:active,
-html.cs-override #bottomDock .scroll-bottom-btn:active,
-html.has-dock-banner-bg:not(.t2-collapsed) #bottomDock .scroll-bottom-btn:active {
+html.cs-override #bottomDock .scroll-bottom-btn:active {
   background-color: var(--sys-btn-bg-press);
   color: #ffffff;
 }
 
 html #bottomDock .scroll-bottom-btn::before,
 html.cs-override #bottomDock .scroll-bottom-btn::before,
-html.cs-override.cs-no-dock-effect #bottomDock .scroll-bottom-btn::before,
-html.has-dock-banner-bg:not(.t2-collapsed) #bottomDock .scroll-bottom-btn::before {
+html.cs-override.cs-no-dock-effect #bottomDock .scroll-bottom-btn::before {
   content: "";
   display: block !important;
   position: absolute;
@@ -11894,6 +12011,71 @@ html.has-dock-banner-bg:not(.t2-collapsed) #bottomDock .scroll-bottom-btn::befor
 html #bottomDock .scroll-bottom-btn svg {
   position: relative;
   z-index: 1;
+}
+
+/* Hero Mode Adaptive Liquid Glass System Buttons (Header Left Pill, New Chat & Scroll-to-Bottom) */
+html:not(.t2-collapsed) .top-header .hdr-left-pill,
+html:not(.t2-collapsed) .top-header .hdr-newchat-btn {
+  background-color: var(--hero-sys-top-bg);
+  background-image: var(--hero-sys-top-sheen);
+  backdrop-filter: var(--hero-sys-top-blur);
+  -webkit-backdrop-filter: var(--hero-sys-top-blur);
+  box-shadow: var(--hero-sys-top-shadow);
+  color: rgba(255, 255, 255, 0.96);
+  transition: background-color 0.20s ease, box-shadow 0.24s ease, color 0.16s ease, transform 0.1s ease;
+}
+
+html:not(.t2-collapsed) .top-header .hdr-left-pill .hdr-ico-btn {
+  color: rgba(255, 255, 255, 0.96);
+}
+
+html:not(.t2-collapsed) .top-header .hdr-newchat-btn:active,
+html:not(.t2-collapsed) .top-header .hdr-newchat-btn.is-active {
+  background-color: var(--hero-sys-top-bg-press);
+  color: #ffffff;
+}
+
+html:not(.t2-collapsed) .top-header .hdr-left-pill .hdr-ico-btn:active,
+html:not(.t2-collapsed) .top-header .hdr-left-pill .hdr-ico-btn.is-active {
+  background-color: rgba(255, 255, 255, 0.16);
+  color: #ffffff;
+}
+
+html:not(.t2-collapsed) .top-header .hdr-left-pill::before {
+  padding: 1px;
+  background: var(--hero-sys-rim-pill);
+}
+
+html:not(.t2-collapsed) .top-header .hdr-newchat-btn::before {
+  padding: 1px;
+  background: var(--hero-sys-rim-circle);
+}
+
+html:not(.t2-collapsed) #bottomDock .scroll-bottom-btn,
+html.cs-override:not(.t2-collapsed) #bottomDock .scroll-bottom-btn,
+html.has-dock-banner-bg:not(.t2-collapsed) #bottomDock .scroll-bottom-btn,
+html.cs-override.has-dock-banner-bg:not(.t2-collapsed) #bottomDock .scroll-bottom-btn {
+  background-color: var(--hero-sys-bot-bg);
+  background-image: var(--hero-sys-bot-sheen);
+  backdrop-filter: var(--hero-sys-bot-blur);
+  -webkit-backdrop-filter: var(--hero-sys-bot-blur);
+  box-shadow: var(--hero-sys-bot-shadow);
+  color: rgba(255, 255, 255, 0.96);
+}
+
+html:not(.t2-collapsed) #bottomDock .scroll-bottom-btn:active,
+html.cs-override:not(.t2-collapsed) #bottomDock .scroll-bottom-btn:active,
+html.has-dock-banner-bg:not(.t2-collapsed) #bottomDock .scroll-bottom-btn:active {
+  background-color: var(--hero-sys-bot-bg-press);
+  color: #ffffff;
+}
+
+html:not(.t2-collapsed) #bottomDock .scroll-bottom-btn::before,
+html.cs-override:not(.t2-collapsed) #bottomDock .scroll-bottom-btn::before,
+html.cs-override.cs-no-dock-effect:not(.t2-collapsed) #bottomDock .scroll-bottom-btn::before,
+html.has-dock-banner-bg:not(.t2-collapsed) #bottomDock .scroll-bottom-btn::before {
+  padding: 1px;
+  background: var(--hero-sys-rim-circle);
 }
 
 html:not(.t2-collapsed) .hands-free-overlay {

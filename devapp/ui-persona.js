@@ -3183,7 +3183,7 @@
 
 
   const MAX_PILL_BG_LIGHT_CACHE = 16;
-  const BANNER_CACHE_VER = 4;
+  const BANNER_CACHE_VER = 5;
   const BANNER_CACHE_PREFIX = 'bannerCache:';
   const BANNER_CACHE_INDEX_KEY = 'bannerCache:index';
   const BANNER_TAME_MAX_DIM = 960;
@@ -3566,8 +3566,8 @@
     const srcAr = nw / Math.max(1, nh);
     const posY = srcAr < 0.85 ? 0.06 : 0;
     const pos = srcAr < 0.85 ? 'center 6%' : 'center top';
-    // Sample strictly the visible hero banner crop (~390x264 => AR ~1.48) so framing & lower seam match on-screen melt
-    const targetAr = 390 / 264;
+    // Sample strictly the visible 34.5dvh hero banner crop (~390x308 => AR ~1.27) so framing, header glass & lower seam match
+    const targetAr = 390 / 308;
     let sx = 0;
     let sy = 0;
     let sw = nw;
@@ -3598,6 +3598,7 @@
     // Lower ~28% band matches the progressive blur melt seam into the full-screen chat canvas.
     const sideLs = [];
     const botLs = [];
+    const topBtnLs = [];
     const samples = [];
     const N_BINS = 24;
     const hBins = new Float64Array(N_BINS);
@@ -3608,9 +3609,11 @@
 
     for (let y = 0; y < ch; y++) {
       const inBot = y >= 26;
+      const inTopBtnY = y >= 5 && y <= 13;
       for (let x = 0; x < cw; x++) {
         const inSide = x < 6 || x >= cw - 6;
-        if (!inSide && !inBot) continue;
+        const inTopBtn = inTopBtnY && (x < 10 || x >= 27);
+        if (!inSide && !inBot && !inTopBtn) continue;
         const w = (inSide && inBot) ? 2.6 : (inSide ? 1.8 : 1.5);
         const idx = (y * cw + x) * 4;
         const lab = rgbToOklabTriple(data[idx], data[idx + 1], data[idx + 2]);
@@ -3619,6 +3622,8 @@
         const b = lab[2];
         const C = Math.hypot(a, b);
         const H = Math.atan2(b, a);
+        if (inTopBtn) topBtnLs.push(L);
+        if (!inSide && !inBot) continue;
         if (inSide) sideLs.push(L);
         if (inBot) botLs.push(L);
         samples.push(L, a, b, C, H, w);
@@ -3723,13 +3728,16 @@
     const borderC = Math.min(maxSrgbChromaAt(borderL, hue) * 0.85, botC * 0.72);
     const borderRgb = oklabTripleToSrgb(borderL, Math.cos(hue) * borderC, Math.sin(hue) * borderC);
 
-    // Measure effective OKLab lightness behind hero title, model subtitle & action row (accounting for tightened bottom fade)
+    // Measure effective OKLab lightness behind lowered hero title & model subtitle (matching curved U-arch radial melt)
     let ovLSum = 0;
     let ovCnt = 0;
-    for (let y = 17; y < 30; y++) {
-      const fadeT = Math.max(0, Math.min(1, (y - 15.8) / 16.6));
-      const fadeA = fadeT * fadeT * (3 - 2 * fadeT);
-      for (let x = 7; x < 29; x++) {
+    for (let y = 20; y < 29; y++) {
+      const yp = ((y + 0.5) / ch) * 100;
+      for (let x = 8; x < 28; x++) {
+        const xp = ((x + 0.5) / cw) * 100;
+        const d = Math.hypot((xp - 50) / 90, (yp + 14) / 106) * 100;
+        const fadeT = Math.max(0, Math.min(1, (d - 58) / 41));
+        const fadeA = fadeT * fadeT * (3 - 2 * fadeT);
         const idx = (y * cw + x) * 4;
         const pxL = rgbToOklabTriple(data[idx], data[idx + 1], data[idx + 2])[0];
         ovLSum += pxL * (1 - fadeA) + botL * fadeA;
@@ -3737,7 +3745,12 @@
       }
     }
     const effOverlayL = ovCnt > 0 ? (ovLSum / ovCnt) : botL;
-    const heroLight = effOverlayL > 0.66;
+    const heroLight = effOverlayL > 0.68;
+
+    topBtnLs.sort((u, v) => u - v);
+    const topMedL = topBtnLs.length ? topBtnLs[topBtnLs.length >> 1] : sideMedL;
+    const heroTopDark = topMedL < 0.38;
+    const heroChatDark = botL < 0.34;
 
     return {
       toneRgb: `${toneRgb[0]}, ${toneRgb[1]}, ${toneRgb[2]}`,
@@ -3747,6 +3760,8 @@
       composerBg: rgbTupleToHexStr(compRgb),
       composerBorder: rgbTupleToHexStr(borderRgb),
       heroLight,
+      heroTopDark,
+      heroChatDark,
       pos
     };
   }
@@ -3754,7 +3769,7 @@
   function measureBannerAcidArea(img, nw, nh) {
     const srcAr = nw / Math.max(1, nh);
     const posY = srcAr < 0.85 ? 0.06 : 0;
-    const targetAr = 390 / 264;
+    const targetAr = 390 / 308;
     let sx = 0;
     let sy = 0;
     let sw = nw;
@@ -4050,7 +4065,7 @@
         bottomDockEl.style.removeProperty('--dock-banner-scrub-rgb');
       }
       if (root) {
-        root.classList.remove('has-dock-banner-bg');
+        root.classList.remove('has-dock-banner-bg', 'hero-top-dark', 'hero-chat-dark');
         root.style.removeProperty('--dock-banner-chat-bg');
         root.style.removeProperty('--dock-banner-chat-bg-rgb');
         root.style.removeProperty('--dock-banner-composer-bg');
@@ -4097,6 +4112,8 @@
         } else {
           root.style.removeProperty('--dock-banner-composer-border');
         }
+        root.classList.toggle('hero-top-dark', Boolean(tone.heroTopDark));
+        root.classList.toggle('hero-chat-dark', Boolean(tone.heroChatDark));
         root.classList.add('has-dock-banner-bg');
       }
       activeBannerChatHex = tone.chatHex || '';
