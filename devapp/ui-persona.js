@@ -3183,7 +3183,7 @@
 
 
   const MAX_PILL_BG_LIGHT_CACHE = 16;
-  const BANNER_CACHE_VER = 8;
+  const BANNER_CACHE_VER = 9;
   const BANNER_CACHE_PREFIX = 'bannerCache:';
   const BANNER_CACHE_INDEX_KEY = 'bannerCache:index';
   const BANNER_TAME_MAX_DIM = 960;
@@ -3706,18 +3706,18 @@
     const neutralGate = Math.max(0, Math.min(1, (meanC - 0.007) / 0.014));
     let rawC = Math.min(0.095, 0.45 * Math.hypot(meanA, meanB) + 0.55 * domC);
 
-    // Yellow/olive chroma control: keep warm-yellow hue (~93 deg) without brown/ochre shift or olive mud
+    // Yellow/olive chroma control: preserve warm golden-yellow (~94.5 deg) without brown/ochre shift or khaki flatness
     const acidStr = Math.max(0, Math.min(1, Number(acidStrength) || 0));
     const hueDeg0 = ((hue * 180) / Math.PI + 360) % 360;
     const angYellow = ((hueDeg0 - 106 + 540) % 360) - 180;
     const yellowBell = Math.exp(-0.5 * (angYellow / 21) * (angYellow / 21));
     const yellowW = yellowBell * neutralGate;
     if (yellowW > 0.01) {
-      const shiftedDeg = hueDeg0 - (8.5 + 2.5 * acidStr) * yellowW;
+      const shiftedDeg = hueDeg0 - (7.5 + 2.0 * acidStr) * yellowW;
       hue = (shiftedDeg * Math.PI) / 180;
-      const targetC = 0.031 - 0.004 * acidStr;
+      const targetC = 0.043 - 0.002 * acidStr;
       rawC = rawC * (1 - yellowW) + Math.min(rawC, targetC) * yellowW;
-      botL = Math.max(0.025, botL - (0.022 + 0.010 * acidStr) * yellowW);
+      botL = Math.max(0.025, botL - (0.012 + 0.006 * acidStr) * yellowW);
     }
 
     // Dark hyper-saturated micro-softening: gentle gamma lift & chroma trim for comfortable reading on vivid dark art
@@ -3748,11 +3748,11 @@
     const scrubC = Math.min(0.085, scrubMax * 0.85, botC * 0.95);
     const scrubRgb = oklabTripleToSrgb(scrubL, Math.cos(hue) * scrubC, Math.sin(hue) * scrubC);
 
-    // Harmonized matte composer surface & border (lifts gently on obsidian, deepens cleanly on mid-tone backdrops)
-    const compL = botL < 0.27 ? Math.min(0.32, botL + 0.068) : Math.max(0.20, botL - 0.062);
+    // Harmonized matte composer surface & border (0.22 floor on OLED obsidian matches strict-mode graphite; deepens cleanly on mid-tone backdrops)
+    const compL = botL < 0.27 ? Math.min(0.32, Math.max(0.22, botL + 0.068)) : Math.max(0.20, botL - 0.062);
     const compC = Math.min(maxSrgbChromaAt(compL, hue) * 0.92, botC * 0.88);
     const compRgb = oklabTripleToSrgb(compL, Math.cos(hue) * compC, Math.sin(hue) * compC);
-    const borderL = Math.min(0.64, compL + (botL < 0.27 ? 0.075 : 0.095));
+    const borderL = Math.min(0.64, compL + (botL < 0.27 ? 0.078 : 0.095));
     const borderC = Math.min(maxSrgbChromaAt(borderL, hue) * 0.85, botC * 0.72);
     const borderRgb = oklabTripleToSrgb(borderL, Math.cos(hue) * borderC, Math.sin(hue) * borderC);
 
