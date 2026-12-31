@@ -3183,7 +3183,7 @@
 
 
   const MAX_PILL_BG_LIGHT_CACHE = 16;
-  const BANNER_CACHE_VER = 5;
+  const BANNER_CACHE_VER = 6;
   const BANNER_CACHE_PREFIX = 'bannerCache:';
   const BANNER_CACHE_INDEX_KEY = 'bannerCache:index';
   const BANNER_TAME_MAX_DIM = 960;
@@ -3728,15 +3728,15 @@
     const borderC = Math.min(maxSrgbChromaAt(borderL, hue) * 0.85, botC * 0.72);
     const borderRgb = oklabTripleToSrgb(borderL, Math.cos(hue) * borderC, Math.sin(hue) * borderC);
 
-    // Measure effective OKLab lightness behind lowered hero title & model subtitle (matching curved U-arch radial melt)
+    // Measure effective OKLab lightness behind lowered hero title & model subtitle (matching flattened U-arch radial melt)
     let ovLSum = 0;
     let ovCnt = 0;
     for (let y = 20; y < 29; y++) {
       const yp = ((y + 0.5) / ch) * 100;
       for (let x = 8; x < 28; x++) {
         const xp = ((x + 0.5) / cw) * 100;
-        const d = Math.hypot((xp - 50) / 90, (yp + 14) / 106) * 100;
-        const fadeT = Math.max(0, Math.min(1, (d - 58) / 41));
+        const d = Math.hypot((xp - 50) / 136, (yp + 36) / 138) * 100;
+        const fadeT = Math.max(0, Math.min(1, (d - 60) / 39.2));
         const fadeA = fadeT * fadeT * (3 - 2 * fadeT);
         const idx = (y * cw + x) * 4;
         const pxL = rgbToOklabTriple(data[idx], data[idx + 1], data[idx + 2])[0];
@@ -3747,10 +3747,11 @@
     const effOverlayL = ovCnt > 0 ? (ovLSum / ovCnt) : botL;
     const heroLight = effOverlayL > 0.68;
 
+    // Trigger lightening glass strictly on near-pitch-black zones so dark-tinted artwork keeps sleek dark smoked glass
     topBtnLs.sort((u, v) => u - v);
     const topMedL = topBtnLs.length ? topBtnLs[topBtnLs.length >> 1] : sideMedL;
-    const heroTopDark = topMedL < 0.38;
-    const heroChatDark = botL < 0.34;
+    const heroTopDark = topMedL < 0.145;
+    const heroChatDark = botL < 0.155;
 
     return {
       toneRgb: `${toneRgb[0]}, ${toneRgb[1]}, ${toneRgb[2]}`,
