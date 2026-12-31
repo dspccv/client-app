@@ -11472,9 +11472,9 @@ body.mic-transcribing:not(.hands-free-active) .hero-banner {
   gap: 0;
 }
 
-/* Mild right counter-balance for left-side vendor plaque vs right-side chevron */
+/* Keep entire [vendor plaque + model + level + chevron] visual group centered under persona title */
 #heroBanner .gemini-header-triggers:has(.gmt-vendor-ico:not(:empty)) {
-  padding-right: 12px;
+  padding-right: 0;
 }
 
 #heroBanner .gemini-model-trigger {
@@ -11486,11 +11486,11 @@ body.mic-transcribing:not(.hands-free-active) .hero-banner {
 }
 
 #heroBanner .gemini-model-trigger.gmt-part-model {
-  padding: 6px 5px 6px 6px;
+  padding: 6px 5px 6px 2px;
 }
 
 #heroBanner .gemini-model-trigger.gmt-part-thinking {
-  padding: 6px 8px 6px 3px;
+  padding: 6px 2px 6px 3px;
   gap: 4px;
 }
 
@@ -11500,8 +11500,8 @@ body.mic-transcribing:not(.hands-free-active) .hero-banner {
   font-weight: 650;
   line-height: 1.2;
   letter-spacing: -0.016em;
-  color: rgba(255, 255, 255, 0.96);
-  text-shadow: 0 1px 7px rgba(0, 0, 0, 0.24);
+  color: rgba(255, 255, 255, 0.97);
+  text-shadow: 0 1px 9px rgba(0, 0, 0, 0.32), 0 1px 2px rgba(0, 0, 0, 0.20);
   transition: color 0.24s ease;
 }
 
@@ -11511,8 +11511,8 @@ body.mic-transcribing:not(.hands-free-active) .hero-banner {
   font-weight: 500;
   line-height: 1.2;
   letter-spacing: -0.012em;
-  color: rgba(255, 255, 255, 0.74);
-  text-shadow: 0 1px 6px rgba(0, 0, 0, 0.22);
+  color: rgba(255, 255, 255, 0.84);
+  text-shadow: 0 1px 8px rgba(0, 0, 0, 0.32), 0 1px 2px rgba(0, 0, 0, 0.20);
   transition: color 0.24s ease;
 }
 
@@ -11573,9 +11573,10 @@ html:not(.has-dock-banner-bg):not(.t2-collapsed) #heroBanner .gmt-vendor-ico {
 #heroBanner .gmt-chev {
   width: 15px;
   height: 15px;
-  color: rgba(255, 255, 255, 0.78);
+  color: rgba(255, 255, 255, 0.84);
   stroke-width: 2.2;
   margin-left: 0;
+  filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.26));
   transition: color 0.24s ease, transform 0.16s ease;
 }
 
@@ -11762,6 +11763,7 @@ html:not(.has-dock-banner-bg):not(.t2-collapsed) #heroBanner .gmt-vendor-ico {
 
 #heroBanner.is-hero-light .gmt-chev {
   color: var(--dock-banner-hero-ink-sub, rgba(20, 21, 27, 0.78));
+  filter: none;
 }
 
 #heroBanner.is-hero-light .hero-info-btn,
@@ -12446,7 +12448,7 @@ html.hero-compact:not(.t2-collapsed) .hero-model-slot {
 }
 
 html.hero-compact:not(.t2-collapsed) #heroBanner .gemini-header-triggers:has(.gmt-vendor-ico:not(:empty)) {
-  padding-right: 9px;
+  padding-right: 0;
 }
 
 html.hero-compact:not(.t2-collapsed) #heroBanner .gemini-model-trigger {
@@ -12456,11 +12458,11 @@ html.hero-compact:not(.t2-collapsed) #heroBanner .gemini-model-trigger {
 }
 
 html.hero-compact:not(.t2-collapsed) #heroBanner .gemini-model-trigger.gmt-part-model {
-  padding: 1px 4px 1px 3px;
+  padding: 1px 4px 1px 2px;
 }
 
 html.hero-compact:not(.t2-collapsed) #heroBanner .gemini-model-trigger.gmt-part-thinking {
-  padding: 1px 5px 1px 2px;
+  padding: 1px 2px 1px 2px;
   gap: 3px;
 }
 
