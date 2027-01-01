@@ -9664,20 +9664,19 @@ html.cs-override #historyDrawer {
   text-align: center;
 }
 
-/* Shared "System" Button Style across all History header & dock buttons */
+/* Shared opaque "System" Button Style across all History header & dock buttons */
 #historyDrawer .history-hdr-circle,
 #historyDrawer .history-folder-plaque-btn,
 #historyDrawer .history-dock-island,
 #historyDrawer .history-dock-circle,
 #historyDrawer .history-color-ribbon {
   position: relative;
-  isolation: isolate;
   overflow: hidden;
   border-radius: var(--radius-pill);
-  background-color: var(--sys-btn-bg);
+  background-color: var(--sys-btn-bg, #141414);
   background-image: none;
-  backdrop-filter: var(--sys-btn-blur);
-  -webkit-backdrop-filter: var(--sys-btn-blur);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
   box-shadow: var(--sys-btn-shadow);
   pointer-events: auto;
 }
@@ -10641,14 +10640,15 @@ html.cs-override #historyDrawer .chat-item.is-folder.has-color.selected:not(.is-
   box-shadow: inset 0 0 0 0.75px rgba(255, 255, 255, 0.18);
 }
 
-/* ---------- 5. Bottom 2-Tier System Glass Dock ---------- */
+/* ---------- 5. Bottom 2-Tier Opaque System Dock ---------- */
 #historyDrawer .history-bottom-dock {
   position: absolute;
   left: 0;
   right: 0;
   bottom: 0;
   z-index: 7;
-  isolation: isolate;
+  transform: translateZ(0);
+  -webkit-transform: translateZ(0);
   padding: 12px 16px var(--hist-dock-pad-b);
   pointer-events: none;
   transition: opacity 0.16s ease;
@@ -10725,15 +10725,11 @@ html.cs-override #historyDrawer .chat-item.is-folder.has-color.selected:not(.is-
   display: none;
 }
 
-#historyDrawer.is-paste-mode-active #historyDockFakeTextLayer,
-#historyDrawer .history-bottom-dock.is-preview-mode #historyDockFakeTextLayer {
+#historyDrawer #historyFakeTextLayer,
+#historyDrawer #historyDockFakeTextLayer {
+  display: none !important;
   opacity: 0 !important;
   visibility: hidden !important;
-}
-
-#historyDrawer .history-bottom-dock:not(.is-upper-visible) .history-dock-island.is-actions {
-  backdrop-filter: none;
-  -webkit-backdrop-filter: none;
 }
 
 /* Tier 2 (Upper Floor): Share · Duplicate · Move · Delete — delayed spring reveal above Tier 1 */
@@ -10751,7 +10747,6 @@ html.cs-override #historyDrawer .chat-item.is-folder.has-color.selected:not(.is-
   visibility: hidden;
   transform: translate3d(0, 14px, 0) scale(0.86);
   transform-origin: center bottom;
-  will-change: transform, opacity;
   transition:
     opacity 0.16s ease-out 0s,
     transform 0.34s var(--hist-ease-close) 0s,
@@ -10776,8 +10771,12 @@ html.cs-override #historyDrawer .chat-item.is-folder.has-color.selected:not(.is-
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  background-color: var(--sys-btn-bg, #141414);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
   pointer-events: none;
-  will-change: width;
+  transform: translateZ(0);
+  -webkit-transform: translateZ(0);
   transition:
     width 0.52s var(--hist-ease-open),
     background-color 0.24s ease,
@@ -10837,7 +10836,6 @@ html.cs-override #historyDrawer .chat-item.is-folder.has-color.selected:not(.is-
   height: var(--hist-btn-size);
   min-height: var(--hist-btn-size);
   flex: 0 0 auto;
-  will-change: width;
   transition:
     width 0.48s var(--hist-ease-close),
     opacity 0.22s ease,
@@ -10986,8 +10984,9 @@ html.cs-override #historyDrawer .chat-item.is-folder.has-color.selected:not(.is-
   opacity: 1;
   visibility: visible;
   pointer-events: auto;
-  backdrop-filter: var(--sys-btn-blur);
-  -webkit-backdrop-filter: var(--sys-btn-blur);
+  background-color: var(--sys-btn-bg, #141414);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
   box-shadow: var(--sys-btn-shadow);
   transform: scale(1);
   transition:

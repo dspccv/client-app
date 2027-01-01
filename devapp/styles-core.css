@@ -7731,10 +7731,10 @@ html.cs-override .fab-cluster.is-preview-mode:not([data-fab-dir="static"]) .fab-
      playback progress line (gray buffered chunks + bright white active playback)
    ========================================================================== */
 :root {
-  /* "System" button style — 1:1 iOS 26 '<' plaque (#141414 neutral smoked glass + exact conic/capsule diagonal specular rim) */
-  --sys-btn-bg: rgba(22, 22, 22, 0.91);
-  --sys-btn-bg-press: rgba(44, 44, 44, 0.94);
-  --sys-btn-blur: blur(16px) saturate(110%);
+  /* "System" button style — 1:1 iOS 26 '<' plaque (opaque #141414 + exact conic/capsule diagonal specular rim) */
+  --sys-btn-bg: #141414;
+  --sys-btn-bg-press: #292929;
+  --sys-btn-blur: none;
   --sys-btn-color: rgba(235, 235, 245, 0.86);
   --sys-btn-color-bright: rgba(255, 255, 255, 0.94);
   --sys-btn-shadow: 0 10px 24px rgba(0, 0, 0, 0.24);
@@ -8027,14 +8027,14 @@ html:not(.t2-collapsed) .bottom-dock::after {
   to { opacity: 1; }
 }
 
-/* Bannerless mode (collapsed): exact vertical mirror of .top-header-blur (3-step progressive blur)
-   + .top-header::after darkening fade, ending 21px (50% of 42px Voice button height) above #tier2Row */
+/* Bannerless mode (collapsed): 3-step progressive blur + bottom gradient lowered to 24px above composer pill
+   (matching Chat History dock overhang above the X button: #tier2Row 4+44+10=58px -> 58-24=34px) */
 .bottom-dock-blur {
   display: none;
   position: absolute;
   left: 0;
   right: 0;
-  top: -17px;
+  top: 34px;
   bottom: 0;
   z-index: 0;
   pointer-events: none;
@@ -8042,6 +8042,8 @@ html:not(.t2-collapsed) .bottom-dock::after {
 
 html.t2-collapsed body:not(.kb-chat-open):not(.mic-recording):not(.mic-transcribing):not(.hands-free-active) .bottom-dock-blur {
   display: block;
+  top: 34px;
+  bottom: 0;
   animation: dockCollapsedScrimIn 0.26s ease 0.08s both;
 }
 
@@ -8098,7 +8100,7 @@ html.t2-collapsed body:not(.kb-chat-open):not(.mic-recording):not(.mic-transcrib
   position: absolute;
   left: 0;
   right: 0;
-  top: -17px;
+  top: 34px;
   bottom: 0;
   height: auto;
   z-index: 1;
@@ -8108,29 +8110,23 @@ html.t2-collapsed body:not(.kb-chat-open):not(.mic-recording):not(.mic-transcrib
   background: linear-gradient(
     to bottom,
     rgba(0, 0, 0, 0) 0px,
-    rgba(0, 0, 0, 0.04) 4px,
-    rgba(0, 0, 0, 0.14) 9px,
-    rgba(0, 0, 0, 0.30) 14px,
-    rgba(0, 0, 0, 0.50) 19px,
-    rgba(0, 0, 0, 0.68) 26px,
-    rgba(0, 0, 0, 0.80) 38px,
-    rgba(0, 0, 0, 0.85) 54px,
-    rgba(0, 0, 0, 0.86) 100%
+    rgba(0, 0, 0, 0.05) 6px,
+    rgba(0, 0, 0, 0.18) 14px,
+    rgba(0, 0, 0, 0.38) 24px,
+    rgba(0, 0, 0, 0.60) 40px,
+    rgba(0, 0, 0, 0.72) 100%
   );
 }
 
 html.cs-override.t2-collapsed body:not(.kb-chat-open):not(.mic-recording):not(.mic-transcribing):not(.hands-free-active) .bottom-dock::after {
   background: linear-gradient(
     to bottom,
-    rgba(var(--cs-chat-bg-rgb, 11, 11, 14), 0) 0px,
-    rgba(var(--cs-chat-bg-rgb, 11, 11, 14), 0.04) 4px,
-    rgba(var(--cs-chat-bg-rgb, 11, 11, 14), 0.14) 9px,
-    rgba(var(--cs-chat-bg-rgb, 11, 11, 14), 0.30) 14px,
-    rgba(var(--cs-chat-bg-rgb, 11, 11, 14), 0.50) 19px,
-    rgba(var(--cs-chat-bg-rgb, 11, 11, 14), 0.68) 26px,
-    rgba(var(--cs-chat-bg-rgb, 11, 11, 14), 0.80) 38px,
-    rgba(var(--cs-chat-bg-rgb, 11, 11, 14), 0.85) 54px,
-    rgba(var(--cs-chat-bg-rgb, 11, 11, 14), 0.86) 100%
+    rgba(var(--cs-chat-bg-rgb, 0, 0, 0), 0) 0px,
+    rgba(var(--cs-chat-bg-rgb, 0, 0, 0), 0.05) 6px,
+    rgba(var(--cs-chat-bg-rgb, 0, 0, 0), 0.18) 14px,
+    rgba(var(--cs-chat-bg-rgb, 0, 0, 0), 0.38) 24px,
+    rgba(var(--cs-chat-bg-rgb, 0, 0, 0), 0.60) 40px,
+    rgba(var(--cs-chat-bg-rgb, 0, 0, 0), 0.72) 100%
   );
 }
 
@@ -12202,12 +12198,12 @@ html:not(.t2-collapsed) .chat-feed {
   padding-bottom: calc(max(49px, calc(var(--safe-bottom) + 23px)) + 78px + var(--feed-composer-extra) + var(--feed-top-snap-pad, 0px));
 }
 
-/* Lowered bottom blur & ambient scrim in banner mode: ends cleanly at midpoint of composer input */
+/* Bottom blur & ambient scrim in banner mode: starts 24px above composer pill (exact match to Chat History dock) */
 html:not(.t2-collapsed) body:not(.kb-chat-open):not(.mic-recording):not(.mic-transcribing):not(.hands-free-active) .bottom-dock-blur {
   display: block;
-  top: auto;
+  top: -20px;
   bottom: 0;
-  height: calc(max(49px, calc(var(--safe-bottom) + 23px)) + 30px);
+  height: auto;
 }
 
 html:not(.t2-collapsed) body:not(.kb-chat-open):not(.mic-recording):not(.mic-transcribing):not(.hands-free-active) .bottom-dock::after,
@@ -12217,19 +12213,20 @@ html.has-dock-banner-bg:not(.t2-collapsed) body:not(.kb-chat-open):not(.mic-reco
   position: absolute;
   left: 0;
   right: 0;
-  top: auto;
+  top: -20px;
   bottom: 0;
-  height: calc(max(49px, calc(var(--safe-bottom) + 23px)) + 30px);
+  height: auto;
   z-index: 1;
   opacity: 1;
   pointer-events: none;
   background: linear-gradient(
     to bottom,
-    rgba(var(--dock-banner-chat-bg-rgb, var(--cs-chat-bg-rgb, 11, 11, 14)), 0) 0%,
-    rgba(var(--dock-banner-chat-bg-rgb, var(--cs-chat-bg-rgb, 11, 11, 14)), 0.24) 24%,
-    rgba(var(--dock-banner-chat-bg-rgb, var(--cs-chat-bg-rgb, 11, 11, 14)), 0.64) 52%,
-    rgba(var(--dock-banner-chat-bg-rgb, var(--cs-chat-bg-rgb, 11, 11, 14)), 0.88) 78%,
-    rgba(var(--dock-banner-chat-bg-rgb, var(--cs-chat-bg-rgb, 11, 11, 14)), 0.94) 100%
+    rgba(var(--dock-banner-chat-bg-rgb, var(--cs-chat-bg-rgb, 0, 0, 0)), 0) 0px,
+    rgba(var(--dock-banner-chat-bg-rgb, var(--cs-chat-bg-rgb, 0, 0, 0)), 0.05) 6px,
+    rgba(var(--dock-banner-chat-bg-rgb, var(--cs-chat-bg-rgb, 0, 0, 0)), 0.18) 14px,
+    rgba(var(--dock-banner-chat-bg-rgb, var(--cs-chat-bg-rgb, 0, 0, 0)), 0.38) 24px,
+    rgba(var(--dock-banner-chat-bg-rgb, var(--cs-chat-bg-rgb, 0, 0, 0)), 0.60) 40px,
+    rgba(var(--dock-banner-chat-bg-rgb, var(--cs-chat-bg-rgb, 0, 0, 0)), 0.72) 100%
   );
 }
 
