@@ -3004,82 +3004,136 @@
         <div class="glass-fake-text-layer is-history-ft" id="historyFakeTextLayer" aria-hidden="true"></div>
 
         <div class="history-top-row" id="historyTopRow">
-          <div class="audio-panel-title" id="historyPanelTitle">Chat History</div>
-
-          <div class="history-header-pill" id="historyHeaderUtilityPill">
-            <button class="history-ico-btn history-props-btn" id="historyPropsBtn" type="button" title="Chat properties" aria-label="Chat properties" aria-haspopup="dialog" aria-controls="chatPropsPanel" hidden>
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <circle cx="12" cy="12" r="8.6"></circle>
-                <line x1="12" y1="11.2" x2="12" y2="16.2"></line>
-                <circle cx="12" cy="7.9" r="0.95" fill="currentColor" stroke="none"></circle>
+          <div class="history-top-left">
+            <button class="history-hdr-circle history-back-btn" id="historyBackBtn" type="button" title="Back" aria-label="Back" hidden>
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <polyline points="14.5 5.8 8.3 12 14.5 18.2"></polyline>
               </svg>
             </button>
+          </div>
 
-            <button class="history-ico-btn history-share-btn" id="historyShareBtn" type="button" title="Share selected chats" aria-label="Share selected chats" aria-haspopup="menu" aria-expanded="false" aria-controls="historyShareMenu" disabled>
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.15" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <path d="M5 12.5v5.3A2.2 2.2 0 0 0 7.2 20h9.6a2.2 2.2 0 0 0 2.2-2.2v-5.3"></path>
-                <polyline points="8.2 7.8 12 4 15.8 7.8"></polyline>
-                <line x1="12" y1="4" x2="12" y2="14.6"></line>
-              </svg>
+          <div class="history-top-center">
+            <div class="history-root-title" id="historyPanelTitle">Chat History</div>
+            <button class="history-folder-plaque-btn" id="historyFolderTitleBtn" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="historyPathMenu" hidden>
+              <span class="history-folder-plaque-label" id="historyFolderTitleLabel"></span>
+              <svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><polyline points="6 9 12 15 18 9"></polyline></svg>
             </button>
+          </div>
 
-            <button class="history-ico-btn history-sort-btn" id="historySortBtn" type="button" title="Sort selected" aria-label="Sort selected" aria-haspopup="menu" aria-expanded="false" aria-controls="historySortMenu">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true">
-                <line x1="4" y1="6.9" x2="20" y2="6.9"></line>
-                <line x1="4" y1="12" x2="15" y2="12"></line>
-                <line x1="4" y1="17.1" x2="10.2" y2="17.1"></line>
+          <div class="history-top-right">
+            <button class="history-hdr-circle history-more-btn" id="historyMoreBtn" type="button" title="More options" aria-label="More options" aria-haspopup="menu" aria-expanded="false" aria-controls="historyMoreMenu">
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <circle cx="6" cy="12" r="1.65" fill="currentColor" stroke="none"></circle>
+                <circle cx="12" cy="12" r="1.65" fill="currentColor" stroke="none"></circle>
+                <circle cx="18" cy="12" r="1.65" fill="currentColor" stroke="none"></circle>
               </svg>
             </button>
           </div>
         </div>
       </header>
 
-      <div class="history-sort-backdrop" id="historySortBackdrop" aria-hidden="true"></div>
-      <div class="history-sort-menu" id="historySortMenu" role="menu" aria-label="Sort selected items" aria-hidden="true">
-        <div class="history-sort-header">Sort selected:</div>
-        <button class="history-sort-item" id="historySortAzBtn" data-history-sort="az" type="button" role="menuitem">
-          <span>A–Z</span>
+      <!-- Top-Right ••• Context Menu (New Folder, Conditional Chat Properties, Sort) -->
+      <div class="history-sort-backdrop" id="historyMoreBackdrop" aria-hidden="true"></div>
+      <div class="history-glass-menu history-more-menu" id="historyMoreMenu" role="menu" aria-label="History options" aria-hidden="true">
+        <button class="header-burger-item" id="historyNewFolderBtn" type="button" role="menuitem">
+          <span class="header-burger-ico" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M3.5 6.8a2 2 0 0 1 2-2h4.1l1.8 2h7.1a2 2 0 0 1 2 2v8.4a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2V6.8z"></path>
+              <line x1="12" y1="10.4" x2="12" y2="15.8"></line>
+              <line x1="9.3" y1="13.1" x2="14.7" y2="13.1"></line>
+            </svg>
+          </span>
+          <span class="header-burger-label">New Folder</span>
         </button>
-        <button class="history-sort-item" id="historySortDateBtn" data-history-sort="date" type="button" role="menuitem">
-          <span>Last update</span>
+
+        <button class="header-burger-item" id="historyPropsBtn" type="button" role="menuitem" aria-haspopup="dialog" aria-controls="chatPropsPanel" hidden>
+          <span class="header-burger-ico" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.95" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="12" cy="12" r="8.5"></circle>
+              <line x1="12" y1="11.2" x2="12" y2="16.1"></line>
+              <circle cx="12" cy="7.9" r="0.95" fill="currentColor" stroke="none"></circle>
+            </svg>
+          </span>
+          <span class="header-burger-label">Chat Properties</span>
         </button>
+
+        <div class="header-burger-sep" aria-hidden="true"></div>
+
+        <button class="header-burger-item" id="historySortDateBtn" data-history-sort="date" type="button" role="menuitem">
+          <span class="header-burger-ico" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="12" cy="12" r="8.3"></circle>
+              <polyline points="12 7.8 12 12 15 13.8"></polyline>
+            </svg>
+          </span>
+          <span class="header-burger-label">Last update</span>
+        </button>
+
+        <button class="header-burger-item" id="historySortAzBtn" data-history-sort="az" type="button" role="menuitem">
+          <span class="header-burger-ico" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.95" stroke-linecap="round" stroke-linejoin="round">
+              <line x1="4.5" y1="7" x2="19.5" y2="7"></line>
+              <line x1="4.5" y1="12" x2="14.5" y2="12"></line>
+              <line x1="4.5" y1="17" x2="10" y2="17"></line>
+            </svg>
+          </span>
+          <span class="header-burger-label">A–Z</span>
+        </button>
+      </div>
+
+      <!-- Center Folder Plaque Dropdown (Rename + Bottom-to-Top Path Hierarchy) -->
+      <div class="history-sort-backdrop" id="historyPathBackdrop" aria-hidden="true"></div>
+      <div class="history-glass-menu history-path-menu" id="historyPathMenu" role="menu" aria-label="Folder path and actions" aria-hidden="true">
+        <button class="header-burger-item" id="historyPathRenameBtn" type="button" role="menuitem">
+          <span class="header-burger-ico" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M16.2 4.6a2.12 2.12 0 0 1 3 3L8.4 18.4l-4 .9.9-4Z"></path>
+              <line x1="14.2" y1="6.6" x2="17.2" y2="9.6"></line>
+            </svg>
+          </span>
+          <span class="header-burger-label">Rename</span>
+        </button>
+        <div class="header-burger-sep" aria-hidden="true"></div>
+        <div class="history-path-list" id="historyPathList"></div>
       </div>
 
       <div class="history-sort-backdrop" id="historyColorBackdrop" aria-hidden="true"></div>
 
       <div class="history-sort-backdrop" id="historyShareBackdrop" aria-hidden="true"></div>
-      <div class="history-sort-menu history-share-menu" id="historyShareMenu" role="menu" aria-label="Share selected chats" aria-hidden="true">
+      <div class="history-glass-menu history-share-menu" id="historyShareMenu" role="menu" aria-label="Share selected chats" aria-hidden="true">
         <div class="history-sort-header">Share selected:</div>
-        <button class="history-sort-item" id="historyShareNotesBtn" data-history-share="notes" type="button" role="menuitem">
-          <span>Apple Notes</span>
+        <button class="header-burger-item" id="historyShareNotesBtn" data-history-share="notes" type="button" role="menuitem">
+          <span class="header-burger-label">Apple Notes</span>
         </button>
-        <button class="history-sort-item" id="historyShareTxtBtn" data-history-share="txt" type="button" role="menuitem">
-          <span>Text file (.txt)</span>
+        <button class="header-burger-item" id="historyShareTxtBtn" data-history-share="txt" type="button" role="menuitem">
+          <span class="header-burger-label">Text file (.txt)</span>
         </button>
-        <button class="history-sort-item" id="historyShareCopyBtn" data-history-share="copy" type="button" role="menuitem">
-          <span>Copy to clipboard</span>
+        <button class="header-burger-item" id="historyShareCopyBtn" data-history-share="copy" type="button" role="menuitem">
+          <span class="header-burger-label">Copy to clipboard</span>
         </button>
       </div>
 
       <div class="history-sheet-body" id="historySheetBody">
         <div class="audio-panel-scroll drawer-panel-scroll" id="historyPanelScroll">
-          <section class="history-pinned-section is-open" id="historyPinnedSection" hidden>
-            <button class="history-pinned-trigger open" id="historyPinnedToggleBtn" type="button" aria-expanded="true" aria-controls="historyPinnedCollapse">
-              <span class="history-pinned-title-wrap">
-                <span class="history-pinned-title">Pinned</span>
-                <span class="history-pinned-count" id="historyPinnedCount">0</span>
-              </span>
-              <svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><polyline points="6 9 12 15 18 9"></polyline></svg>
-            </button>
-            <div class="history-pinned-collapse open" id="historyPinnedCollapse">
-              <div class="history-pinned-inner">
-                <div class="chat-list history-pinned-list" id="historyPinnedList"></div>
+          <div class="history-list-stage" id="historyListStage">
+            <section class="history-pinned-section is-open" id="historyPinnedSection" hidden>
+              <button class="history-pinned-trigger open" id="historyPinnedToggleBtn" type="button" aria-expanded="true" aria-controls="historyPinnedCollapse">
+                <span class="history-pinned-title-wrap">
+                  <span class="history-pinned-title">Pinned</span>
+                  <span class="history-pinned-count" id="historyPinnedCount">0</span>
+                </span>
+                <svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><polyline points="6 9 12 15 18 9"></polyline></svg>
+              </button>
+              <div class="history-pinned-collapse open" id="historyPinnedCollapse">
+                <div class="history-pinned-inner">
+                  <div class="chat-list history-pinned-list" id="historyPinnedList"></div>
+                </div>
               </div>
-            </div>
-          </section>
+            </section>
 
-          <div class="chat-list-section">
-            <div class="chat-list" id="chatList"></div>
+            <div class="chat-list-section">
+              <div class="chat-list" id="chatList"></div>
+            </div>
           </div>
         </div>
       </div>
@@ -3170,7 +3224,7 @@
         </div>
       </section>
 
-      <!-- Bottom Floating Liquid Glass Islands Dock (Idle / Search / Selection in-place spring morph) -->
+      <!-- Bottom Floating Liquid Glass 2-Tier Dock (Idle / Search / Select Mode) -->
       <div class="history-bottom-dock" id="historyBottomDock">
         <div class="history-dock-blur" aria-hidden="true">
           <span></span><span></span><span></span>
@@ -3189,8 +3243,57 @@
           </button>
         </div>
 
+        <!-- Tier 2 (Upper Floor): Share · Duplicate · Move · Delete (delayed spring reveal on 1+ selected) -->
+        <div class="history-dock-upper-row" id="historyDockUpperRow" aria-hidden="true">
+          <div class="history-dock-island is-actions" id="historyDockActionsPill" role="toolbar" aria-label="Move and share actions">
+            <div class="history-dyn-slot" data-dyn-slot="share">
+              <button class="history-ico-btn history-share-btn" id="historyShareBtn" type="button" title="Share selected chats" aria-label="Share selected chats" aria-haspopup="menu" aria-expanded="false" aria-controls="historyShareMenu" tabindex="-1">
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M5 12.5v5.3A2.2 2.2 0 0 0 7.2 20h9.6a2.2 2.2 0 0 0 2.2-2.2v-5.3"></path>
+                  <polyline points="8.2 7.8 12 4 15.8 7.8"></polyline>
+                  <line x1="12" y1="4" x2="12" y2="14.6"></line>
+                </svg>
+              </button>
+            </div>
+
+            <div class="history-dyn-slot" data-dyn-slot="duplicate">
+              <button class="history-ico-btn" id="historyFabDuplicateBtn" type="button" title="Duplicate selected" aria-label="Duplicate selected items" tabindex="-1">
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
+                  <rect x="8" y="8" width="13" height="13" rx="2.5"></rect>
+                  <line x1="14.5" y1="11.5" x2="14.5" y2="17.5"></line>
+                  <line x1="11.5" y1="14.5" x2="17.5" y2="14.5"></line>
+                </svg>
+              </button>
+            </div>
+
+            <div class="history-dyn-slot" data-dyn-slot="move">
+              <button class="history-ico-btn history-move-btn" id="historyFabMoveBtn" type="button" title="Move selected here" aria-label="Move selected items here" tabindex="-1">
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M3.5 7.2a2 2 0 0 1 2-2h4.1l1.8 2h7.1a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2v-10z"></path>
+                  <line x1="8.8" y1="13.4" x2="15.2" y2="13.4"></line>
+                  <polyline points="12.6 10.8 15.2 13.4 12.6 16"></polyline>
+                </svg>
+              </button>
+            </div>
+
+            <div class="history-dyn-slot" data-dyn-slot="delete">
+              <button class="history-ico-btn history-dock-delete-btn" id="historyFabDeleteBtn" type="button" title="Delete selected" aria-label="Delete selected items" tabindex="-1">
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <polyline points="3 6 5 6 21 6"></polyline>
+                  <path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"></path>
+                  <path d="M10 11v6"></path>
+                  <path d="M14 11v6"></path>
+                  <path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"></path>
+                </svg>
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Tier 1 (Bottom Floor): Idle [Tools Trio | Select | New Chat | X] · Select [SelectAll | Pin·Color·Rename | X(N)] -->
         <div class="history-dock-bar" id="historyBottomDockBar">
-          <!-- Left Island: Idle [Search · Color · Active] | Search [Query + Titles only] | Selection [Delete] -->
+          <!-- Left Island: Idle [Search · Color · Active] | Search [Query + Titles only] | Select Mode [Select All / Deselect All] -->
           <div class="history-dock-island is-left" id="historyDockLeft">
             <div class="history-dock-layer is-idle" aria-hidden="false">
               <button class="history-ico-btn history-search-trigger" id="historySearchBtn" type="button" title="Find chats" aria-label="Find chats">
@@ -3231,30 +3334,29 @@
               </div>
             </div>
 
-            <div class="history-dock-layer is-selection" aria-hidden="true">
-              <button class="history-ico-btn history-dock-delete-btn" id="historyFabDeleteBtn" type="button" title="Delete selected" aria-label="Delete selected chats" aria-hidden="true" tabindex="-1">
-                <svg viewBox="0 0 24 24" aria-hidden="true">
-                  <polyline points="3 6 5 6 21 6"></polyline>
-                  <path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"></path>
-                  <path d="M10 11v6"></path>
-                  <path d="M14 11v6"></path>
-                  <path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"></path>
+            <div class="history-dock-layer is-select-mode" aria-hidden="true">
+              <button class="history-ico-btn history-select-all-btn" id="historySelectAllBtn" type="button" title="Select all" aria-label="Select all" tabindex="-1">
+                <svg class="sel-all-ico sel-all-ico-fill" viewBox="0 0 24 24" aria-hidden="true">
+                  <circle cx="12" cy="12" r="9.2" fill="currentColor" stroke="none"></circle>
+                  <polyline points="8.1 12.2 10.7 14.8 16.1 9.4" fill="none" stroke="#14151a" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"></polyline>
+                </svg>
+                <svg class="sel-all-ico sel-all-ico-empty" viewBox="0 0 24 24" aria-hidden="true">
+                  <circle cx="12" cy="12" r="8.8" fill="none" stroke="currentColor" stroke-width="2"></circle>
                 </svg>
               </button>
             </div>
           </div>
 
-          <!-- Center Island: Idle [New Folder · New Chat] | Selection [Pin · Color · Duplicate · Rename/Sort] -->
-          <div class="history-dock-island is-center" id="historyDockCenter">
-            <div class="history-dock-layer is-idle" aria-hidden="false">
-              <button class="history-ico-btn history-create-btn" id="historyNewFolderBtn" type="button" title="New Folder" aria-label="New Folder">
-                <svg viewBox="0 0 28 28" aria-hidden="true">
-                  <path fill="currentColor" d="M1.4 8.1C1.4 6.83 2.43 5.8 3.7 5.8H8.65C9.68 5.8 10.25 6.26 10.78 6.95C11.3 7.64 11.88 8.15 12.85 8.15H14.02A7.40 7.40 0 0 0 14.92 10.55H1.4Z"></path>
-                  <path fill="currentColor" d="M3.00 12.55H16.64A7.40 7.40 0 0 0 21.80 14.18V20.90A2.7 2.7 0 0 1 19.10 23.60H4.10A2.7 2.7 0 0 1 1.40 20.90V14.15A1.6 1.6 0 0 1 3.00 12.55Z"></path>
-                  <path fill="currentColor" fill-rule="evenodd" d="M21.30 1.65A5.15 5.15 0 1 0 21.30 11.95A5.15 5.15 0 1 0 21.30 1.65ZM20.34 4.71A0.96 0.96 0 0 1 22.26 4.71V5.84H23.39A0.96 0.96 0 0 1 23.39 7.76H22.26V8.89A0.96 0.96 0 0 1 20.34 8.89V7.76H19.21A0.96 0.96 0 0 1 19.21 5.84H20.34Z"></path>
+          <!-- Middle Zone: Idle [Select Mode circle · New Chat circle] | Select (1+) [Pin · Color · Rename pill] -->
+          <div class="history-dock-mid" id="historyDockMid">
+            <div class="history-idle-circles" id="historyIdleCircles" aria-hidden="false">
+              <button class="history-dock-circle history-select-mode-btn" id="historySelectModeBtn" type="button" title="Select" aria-label="Select items">
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <circle cx="12" cy="12" r="8.8"></circle>
+                  <polyline points="8.4 12.2 10.8 14.6 15.8 9.6"></polyline>
                 </svg>
               </button>
-              <button class="history-ico-btn history-create-btn" id="historyNewChatBtn" type="button" title="New Chat" aria-label="New Chat">
+              <button class="history-dock-circle history-create-btn" id="historyNewChatBtn" type="button" title="New Chat" aria-label="New Chat">
                 <svg viewBox="0 0 28 28" aria-hidden="true">
                   <path fill="currentColor" fill-rule="evenodd" d="M4.70 6.60H13.90A7.40 7.40 0 0 0 21.80 14.18V18.10A3.3 3.3 0 0 1 18.50 21.40H10.65L6.55 24.35C5.86 24.85 4.9 24.35 4.9 23.5V21.40H4.70A3.3 3.3 0 0 1 1.40 18.10V9.90A3.3 3.3 0 0 1 4.70 6.60ZM6.42 11.03H13.18A1.12 1.12 0 0 1 13.18 13.27H6.42A1.12 1.12 0 0 1 6.42 11.03ZM6.42 15.23H10.28A1.12 1.12 0 0 1 10.28 17.47H6.42A1.12 1.12 0 0 1 6.42 15.23Z"></path>
                   <path fill="currentColor" fill-rule="evenodd" d="M21.30 1.65A5.15 5.15 0 1 0 21.30 11.95A5.15 5.15 0 1 0 21.30 1.65ZM20.34 4.71A0.96 0.96 0 0 1 22.26 4.71V5.84H23.39A0.96 0.96 0 0 1 23.39 7.76H22.26V8.89A0.96 0.96 0 0 1 20.34 8.89V7.76H19.21A0.96 0.96 0 0 1 19.21 5.84H20.34Z"></path>
@@ -3262,49 +3364,46 @@
               </button>
             </div>
 
-            <div class="history-dock-layer is-selection" aria-hidden="true">
-              <button class="history-ico-btn" id="historyFabPinBtn" type="button" title="Pin selected" aria-label="Pin selected items" aria-hidden="true" tabindex="-1">
-                <svg viewBox="0 0 24 24" aria-hidden="true">
-                  <line x1="12" y1="17" x2="12" y2="22"></line>
-                  <path d="M5 17h14v-1.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V6h1a2 2 0 0 0 0-4H8a2 2 0 0 0 0 4h1v4.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24Z"></path>
-                </svg>
-              </button>
+            <div class="history-dock-island is-params" id="historyDockParamsPill" role="toolbar" aria-label="Edit selected items" aria-hidden="true">
+              <div class="history-dyn-slot" data-dyn-slot="pin">
+                <button class="history-ico-btn" id="historyFabPinBtn" type="button" title="Pin selected" aria-label="Pin selected items" tabindex="-1">
+                  <svg viewBox="0 0 24 24" aria-hidden="true">
+                    <line x1="12" y1="17" x2="12" y2="22"></line>
+                    <path d="M5 17h14v-1.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V6h1a2 2 0 0 0 0-4H8a2 2 0 0 0 0 4h1v4.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24Z"></path>
+                  </svg>
+                </button>
+              </div>
 
-              <button class="history-ico-btn" id="historyFabColorBtn" type="button" title="Color selected" aria-label="Color selected chats" aria-hidden="true" tabindex="-1">
-                <svg viewBox="0 0 24 24" aria-hidden="true">
-                  <circle cx="13.5" cy="6.5" r="0.95" fill="currentColor" stroke="none"></circle>
-                  <circle cx="17.5" cy="10.5" r="0.95" fill="currentColor" stroke="none"></circle>
-                  <circle cx="8.5" cy="7.5" r="0.95" fill="currentColor" stroke="none"></circle>
-                  <circle cx="6.5" cy="12.5" r="0.95" fill="currentColor" stroke="none"></circle>
-                  <path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.926 0 1.648-.746 1.648-1.688 0-.437-.18-.835-.437-1.125-.29-.289-.438-.652-.438-1.125a1.64 1.64 0 0 1 1.668-1.668h1.996c3.051 0 5.555-2.503 5.555-5.554C21.965 6.012 17.461 2 12 2z"></path>
-                </svg>
-              </button>
+              <div class="history-dyn-slot" data-dyn-slot="color">
+                <button class="history-ico-btn" id="historyFabColorBtn" type="button" title="Color selected" aria-label="Color selected items" tabindex="-1">
+                  <svg viewBox="0 0 24 24" aria-hidden="true">
+                    <circle cx="13.5" cy="6.5" r="0.95" fill="currentColor" stroke="none"></circle>
+                    <circle cx="17.5" cy="10.5" r="0.95" fill="currentColor" stroke="none"></circle>
+                    <circle cx="8.5" cy="7.5" r="0.95" fill="currentColor" stroke="none"></circle>
+                    <circle cx="6.5" cy="12.5" r="0.95" fill="currentColor" stroke="none"></circle>
+                    <path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.926 0 1.648-.746 1.648-1.688 0-.437-.18-.835-.437-1.125-.29-.289-.438-.652-.438-1.125a1.64 1.64 0 0 1 1.668-1.668h1.996c3.051 0 5.555-2.503 5.555-5.554C21.965 6.012 17.461 2 12 2z"></path>
+                  </svg>
+                </button>
+              </div>
 
-              <button class="history-ico-btn" id="historyFabDuplicateBtn" type="button" title="Duplicate selected" aria-label="Duplicate selected chats" aria-hidden="true" tabindex="-1">
-                <svg viewBox="0 0 24 24" aria-hidden="true">
-                  <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
-                  <rect x="8" y="8" width="13" height="13" rx="2.5"></rect>
-                  <line x1="14.5" y1="11.5" x2="14.5" y2="17.5"></line>
-                  <line x1="11.5" y1="14.5" x2="17.5" y2="14.5"></line>
-                </svg>
-              </button>
-
-              <button class="history-ico-btn" id="historyFabRenameBtn" type="button" title="Rename selected" aria-label="Rename selected chats" aria-hidden="true" tabindex="-1">
-                <svg viewBox="0 0 24 24" aria-hidden="true">
-                  <path d="M13.5 7H4.5a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2h9"></path>
-                  <path d="M19.5 7h.5a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2h-.5"></path>
-                  <path d="M5.5 14.5L7.5 9.5l2 5"></path>
-                  <line x1="6.2" y1="13" x2="8.8" y2="13"></line>
-                  <line x1="11" y1="14.5" x2="13" y2="14.5"></line>
-                  <line x1="16.5" y1="4" x2="16.5" y2="20"></line>
-                  <line x1="14.5" y1="4" x2="18.5" y2="4"></line>
-                  <line x1="14.5" y1="20" x2="18.5" y2="20"></line>
-                </svg>
-              </button>
+              <div class="history-dyn-slot" data-dyn-slot="rename">
+                <button class="history-ico-btn" id="historyFabRenameBtn" type="button" title="Rename selected" aria-label="Rename selected items" tabindex="-1">
+                  <svg viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="M13.5 7H4.5a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2h9"></path>
+                    <path d="M19.5 7h.5a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2h-.5"></path>
+                    <path d="M5.5 14.5L7.5 9.5l2 5"></path>
+                    <line x1="6.2" y1="13" x2="8.8" y2="13"></line>
+                    <line x1="11" y1="14.5" x2="13" y2="14.5"></line>
+                    <line x1="16.5" y1="4" x2="16.5" y2="20"></line>
+                    <line x1="14.5" y1="4" x2="18.5" y2="4"></line>
+                    <line x1="14.5" y1="20" x2="18.5" y2="20"></line>
+                  </svg>
+                </button>
+              </div>
             </div>
           </div>
 
-          <!-- Far-Right Anchor: Exit / Cancel Search / Clear Selection + Selection Count Micro-Badge -->
+          <!-- Far-Right Anchor: Exit / Cancel Search / Exit Select Mode + Selection Count Micro-Badge -->
           <div class="history-dock-right-wrap" id="historyDockRight">
             <button class="history-dock-circle history-exit-btn" id="closeHistoryBtn" type="button" aria-label="Close chat history">
               <svg viewBox="0 0 24 24" aria-hidden="true">
