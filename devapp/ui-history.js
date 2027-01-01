@@ -267,7 +267,6 @@
       }
     });
     out.sort((a, b) => {
-      if (a.pinned !== b.pinned) return a.pinned ? -1 : 1;
       if (a.order !== b.order) return a.order - b.order;
       if (a.type !== b.type) return a.type === 'folder' ? -1 : 1;
       return String(a.id).localeCompare(String(b.id));
@@ -1059,12 +1058,18 @@
     const targetFolder = activeChat.folderId && findFolderById(activeChat.folderId) ? activeChat.folderId : null;
     const dir = targetFolder !== currentFolderId ? (targetFolder ? 'push' : 'pop') : null;
     currentFolderId = targetFolder;
+    if (!targetFolder && activeChat.pinned && !pinnedAccordionOpen) {
+      pinnedAccordionOpen = true;
+      syncPinnedAccordionUI();
+    }
     syncHistoryHeader();
     renderChatList();
     if (dir) playNavStageAnim(dir);
 
     if (chatListEl && historyPanelScroll) {
-      const rowEl = chatListEl.querySelector(`.chat-item[data-item-type="chat"][data-item-id="${activeChat.id}"]`);
+      const rowEl =
+        chatListEl.querySelector(`.chat-item[data-item-type="chat"][data-item-id="${activeChat.id}"]`) ||
+        (historyPinnedListEl ? historyPinnedListEl.querySelector(`.chat-item[data-item-type="chat"][data-item-id="${activeChat.id}"]`) : null);
       if (rowEl) {
         const scrollRect = historyPanelScroll.getBoundingClientRect();
         const visibleTopY = Math.max(scrollRect.top, getHistoryVisibleTopY());
@@ -1103,9 +1108,7 @@
 
   function reindexContainer(parentId, orderedEntries) {
     const pid = parentId || null;
-    const pinnedList = orderedEntries.filter((e) => Boolean(e.item.pinned));
-    const unpinnedList = orderedEntries.filter((e) => !e.item.pinned);
-    const merged = pinnedList.concat(unpinnedList);
+    const merged = Array.isArray(orderedEntries) ? orderedEntries.slice() : [];
 
     let foldersChanged = false;
     for (let i = 0; i < merged.length; i++) {
@@ -1226,12 +1229,23 @@
 
   function getVisibleCatalogItems() {
     const out = [];
-    if (!chatListEl) return out;
-    chatListEl.querySelectorAll('.chat-item').forEach((el) => {
-      const type = el.dataset.itemType || 'chat';
-      const id = el.dataset.itemId || el.dataset.chatId;
-      if (id) out.push({ type, id });
-    });
+    const seen = new Set();
+    const collectFrom = (host) => {
+      if (!host) return;
+      host.querySelectorAll('.chat-item').forEach((el) => {
+        const type = el.dataset.itemType || 'chat';
+        const id = el.dataset.itemId || el.dataset.chatId;
+        if (!id) return;
+        const key = getItemKey(type, id);
+        if (seen.has(key)) return;
+        seen.add(key);
+        out.push({ type, id });
+      });
+    };
+    if (historyPinnedSection && !historyPinnedSection.hidden && pinnedAccordionOpen) {
+      collectFrom(historyPinnedListEl);
+    }
+    collectFrom(chatListEl);
     return out;
   }
 
@@ -1248,14 +1262,8 @@
     const existing = getContainerChildren(pid).filter(
       (e) => !(e.type === type && e.id === item.id)
     );
-    const pinnedPart = existing.filter((e) => Boolean(e.item && e.item.pinned));
-    const unpinnedPart = existing.filter((e) => !e.item || !e.item.pinned);
     const newEntry = { type, id: item.id, item };
-    const nextOrdered = item.pinned
-      ? [newEntry].concat(pinnedPart, unpinnedPart)
-      : pinnedPart.concat([newEntry], unpinnedPart);
-
-    reindexContainer(pid, nextOrdered);
+    reindexContainer(pid, [newEntry].concat(existing));
 
     if (pid) {
       const parentFolder = findFolderById(pid);
@@ -2453,55 +2461,46 @@
     if (cache && cache.has(folderId)) return cache.get(folderId);
     const refNow = (typeof nowMs === 'number' && Number.isFinite(nowMs) && nowMs > 0) ? nowMs : Date.now();
     const descIds = getFolderDescendantIds(folderId);
-    let latestChatMs = 0;
+    let latestMs = 0;
+
     (state.chats || []).forEach((c) => {
       if (!c || !c.folderId || !descIds.has(c.folderId)) return;
       const ms = getChatMsFn ? getChatMsFn(c) : getChatLastUpdateMs(c, refNow);
-      if (ms > latestChatMs) latestChatMs = ms;
+      if (ms > latestMs) latestMs = ms;
     });
 
-    let fallbackMs = 0;
-    if (latestChatMs <= 0) {
-      descIds.forEach((fid) => {
-        const folder = findFolderById(fid);
-        if (!folder) return;
-        let fInfo = { ms: 0, hasTime: false };
-        const fields = [folder.updatedAt, folder.modifiedAt, folder.createdAt, folder.date];
-        for (let i = 0; i < fields.length; i++) {
-          fInfo = pickBetterDateInfo(fInfo, parseHistoryDateInfo(fields[i], refNow));
-        }
-        const fMs = fInfo.ms > 0 ? fInfo.ms : extractEpochFromId(folder.id);
-        if (fMs > fallbackMs) fallbackMs = fMs;
-      });
-    }
+    descIds.forEach((fid) => {
+      const folder = findFolderById(fid);
+      if (!folder) return;
+      let fInfo = { ms: 0, hasTime: false };
+      const fields = [folder.updatedAt, folder.modifiedAt, folder.createdAt, folder.date];
+      for (let i = 0; i < fields.length; i++) {
+        fInfo = pickBetterDateInfo(fInfo, parseHistoryDateInfo(fields[i], refNow));
+      }
+      const fMs = fInfo.ms > 0 ? fInfo.ms : extractEpochFromId(folder.id);
+      if (fMs > latestMs) latestMs = fMs;
+    });
 
-    const effectiveMs = latestChatMs > 0 ? latestChatMs : fallbackMs;
-    if (cache) cache.set(folderId, effectiveMs);
-    return effectiveMs;
+    if (cache) cache.set(folderId, latestMs);
+    return latestMs;
   }
 
-  function sortSelectedItems(mode) {
+  function sortCurrentFolder(mode) {
     closeMoreMenu();
     if (state.micState !== 'idle' || dnd.active || dnd.settling || isPasteMode()) return;
     clearPendingChatTap();
 
-    const totalSelected = getTotalSelectedCount();
-    if (totalSelected === 0) {
-      showToast('Select items to sort');
+    if (isSearchActive() || isColorFilterActive()) {
+      showToast('Clear search or filter to sort');
       return;
     }
 
-    const selectedEntries = getSelectedEntriesInOrder();
-    if (selectedEntries.length < 2) {
-      showToast('Select at least 2 items');
+    const pid = currentFolderId || null;
+    const children = getContainerChildren(pid);
+    if (children.length < 2) {
+      showToast('Nothing to sort');
       return;
     }
-
-    const parentIds = new Set();
-    selectedEntries.forEach((entry) => {
-      const pid = (entry.type === 'folder' ? entry.item.parentId : entry.item.folderId) || null;
-      parentIds.add(pid);
-    });
 
     const nowMs = Date.now();
     const folderDateCache = mode === 'date' ? new Map() : null;
@@ -2536,75 +2535,65 @@
       return String(a.id).localeCompare(String(b.id));
     };
 
-    const planPartitionSort = (partition, reverse) => {
-      const selIndices = [];
-      const selFolders = [];
-      const selChats = [];
-      for (let i = 0; i < partition.length; i++) {
-        const entry = partition[i];
-        if (isItemSelected(entry.type, entry.id)) {
-          selIndices.push(i);
-          if (entry.type === 'folder') selFolders.push(entry);
-          else selChats.push(entry);
+    const sortGroupFoldersFirst = (list, reverse) => {
+      if (list.length < 2) return { list: list.slice(), changed: false, canReverse: false };
+      const folders = list.filter((e) => e.type === 'folder');
+      const chats = list.filter((e) => e.type === 'chat');
+      folders.sort((a, b) => (reverse ? compareFoldersForward(b, a) : compareFoldersForward(a, b)));
+      chats.sort((a, b) => (reverse ? compareChatsForward(b, a) : compareChatsForward(a, b)));
+      const next = folders.concat(chats);
+      let changed = false;
+      for (let i = 0; i < list.length; i++) {
+        if (getItemKey(list[i].type, list[i].id) !== getItemKey(next[i].type, next[i].id)) {
+          changed = true;
+          break;
         }
       }
-      if (selIndices.length < 2) {
-        return { list: partition, eligible: false, changed: false };
-      }
-
-      selFolders.sort((a, b) => (reverse ? compareFoldersForward(b, a) : compareFoldersForward(a, b)));
-      selChats.sort((a, b) => (reverse ? compareChatsForward(b, a) : compareChatsForward(a, b)));
-
-      const sortedSelected = selFolders.concat(selChats);
-      const next = partition.slice();
-      let changed = false;
-      for (let k = 0; k < selIndices.length; k++) {
-        const slot = selIndices[k];
-        if (next[slot] !== sortedSelected[k]) changed = true;
-        next[slot] = sortedSelected[k];
-      }
-      return { list: next, eligible: true, changed };
+      return { list: next, changed, canReverse: folders.length >= 2 || chats.length >= 2 };
     };
 
-    const containerGroups = [];
-    parentIds.forEach((pid) => {
-      const children = getContainerChildren(pid);
-      containerGroups.push({
-        pid,
-        pinnedPart: children.filter((e) => Boolean(e.item && e.item.pinned)),
-        unpinnedPart: children.filter((e) => !e.item || !e.item.pinned)
-      });
-    });
+    let nextOrdered = null;
+    let changed = false;
+    let useReverse = false;
 
-    const buildPlans = (reverse) => {
-      let eligible = 0;
-      let changed = false;
-      const plans = containerGroups.map((grp) => {
-        const pinnedRes = planPartitionSort(grp.pinnedPart, reverse);
-        const unpinnedRes = planPartitionSort(grp.unpinnedPart, reverse);
-        if (pinnedRes.eligible) eligible += 1;
-        if (unpinnedRes.eligible) eligible += 1;
-        if (pinnedRes.changed || unpinnedRes.changed) changed = true;
-        return { pid: grp.pid, pinnedRes, unpinnedRes };
-      });
-      return { eligible, changed, plans };
-    };
+    if (pid === null) {
+      // Root: pinned root items live in Pinned section, unpinned root items live in #chatList;
+      // sort folders on top & chats below without touching any subfolder contents.
+      const pinnedPart = children.filter((e) => Boolean(e.item && e.item.pinned));
+      const unpinnedPart = children.filter((e) => !e.item || !e.item.pinned);
 
-    const forwardRun = buildPlans(false);
-    if (forwardRun.eligible === 0) {
-      showToast('Select 2+ items in same group');
-      return;
+      const fwdUnpinned = sortGroupFoldersFirst(unpinnedPart, false);
+      const fwdPinned = sortGroupFoldersFirst(pinnedPart, false);
+      const primaryForwardChanged = fwdUnpinned.changed || fwdPinned.changed;
+      const canFlip = fwdUnpinned.canReverse || fwdPinned.canReverse;
+
+      if (!primaryForwardChanged && canFlip) {
+        useReverse = true;
+        const revUnpinned = sortGroupFoldersFirst(unpinnedPart, true);
+        const revPinned = sortGroupFoldersFirst(pinnedPart, true);
+        nextOrdered = revPinned.list.concat(revUnpinned.list);
+        changed = revUnpinned.changed || revPinned.changed;
+      } else {
+        nextOrdered = fwdPinned.list.concat(fwdUnpinned.list);
+        changed = fwdUnpinned.changed || fwdPinned.changed;
+      }
+    } else {
+      // Subfolder: sort all direct children together (folders strictly on top, chats strictly below);
+      // nested subfolders' own contents remain untouched.
+      const fwd = sortGroupFoldersFirst(children, false);
+      if (!fwd.changed && fwd.canReverse) {
+        useReverse = true;
+        const rev = sortGroupFoldersFirst(children, true);
+        nextOrdered = rev.list;
+        changed = rev.changed;
+      } else {
+        nextOrdered = fwd.list;
+        changed = fwd.changed;
+      }
     }
 
-    const useReverse = !forwardRun.changed;
-    const chosenRun = useReverse ? buildPlans(true) : forwardRun;
-
-    if (chosenRun.changed) {
-      chosenRun.plans.forEach(({ pid, pinnedRes, unpinnedRes }) => {
-        if (pinnedRes.changed || unpinnedRes.changed) {
-          reindexContainer(pid, pinnedRes.list.concat(unpinnedRes.list));
-        }
-      });
+    if (changed && nextOrdered) {
+      reindexContainer(pid, nextOrdered);
       saveNavState();
       persistSettings(true);
       renderChatList();
@@ -2620,14 +2609,14 @@
   if (historySortAzBtn) {
     historySortAzBtn.addEventListener('click', (e) => {
       e.stopPropagation();
-      sortSelectedItems('az');
+      sortCurrentFolder('az');
     });
   }
 
   if (historySortDateBtn) {
     historySortDateBtn.addEventListener('click', (e) => {
       e.stopPropagation();
-      sortSelectedItems('date');
+      sortCurrentFolder('date');
     });
   }
 
@@ -3028,10 +3017,6 @@
     const remainingTarget = getContainerChildren(targetFolderId).filter(
       (e) => !movingKeySet.has(getItemKey(e.type, e.id))
     );
-    const pinnedRem = remainingTarget.filter((e) => e.pinned);
-    const unpinnedRem = remainingTarget.filter((e) => !e.pinned);
-    const movingPinned = moving.filter((e) => Boolean(e.item && e.item.pinned));
-    const movingUnpinned = moving.filter((e) => !e.item || !e.item.pinned);
 
     moving.forEach((e) => {
       if (e.type === 'folder') {
@@ -3043,7 +3028,7 @@
       }
     });
 
-    const merged = movingPinned.concat(pinnedRem, movingUnpinned, unpinnedRem);
+    const merged = moving.concat(remainingTarget);
     if (reindexContainer(targetFolderId, merged)) foldersTouched = true;
 
     oldParents.forEach((pid) => {
@@ -3657,8 +3642,7 @@
         destChildren.filter((e) => e.type === 'folder').map((e) => String(e.item && e.item.name || '').trim().toLowerCase())
       );
 
-      const clonedPinned = [];
-      const clonedUnpinned = [];
+      const clonedTopEntries = [];
       const allNewFolders = [];
       const allNewChats = [];
       let newTopFolderCount = 0;
@@ -3679,9 +3663,7 @@
           clonedChats.forEach((c) => allNewChats.push(c));
           newTopFolderCount += 1;
           singleCreatedLabel = rootCopy.name;
-          const wrapped = { type: 'folder', id: rootCopy.id, item: rootCopy };
-          if (rootCopy.pinned) clonedPinned.push(wrapped);
-          else clonedUnpinned.push(wrapped);
+          clonedTopEntries.push({ type: 'folder', id: rootCopy.id, item: rootCopy });
         } else {
           seqCounter.n += 1;
           const copy = await cloneChatForCopy(entry.item, usedDestChatTitles, seqCounter.n, {
@@ -3690,9 +3672,7 @@
           allNewChats.push(copy);
           newTopChatCount += 1;
           singleCreatedLabel = copy.title;
-          const wrapped = { type: 'chat', id: copy.id, item: copy };
-          if (copy.pinned) clonedPinned.push(wrapped);
-          else clonedUnpinned.push(wrapped);
+          clonedTopEntries.push({ type: 'chat', id: copy.id, item: copy });
         }
       }
 
@@ -3702,9 +3682,7 @@
         persistChat(c);
       });
 
-      const pinnedRem = destChildren.filter((e) => Boolean(e.item && e.item.pinned));
-      const unpinnedRem = destChildren.filter((e) => !e.item || !e.item.pinned);
-      const merged = clonedPinned.concat(pinnedRem, clonedUnpinned, unpinnedRem);
+      const merged = clonedTopEntries.concat(destChildren);
       let foldersTouched = allNewFolders.length > 0;
       if (reindexContainer(targetFolderId, merged)) foldersTouched = true;
 
@@ -4178,26 +4156,11 @@
   }
 
   function clampGapTargetForPinnedZone(target) {
-    if (!target || target.mode !== 'gap' || dnd.dragEntries.length === 0) return target;
-    const hasUnpinned = dnd.dragEntries.some((e) => !Boolean(e.item && e.item.pinned));
-    if (hasUnpinned) return target;
-    const info = getPinnedBoundaryInfo();
-    if (!info) return target;
-    if (target.gapIndex > info.boundaryIdx) return info.boundaryGap;
     return target;
   }
 
   function resolveDropTargetForPinnedZone(target) {
-    if (!target || target.mode !== 'gap' || dnd.dragEntries.length === 0) {
-      return { target, rejected: false, pinnedRowEls: [] };
-    }
-    const hasUnpinned = dnd.dragEntries.some((e) => !Boolean(e.item && e.item.pinned));
-    if (!hasUnpinned) return { target, rejected: false, pinnedRowEls: [] };
-    const info = getPinnedBoundaryInfo();
-    if (!info || target.gapIndex >= info.boundaryIdx) {
-      return { target, rejected: false, pinnedRowEls: [] };
-    }
-    return { target: info.boundaryGap, rejected: true, pinnedRowEls: info.pinnedRowEls };
+    return { target, rejected: false, pinnedRowEls: [] };
   }
 
   function getTargetShiftFrom(target) {
@@ -4479,10 +4442,6 @@
       const remainingTarget = getContainerChildren(targetFolderId).filter(
         (e) => !movingKeySet.has(getItemKey(e.type, e.id))
       );
-      const pinnedRem = remainingTarget.filter((e) => e.pinned);
-      const unpinnedRem = remainingTarget.filter((e) => !e.pinned);
-      const movingPinned = moving.filter((e) => Boolean(e.item.pinned));
-      const movingUnpinned = moving.filter((e) => !e.item.pinned);
 
       moving.forEach((e) => {
         if (e.type === 'folder') {
@@ -4494,7 +4453,7 @@
         }
       });
 
-      const merged = movingPinned.concat(pinnedRem, movingUnpinned, unpinnedRem);
+      const merged = moving.concat(remainingTarget);
       if (reindexContainer(targetFolderId, merged)) foldersTouched = true;
       if (reindexContainer(sourceParentId, getContainerChildren(sourceParentId))) foldersTouched = true;
 
@@ -4511,26 +4470,23 @@
       return;
     }
 
-    const remainingTarget = getContainerChildren(sourceParentId).filter(
+    const allSourceChildren = getContainerChildren(sourceParentId).filter(
       (e) => !movingKeySet.has(getItemKey(e.type, e.id))
     );
+    const hiddenRootPinned = sourceParentId === null ? allSourceChildren.filter((e) => Boolean(e.pinned)) : [];
+    const visibleRemaining = sourceParentId === null ? allSourceChildren.filter((e) => !e.pinned) : allSourceChildren;
 
-    let insertIdx = remainingTarget.length;
+    let insertIdx = visibleRemaining.length;
     if (target.position !== 'end' && target.refId) {
       const refKey = getItemKey(target.refType, target.refId);
-      const foundIdx = remainingTarget.findIndex((e) => getItemKey(e.type, e.id) === refKey);
+      const foundIdx = visibleRemaining.findIndex((e) => getItemKey(e.type, e.id) === refKey);
       if (foundIdx !== -1) {
         insertIdx = target.position === 'before' ? foundIdx : foundIdx + 1;
       }
     }
 
-    const pinnedCountInTarget = remainingTarget.filter((e) => Boolean(e.pinned)).length;
-    const hasUnpinnedMoving = moving.some((e) => !Boolean(e.item && e.item.pinned));
-    if (hasUnpinnedMoving && insertIdx < pinnedCountInTarget) {
-      insertIdx = pinnedCountInTarget;
-    }
-
-    const nextOrdered = remainingTarget.slice(0, insertIdx).concat(moving, remainingTarget.slice(insertIdx));
+    const nextVisible = visibleRemaining.slice(0, insertIdx).concat(moving, visibleRemaining.slice(insertIdx));
+    const nextOrdered = hiddenRootPinned.concat(nextVisible);
     if (reindexContainer(sourceParentId, nextOrdered)) foldersTouched = true;
     if (foldersTouched) persistFolders();
     saveNavState();
@@ -5326,7 +5282,7 @@
     mainArea.className = 'chat-item-main';
 
     if (isFolder) {
-      const locName = entry.isGlobalResult && entry.parentId ? getFolderLocationLabel(entry.parentId) : '';
+      const locName = (entry.isGlobalResult || isPinnedLink) && entry.parentId ? getFolderLocationLabel(entry.parentId) : '';
       const subMetaHtml = locName ? `<div class="chat-item-meta">${escapeHtml(locName)}</div>` : '';
       mainArea.innerHTML = `
         <div class="chat-folder-icon" aria-hidden="true">${SOLID_FOLDER_ICON}</div>
@@ -5418,18 +5374,18 @@
   }
 
   function renderGlobalPinnedSection(hidePinned) {
-    if (!historyPinnedSection || !historyPinnedListEl) return;
+    if (!historyPinnedSection || !historyPinnedListEl) return 0;
     if (hidePinned || currentFolderId !== null) {
       historyPinnedSection.hidden = true;
       historyPinnedListEl.textContent = '';
-      return;
+      return 0;
     }
 
     const { rootCount, entries } = buildGlobalPinnedEntries();
     if (rootCount === 0 || entries.length === 0) {
       historyPinnedSection.hidden = true;
       historyPinnedListEl.textContent = '';
-      return;
+      return 0;
     }
 
     historyPinnedSection.hidden = false;
@@ -5444,6 +5400,7 @@
     });
     historyPinnedListEl.textContent = '';
     historyPinnedListEl.appendChild(frag);
+    return rootCount;
   }
 
   function renderChatList(opts = {}) {
@@ -5466,20 +5423,29 @@
     const colorFiltering = !textSearching && isColorFilterActive();
 
     syncHistoryHeader();
-    renderGlobalPinnedSection(textSearching || colorFiltering);
+    const pinnedCount = renderGlobalPinnedSection(textSearching || colorFiltering);
 
-    const visibleEntries = textSearching
+    let visibleEntries = textSearching
       ? buildGlobalSearchEntries(searchQuery)
       : (colorFiltering ? buildColorFilteredEntries(colorFilter) : getContainerChildren(currentFolderId));
 
+    // Root pinned chats & folders are moved visually into the Pinned section (zero visual duplicate in Root)
+    if (!textSearching && !colorFiltering && currentFolderId === null) {
+      visibleEntries = visibleEntries.filter((e) => !e.pinned);
+    }
+
     if (visibleEntries.length === 0) {
-      chatListEl.innerHTML = textSearching
-        ? '<div class="chat-list-empty">No matching chats found</div>'
-        : (colorFiltering
-          ? '<div class="chat-list-empty">No items with this color</div>'
-          : (currentFolderId
-            ? '<div class="chat-list-empty">Folder is empty</div>'
-            : '<div class="chat-list-empty">Chat history is empty</div>'));
+      if (!textSearching && !colorFiltering && currentFolderId === null && pinnedCount > 0) {
+        chatListEl.textContent = '';
+      } else {
+        chatListEl.innerHTML = textSearching
+          ? '<div class="chat-list-empty">No matching chats found</div>'
+          : (colorFiltering
+            ? '<div class="chat-list-empty">No items with this color</div>'
+            : (currentFolderId
+              ? '<div class="chat-list-empty">Folder is empty</div>'
+              : '<div class="chat-list-empty">Chat history is empty</div>'));
+      }
       syncHistoryDockState();
       return;
     }

@@ -10725,6 +10725,17 @@ html.cs-override #historyDrawer .chat-item.is-folder.has-color.selected:not(.is-
   display: none;
 }
 
+#historyDrawer.is-paste-mode-active #historyDockFakeTextLayer,
+#historyDrawer .history-bottom-dock.is-preview-mode #historyDockFakeTextLayer {
+  opacity: 0 !important;
+  visibility: hidden !important;
+}
+
+#historyDrawer .history-bottom-dock:not(.is-upper-visible) .history-dock-island.is-actions {
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
 /* Tier 2 (Upper Floor): Share · Duplicate · Move · Delete — delayed spring reveal above Tier 1 */
 #historyDrawer .history-dock-upper-row {
   position: absolute;
@@ -10889,13 +10900,16 @@ html.cs-override #historyDrawer .chat-item.is-folder.has-color.selected:not(.is-
 
 #historyDrawer .history-dock-bar.is-searching .history-idle-circles,
 #historyDrawer .history-dock-bar.is-select-mode .history-idle-circles,
+#historyDrawer .history-dock-bar.is-paste-mode .history-idle-circles,
 #historyDrawer .history-dock-bar.is-preview-mode .history-idle-circles {
   opacity: 0;
+  visibility: hidden;
   transform: scale(0.8);
   pointer-events: none;
   transition:
     opacity 0.14s ease-out,
-    transform 0.30s var(--hist-ease-close);
+    transform 0.30s var(--hist-ease-close),
+    visibility 0s linear 0.30s;
 }
 
 #historyDrawer .history-dock-bar.is-searching .history-idle-circles .history-dock-circle,
@@ -10949,7 +10963,11 @@ html.cs-override #historyDrawer .chat-item.is-folder.has-color.selected:not(.is-
   width: 0px;
   padding: 0;
   opacity: 0;
+  visibility: hidden;
   pointer-events: none;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  box-shadow: none;
   transform: scale(0.84);
   display: inline-flex;
   align-items: center;
@@ -10958,28 +10976,43 @@ html.cs-override #historyDrawer .chat-item.is-folder.has-color.selected:not(.is-
     width 0.44s var(--hist-ease-close),
     opacity 0.15s ease-out,
     transform 0.36s var(--hist-ease-close),
-    padding 0.36s ease;
+    padding 0.36s ease,
+    visibility 0s linear 0.36s;
 }
 
-#historyDrawer .history-dock-bar.is-select-mode.has-selection .history-dock-island.is-params {
+#historyDrawer .history-dock-bar.is-select-mode.has-selection:not(.is-paste-mode) .history-dock-island.is-params {
   width: var(--params-pill-w, 156px);
   padding: 0 6px;
   opacity: 1;
+  visibility: visible;
   pointer-events: auto;
+  backdrop-filter: var(--sys-btn-blur);
+  -webkit-backdrop-filter: var(--sys-btn-blur);
+  box-shadow: var(--sys-btn-shadow);
   transform: scale(1);
   transition:
     width 0.54s var(--hist-ease-open),
     opacity 0.22s ease-out 0.04s,
     transform 0.52s var(--hist-ease-open),
-    padding 0.24s ease;
+    padding 0.24s ease,
+    visibility 0s linear 0s;
 }
 
 /* Paste Mode (staged Copy / Move): collapse all controls into single centered light Paste button; keep X + count */
 #historyDrawer .history-dock-bar.is-paste-mode .history-dock-island.is-left {
   width: var(--hist-btn-size);
   opacity: 0;
+  visibility: hidden;
   pointer-events: none;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  box-shadow: none;
+  background-color: transparent;
   transform: scale(0.72);
+}
+
+#historyDrawer .history-dock-bar.is-paste-mode .history-dock-island.is-left::before {
+  opacity: 0;
 }
 
 #historyDrawer .history-dock-bar.is-paste-mode .history-idle-circles,
@@ -10987,7 +11020,11 @@ html.cs-override #historyDrawer .chat-item.is-folder.has-color.selected:not(.is-
   width: 0px;
   padding: 0;
   opacity: 0;
+  visibility: hidden;
   pointer-events: none;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  box-shadow: none;
   transform: scale(0.72);
 }
 
@@ -11056,7 +11093,10 @@ html.cs-override #historyDrawer .chat-item.is-folder.has-color.selected:not(.is-
 #historyDrawer .history-dock-bar.is-preview-mode .history-dock-island.is-left,
 #historyDrawer .history-dock-bar.is-preview-mode .history-dock-mid {
   opacity: 0;
+  visibility: hidden;
   pointer-events: none;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
   transform: scale(0.86);
 }
 
@@ -11098,9 +11138,9 @@ html.cs-override #historyDrawer .chat-item.is-folder.has-color.selected:not(.is-
   transform: translate3d(0, 0, 0) scale(0.86);
 }
 
-#historyDrawer .history-dock-bar:not(.is-searching):not(.is-select-mode) .history-dock-layer.is-idle,
-#historyDrawer .history-dock-bar.is-searching:not(.is-select-mode) .history-dock-layer.is-search,
-#historyDrawer .history-dock-bar.is-select-mode .history-dock-layer.is-select-mode {
+#historyDrawer .history-dock-bar:not(.is-searching):not(.is-select-mode):not(.is-paste-mode) .history-dock-layer.is-idle,
+#historyDrawer .history-dock-bar.is-searching:not(.is-select-mode):not(.is-paste-mode) .history-dock-layer.is-search,
+#historyDrawer .history-dock-bar.is-select-mode:not(.is-paste-mode) .history-dock-layer.is-select-mode {
   opacity: 1;
   pointer-events: auto;
   transform: translate3d(0, 0, 0) scale(1);

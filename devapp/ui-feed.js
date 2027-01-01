@@ -1208,6 +1208,7 @@
     clearTimeout(mainTailTrimTimer);
     mainTailTrimTimer = null;
     saveCurrentScrollPosition(true);
+    savePreviewScrollSnapshot();
     unloadMediaInContainer(chatFeed, false);
     if (chatPreviewFeed) unloadMediaInContainer(chatPreviewFeed, true);
 
@@ -1223,7 +1224,15 @@
       }
       if (isPreviewOpen() && previewChatId) {
         const pChat = findChatForPreview(previewChatId);
-        if (pChat) renderPreviewMessages(pChat, { preserveScroll: false });
+        if (pChat && typeof hasLoadedArchiveInRam === 'function' && !hasLoadedArchiveInRam(pChat)) {
+          const snap = previewSavedScroll && previewSavedScroll.chatId === pChat.id ? previewSavedScroll : null;
+          renderPreviewMessages(pChat, {
+            preserveScroll: true,
+            keepAnchor: snap && snap.anchor ? snap.anchor : null,
+            fallbackScrollTop: snap && typeof snap.scrollTop === 'number' ? snap.scrollTop : undefined,
+            restoreAtBottom: Boolean(snap && snap.atBottom)
+          });
+        }
       }
     }
   }
@@ -2556,6 +2565,7 @@
 
       if (isPreview) {
         previewSnapSettleGuardUntil = Date.now() + 90;
+        savePreviewScrollSnapshot();
         if (chat.id === state.activeChatId) {
           renderFeed(false);
         }
@@ -4674,6 +4684,7 @@
   const chatPreviewCopyInputBtn = document.getElementById('chatPreviewCopyInputBtn');
   const chatPreviewPasteInputBtn = document.getElementById('chatPreviewPasteInputBtn');
   const chatPreviewExitBtn = document.getElementById('chatPreviewExitBtn');
+  const chatPreviewCloseHistoryBtn = document.getElementById('chatPreviewCloseHistoryBtn');
   const chatPreviewActivateBtn = document.getElementById('chatPreviewActivateBtn');
 
   if (chatPreviewCopyInputBtn) chatPreviewCopyInputBtn.innerHTML = ICONS.copy;
@@ -4695,6 +4706,28 @@
   let previewOpenAlignRaf = null;
   let previewSnapAnimating = false;
   let previewSnapSettleGuardUntil = 0;
+  let previewSavedScroll = null;
+  let previewCloseGuardUntil = 0;
+
+  function savePreviewScrollSnapshot() {
+    if (!isPreviewOpen() || !previewChatId || !chatPreviewFeed) return previewSavedScroll;
+    const hDrawer = document.getElementById('historyDrawer');
+    if (hDrawer && !hDrawer.classList.contains('open')) return previewSavedScroll;
+    if (chatPreviewFeed.clientHeight <= 0) return previewSavedScroll;
+    if (!chatPreviewFeed.querySelector('.msg-block[data-preview-msg-id]')) return previewSavedScroll;
+    const maxScroll = Math.max(0, chatPreviewFeed.scrollHeight - chatPreviewFeed.clientHeight);
+    const scrollTop = Math.max(0, Math.min(Math.round(chatPreviewFeed.scrollTop), maxScroll));
+    const atBottom = maxScroll <= 0 || (maxScroll - scrollTop) <= 8;
+    const anchor = captureFirstVisibleAnchor(chatPreviewFeed, 'data-preview-msg-id');
+    previewSavedScroll = {
+      chatId: previewChatId,
+      scrollTop,
+      anchor,
+      atBottom,
+      extraPadBottom: previewExtraPadBottom
+    };
+    return previewSavedScroll;
+  }
 
   function cancelPreviewSnap() {
     if (previewSnapTimer) {
@@ -5160,6 +5193,7 @@
       previewSnapSettleGuardUntil = Date.now() + 90;
       chatPreviewFeed.scrollTop = destY;
       previewSnapAnimating = false;
+      savePreviewScrollSnapshot();
       return;
     }
 
@@ -5184,6 +5218,7 @@
         previewSnapRaf = null;
         previewSnapAnimating = false;
         previewSnapSettleGuardUntil = Date.now() + 90;
+        savePreviewScrollSnapshot();
       }
     };
 
@@ -5466,7 +5501,9 @@
     persistChat(chat);
 
     resetPreviewInput();
+    previewSavedScroll = null;
     renderPreviewMessages(chat, { preserveScroll: false, scrollToBottom: true });
+    savePreviewScrollSnapshot();
 
     if (chat.id === state.activeChatId) {
       renderFeed(false);
@@ -5484,6 +5521,10 @@
     const preserveScroll = typeof opts === 'boolean' ? opts : Boolean(opts && opts.preserveScroll);
     const forceScrollBottom = Boolean(opts && typeof opts === 'object' && opts.scrollToBottom);
     const keepAnchor = opts && typeof opts === 'object' && opts.keepAnchor ? opts.keepAnchor : null;
+    const fallbackScrollTop = (opts && typeof opts === 'object' && typeof opts.fallbackScrollTop === 'number')
+      ? opts.fallbackScrollTop
+      : null;
+    const restoreAtBottom = Boolean(opts && typeof opts === 'object' && opts.restoreAtBottom);
 
     cancelPreviewSnap();
     cancelAllCollapseAnims(chatPreviewFeed);
@@ -5493,7 +5534,9 @@
       chatPreviewTitle.textContent = title || 'New Chat';
     }
 
-    const prevScrollTop = preserveScroll ? chatPreviewFeed.scrollTop : 0;
+    const prevScrollTop = preserveScroll
+      ? (fallbackScrollTop !== null ? fallbackScrollTop : chatPreviewFeed.scrollTop)
+      : 0;
     const msgs = Array.isArray(chat.messages) ? chat.messages : [];
     const unloadedPreviewCount = typeof getChatUnloadedCount === 'function' ? getChatUnloadedCount(chat) : 0;
 
@@ -5927,7 +5970,9 @@
     } else if (forceScrollBottom) {
       chatPreviewFeed.scrollTop = maxScroll;
     } else if (preserveScroll) {
-      chatPreviewFeed.scrollTop = Math.max(0, Math.min(prevScrollTop, maxScroll));
+      chatPreviewFeed.scrollTop = restoreAtBottom
+        ? maxScroll
+        : Math.max(0, Math.min(prevScrollTop, maxScroll));
     } else {
       const isOpeningAssistantPost =
         unloadedPreviewCount === 0 &&
@@ -5962,7 +6007,10 @@
     }
   }
 
-  function closePreview() {
+  function closePreview(opts = null) {
+    const force = Boolean(opts && typeof opts === 'object' && opts.force);
+    if (!force && Date.now() < previewCloseGuardUntil) return;
+    previewCloseGuardUntil = 0;
     const prevId = previewChatId;
     const wasOpen = Boolean(prevId || (chatPreviewPanel && chatPreviewPanel.classList.contains('open')));
     if (previewFeedSearch && previewFeedSearch.open) {
@@ -5971,6 +6019,7 @@
     clearPreviewNoteEditState();
     blurPreviewInput();
     previewChatId = null;
+    previewSavedScroll = null;
     if (prevId && prevId !== state.activeChatId && typeof trimChatToTail === 'function') {
       const prevChat = findChatForPreview(prevId);
       if (prevChat) trimChatToTail(prevChat);
@@ -6004,7 +6053,7 @@
   function openPreview(chatId, opts = null) {
     const chat = findChatForPreview(chatId);
     if (!chat || !chatPreviewPanel || !chatPreviewFeed) {
-      closePreview();
+      closePreview({ force: true });
       return false;
     }
 
@@ -6014,6 +6063,7 @@
     previewTouching = false;
 
     if (!isSameChat) {
+      previewSavedScroll = null;
       if (previewFeedSearch && previewFeedSearch.open) {
         previewFeedSearch.close({ silent: true });
       }
@@ -6046,6 +6096,7 @@
 
     resyncCollapsedSnapsIn(chatPreviewFeed);
     alignPreviewTop({ animate: false, preferDown });
+    savePreviewScrollSnapshot();
     previewOpenAlignRaf = requestAnimationFrame(() => {
       previewOpenAlignRaf = null;
       if (isPreviewOpen()) {
@@ -6053,6 +6104,7 @@
         if (!previewTouching) {
           alignPreviewTop({ animate: false, preferDown });
         }
+        savePreviewScrollSnapshot();
       }
     });
 
@@ -6068,20 +6120,21 @@
     blurPreviewInput();
     const targetId = previewChatId;
     if (targetId === state.activeChatId) {
-      closePreview();
+      closePreview({ force: true });
       if (APP.history && typeof APP.history.close === 'function') {
         APP.history.close();
       }
       return true;
     }
     if (APP.history && typeof APP.history.activateChat === 'function') {
+      previewCloseGuardUntil = 0;
       const ok = APP.history.activateChat(targetId);
       if (ok && typeof APP.history.close === 'function') {
         APP.history.close();
       }
       return ok;
     }
-    closePreview();
+    closePreview({ force: true });
     const targetChat = findChatForPreview(targetId);
     if (!targetChat) return false;
     state.activeChatId = targetChat.id;
@@ -6096,13 +6149,54 @@
     if (!previewChatId) return;
     const chat = findChatForPreview(previewChatId);
     if (!chat) {
-      closePreview();
+      closePreview({ force: true });
       return;
     }
+    const saved = previewSavedScroll && previewSavedScroll.chatId === chat.id ? previewSavedScroll : null;
+    const liveSnap = (!saved && chatPreviewFeed && chatPreviewFeed.clientHeight > 0 && chatPreviewFeed.querySelector('.msg-block[data-preview-msg-id]'))
+      ? {
+          chatId: chat.id,
+          scrollTop: Math.max(0, Math.round(chatPreviewFeed.scrollTop)),
+          anchor: captureFirstVisibleAnchor(chatPreviewFeed, 'data-preview-msg-id'),
+          atBottom: Math.max(0, chatPreviewFeed.scrollHeight - chatPreviewFeed.clientHeight) - chatPreviewFeed.scrollTop <= 8,
+          extraPadBottom: previewExtraPadBottom
+        }
+      : null;
+    const snap = saved || liveSnap;
+
+    updatePreviewComposerLayout();
     syncPreviewComposerUI();
-    renderPreviewMessages(chat, { preserveScroll: true });
-    if (isPreviewOpen() && !previewTouching) {
+    if (snap && snap.extraPadBottom > 0) {
+      setPreviewExtraPadBottom(snap.extraPadBottom);
+    }
+
+    renderPreviewMessages(chat, {
+      preserveScroll: true,
+      keepAnchor: snap && snap.anchor ? snap.anchor : null,
+      fallbackScrollTop: snap && typeof snap.scrollTop === 'number' ? snap.scrollTop : undefined,
+      restoreAtBottom: Boolean(snap && snap.atBottom)
+    });
+
+    if (snap) {
+      previewSnapSettleGuardUntil = Date.now() + 220;
+      previewOpenAlignRaf = requestAnimationFrame(() => {
+        previewOpenAlignRaf = null;
+        if (!isPreviewOpen() || previewChatId !== chat.id || previewTouching || !chatPreviewFeed) return;
+        resyncCollapsedSnapsIn(chatPreviewFeed);
+        if (snap.extraPadBottom > 0) {
+          setPreviewExtraPadBottom(snap.extraPadBottom);
+        }
+        if (!(snap.anchor && restoreAnchorScroll(chatPreviewFeed, 'data-preview-msg-id', snap.anchor))) {
+          const maxS = Math.max(0, chatPreviewFeed.scrollHeight - chatPreviewFeed.clientHeight);
+          chatPreviewFeed.scrollTop = snap.atBottom
+            ? maxS
+            : Math.max(0, Math.min(snap.scrollTop, maxS));
+        }
+        savePreviewScrollSnapshot();
+      });
+    } else if (isPreviewOpen() && !previewTouching) {
       alignPreviewTop({ animate: false, preferDown: false });
+      savePreviewScrollSnapshot();
     }
   }
 
@@ -6302,8 +6396,25 @@
     chatPreviewExitBtn.addEventListener('click', (e) => {
       e.stopPropagation();
       if (state.micState !== 'idle') return;
-      closePreview();
+      closePreview({ force: true });
     });
+  }
+
+  if (chatPreviewCloseHistoryBtn) {
+    chatPreviewCloseHistoryBtn.addEventListener('click', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      if (typeof e.stopImmediatePropagation === 'function') {
+        e.stopImmediatePropagation();
+      }
+      if (state.micState !== 'idle') return;
+      savePreviewScrollSnapshot();
+      blurPreviewInput();
+      previewCloseGuardUntil = Date.now() + 180;
+      if (APP.history && typeof APP.history.close === 'function') {
+        APP.history.close();
+      }
+    }, true);
   }
 
   if (chatPreviewActivateBtn) {
@@ -6340,6 +6451,7 @@
 
     chatPreviewFeed.addEventListener('scroll', () => {
       if (previewSnapAnimating || hasActiveCollapseAnim(chatPreviewFeed) || Date.now() < previewSnapSettleGuardUntil) return;
+      savePreviewScrollSnapshot();
       if (
         chatPreviewFeed.scrollTop <= 120 &&
         !previewArchiveLoading &&
