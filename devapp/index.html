@@ -3032,7 +3032,7 @@
         </div>
       </header>
 
-      <!-- Top-Right ••• Context Menu (New Folder, Conditional Chat Properties, Sort) -->
+      <!-- Top-Right ••• Context Menu (New Folder, Conditional Chat Properties, Search/Filter/Active, Sort) -->
       <div class="history-sort-backdrop" id="historyMoreBackdrop" aria-hidden="true"></div>
       <div class="history-glass-menu history-more-menu" id="historyMoreMenu" role="menu" aria-label="History options" aria-hidden="true">
         <button class="header-burger-item" id="historyNewFolderBtn" type="button" role="menuitem">
@@ -3055,6 +3055,38 @@
             </svg>
           </span>
           <span class="header-burger-label">Chat Properties</span>
+        </button>
+
+        <div class="header-burger-sep" aria-hidden="true"></div>
+
+        <button class="header-burger-item history-search-trigger" id="historySearchBtn" type="button" role="menuitem" title="Search" aria-label="Search">
+          <span class="header-burger-ico" aria-hidden="true">
+            <svg class="history-search-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="10.7" cy="10.7" r="6.1"></circle>
+              <line x1="15.3" y1="15.3" x2="19.8" y2="19.8"></line>
+            </svg>
+          </span>
+          <span class="header-burger-label">Search</span>
+        </button>
+
+        <button class="header-burger-item history-color-filter-btn" id="historyColorFilterBtn" type="button" role="menuitem" title="Color Filter" aria-label="Color Filter" aria-haspopup="menu" aria-expanded="false" aria-controls="historyColorRibbon">
+          <span class="header-burger-ico" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <rect x="4.5" y="4.5" width="15" height="15" rx="4.2"></rect>
+              <rect class="history-color-filter-fill" x="8" y="8" width="8" height="8" rx="2" stroke="none"></rect>
+            </svg>
+          </span>
+          <span class="header-burger-label">Color Filter</span>
+        </button>
+
+        <button class="header-burger-item history-find-active-btn" id="historyFindActiveBtn" type="button" role="menuitem" title="Active Chat" aria-label="Active Chat">
+          <span class="header-burger-ico" aria-hidden="true">
+            <svg viewBox="0 0 24 24">
+              <path fill="currentColor" fill-rule="evenodd" d="M12 3.85A8.15 8.15 0 1 0 12 20.15A8.15 8.15 0 1 0 12 3.85ZM12 6.55A5.45 5.45 0 1 1 12 17.45A5.45 5.45 0 1 1 12 6.55Z"></path>
+              <circle cx="12" cy="12" r="2.85" fill="currentColor"></circle>
+            </svg>
+          </span>
+          <span class="header-burger-label">Active Chat</span>
         </button>
 
         <div class="header-burger-sep" aria-hidden="true"></div>
@@ -3098,6 +3130,17 @@
       </div>
 
       <div class="history-sort-backdrop" id="historyColorBackdrop" aria-hidden="true"></div>
+      <!-- Top-Right Horizontal Color Filter Dot Ribbon (opens below ••• menu) -->
+      <div class="history-color-ribbon" id="historyColorRibbon" role="menu" aria-label="Filter by color" aria-hidden="true">
+        <div class="history-color-ribbon-dots" id="historyColorFilterGrid" role="group" aria-label="Colors in chat history"></div>
+        <div class="history-color-ribbon-empty" id="historyColorFilterEmpty" hidden>No colors</div>
+        <button class="history-color-ribbon-clear" id="historyColorFilterNoneBtn" type="button" role="menuitem" title="Clear color filter" aria-label="Clear color filter" hidden>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <line x1="18" y1="6" x2="6" y2="18"></line>
+            <line x1="6" y1="6" x2="18" y2="18"></line>
+          </svg>
+        </button>
+      </div>
 
       <div class="history-sort-backdrop" id="historyShareBackdrop" aria-hidden="true"></div>
       <div class="history-glass-menu history-share-menu" id="historyShareMenu" role="menu" aria-label="Share selected chats" aria-hidden="true">
@@ -3231,18 +3274,6 @@
         </div>
         <div class="glass-fake-text-layer is-history-ft" id="historyDockFakeTextLayer" aria-hidden="true"></div>
 
-        <!-- Inline Horizontal Color Filter Dot Ribbon (slides out above Left island) -->
-        <div class="history-color-ribbon" id="historyColorRibbon" role="menu" aria-label="Filter by color" aria-hidden="true">
-          <div class="history-color-ribbon-dots" id="historyColorFilterGrid" role="group" aria-label="Colors in chat history"></div>
-          <div class="history-color-ribbon-empty" id="historyColorFilterEmpty" hidden>No colors</div>
-          <button class="history-color-ribbon-clear" id="historyColorFilterNoneBtn" type="button" role="menuitem" title="Clear color filter" aria-label="Clear color filter" hidden>
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <line x1="18" y1="6" x2="6" y2="18"></line>
-              <line x1="6" y1="6" x2="18" y2="18"></line>
-            </svg>
-          </button>
-        </div>
-
         <!-- Tier 2 (Upper Floor): Share · Copy · Move · Delete (delayed spring reveal on 1+ selected) -->
         <div class="history-dock-upper-row" id="historyDockUpperRow" aria-hidden="true">
           <div class="history-dock-island is-actions" id="historyDockActionsPill" role="toolbar" aria-label="Share, copy, move and delete actions">
@@ -3290,33 +3321,10 @@
           </div>
         </div>
 
-        <!-- Tier 1 (Bottom Floor): Idle [Tools Trio | Select | New Chat | X] · Select [SelectAll | Pin·Color·Rename | X(N)] -->
+        <!-- Tier 1 (Bottom Floor): Idle centered [Select · New Chat · X] · Select [SelectAll | Pin·Color·Rename | X(N)] -->
         <div class="history-dock-bar" id="historyBottomDockBar">
-          <!-- Left Island: Idle [Search · Color · Active] | Search [Query + Titles only] | Select Mode [Select All / Deselect All] -->
+          <!-- Left Island: Hidden in Idle | Search [Query + Titles only] | Select Mode [Select All / Deselect All] -->
           <div class="history-dock-island is-left" id="historyDockLeft">
-            <div class="history-dock-layer is-idle" aria-hidden="false">
-              <button class="history-ico-btn history-search-trigger" id="historySearchBtn" type="button" title="Find chats" aria-label="Find chats">
-                <svg class="history-search-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                  <circle cx="10.7" cy="10.7" r="6.1"></circle>
-                  <line x1="15.3" y1="15.3" x2="19.8" y2="19.8"></line>
-                </svg>
-              </button>
-
-              <button class="history-ico-btn history-color-filter-btn" id="historyColorFilterBtn" type="button" title="Filter by color" aria-label="Filter by color" aria-haspopup="menu" aria-expanded="false" aria-controls="historyColorRibbon">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                  <rect x="4.5" y="4.5" width="15" height="15" rx="4.2"></rect>
-                  <rect class="history-color-filter-fill" x="8" y="8" width="8" height="8" rx="2" stroke="none"></rect>
-                </svg>
-              </button>
-
-              <button class="history-ico-btn history-find-active-btn" id="historyFindActiveBtn" type="button" title="Go to active chat" aria-label="Go to active chat">
-                <svg viewBox="0 0 24 24" aria-hidden="true">
-                  <path fill="currentColor" fill-rule="evenodd" d="M12 3.85A8.15 8.15 0 1 0 12 20.15A8.15 8.15 0 1 0 12 3.85ZM12 6.55A5.45 5.45 0 1 1 12 17.45A5.45 5.45 0 1 1 12 6.55Z"></path>
-                  <circle cx="12" cy="12" r="2.85" fill="currentColor"></circle>
-                </svg>
-              </button>
-            </div>
-
             <div class="history-dock-layer is-search" aria-hidden="true">
               <div class="history-search-pill" id="historySearchPill" role="search">
                 <button class="history-ico-btn history-search-edit-btn" id="historySearchEditBtn" type="button" title="Edit search query" aria-label="Edit search query" tabindex="-1">

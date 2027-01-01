@@ -9520,6 +9520,7 @@ html.cs-chat-light #chatFeed .msg-master-badge {
   --history-row-h: 56px;
   --hist-dock-pad-b: max(20px, calc(var(--safe-bottom) + 10px));
   --hist-btn-size: 60px;
+  --hist-idle-gap: 18px;
   --hist-slot-w: 48px;
   --hist-ease-open: cubic-bezier(0.22, 1.07, 0.36, 1);
   --hist-ease-close: cubic-bezier(0.28, 1.04, 0.36, 1);
@@ -9753,6 +9754,20 @@ html.cs-override #historyDrawer {
   transform: translateX(-1px);
 }
 
+#historyDrawer .history-more-btn.is-color-filtered::after {
+  content: "";
+  position: absolute;
+  top: 7px;
+  right: 7px;
+  z-index: 2;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background-color: var(--history-filter-color, #ffffff);
+  box-shadow: 0 0 0 1.5px var(--sys-btn-bg, #141414);
+  pointer-events: none;
+}
+
 /* Center Folder Title Plaque Button (iPhone Files style) */
 #historyDrawer .history-folder-plaque-btn {
   max-width: 100%;
@@ -9952,6 +9967,17 @@ html.cs-override #historyDrawer .history-glass-menu::before {
   font-size: 15px;
   font-weight: 510;
   letter-spacing: -0.01em;
+}
+
+#historyDrawer .history-glass-menu .header-burger-ico svg {
+  width: 19px;
+  height: 19px;
+  display: block;
+}
+
+#historyDrawer .history-more-menu .header-burger-item:disabled {
+  opacity: 0.38;
+  pointer-events: none;
 }
 
 #historyDrawer .history-more-menu {
@@ -10818,14 +10844,10 @@ html.cs-override #historyDrawer .chat-item.is-folder.has-color.selected:not(.is-
     transform 0.30s var(--hist-ease-close);
 }
 
-/* Tier 1 (Bottom Floor): Main Dock Row */
+/* Tier 1 (Bottom Floor): Main Dock Row — Idle centers [Select · New Chat · Close]; active modes slide Close right */
 #historyDrawer .history-dock-bar {
   position: relative;
   z-index: 3;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
   width: 100%;
   height: var(--hist-btn-size);
   min-height: var(--hist-btn-size);
@@ -10841,40 +10863,74 @@ html.cs-override #historyDrawer .chat-item.is-folder.has-color.selected:not(.is-
     opacity 0.22s ease,
     transform 0.48s var(--hist-ease-close),
     background-color 0.24s ease,
-    box-shadow 0.24s ease;
+    box-shadow 0.24s ease,
+    visibility 0s linear 0.24s;
 }
 
-/* Left Island widths across states */
+/* Left Island: hidden in Idle, expands for Search or pops in as Select All circle in Select Mode */
 #historyDrawer .history-dock-island.is-left {
-  width: 144px;
+  position: absolute;
+  left: 0;
+  top: 0;
+  z-index: 2;
+  width: var(--hist-btn-size);
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  box-shadow: none;
+  background-color: transparent;
+  transform: scale(0.72);
 }
 
-#historyDrawer .history-dock-bar.is-searching:not(.is-select-mode) .history-dock-island.is-left {
+#historyDrawer .history-dock-island.is-left::before {
+  opacity: 0;
+  transition: opacity 0.18s ease;
+}
+
+#historyDrawer .history-dock-bar.is-searching:not(.is-select-mode):not(.is-paste-mode):not(.is-preview-mode) .history-dock-island.is-left {
   width: calc(100% - var(--hist-btn-size) - 10px);
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+  background-color: var(--sys-btn-bg, #141414);
+  box-shadow: var(--sys-btn-shadow);
+  transform: scale(1);
   transition:
     width 0.54s var(--hist-ease-open),
-    opacity 0.22s ease,
+    opacity 0.22s ease-out 0.04s,
     transform 0.54s var(--hist-ease-open),
     background-color 0.24s ease,
-    box-shadow 0.24s ease;
+    box-shadow 0.24s ease,
+    visibility 0s linear 0s;
 }
 
-#historyDrawer .history-dock-bar.is-select-mode .history-dock-island.is-left {
+#historyDrawer .history-dock-bar.is-select-mode:not(.is-paste-mode):not(.is-preview-mode) .history-dock-island.is-left {
   width: var(--hist-btn-size);
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+  background-color: var(--sys-btn-bg, #141414);
+  box-shadow: var(--sys-btn-shadow);
+  transform: scale(1);
   transition:
     width 0.50s var(--hist-ease-open),
-    opacity 0.22s ease,
+    opacity 0.22s ease-out 0.04s,
     transform 0.50s var(--hist-ease-open),
     background-color 0.24s ease,
-    box-shadow 0.24s ease;
+    box-shadow 0.24s ease,
+    visibility 0s linear 0s;
 }
 
-/* Middle Zone holding Idle Circles OR Select-Mode Params Pill */
+#historyDrawer .history-dock-bar.is-searching:not(.is-select-mode):not(.is-paste-mode):not(.is-preview-mode) .history-dock-island.is-left::before,
+#historyDrawer .history-dock-bar.is-select-mode:not(.is-paste-mode):not(.is-preview-mode) .history-dock-island.is-left::before {
+  opacity: 1;
+}
+
+/* Middle Zone spanning full dock width so Idle Trio, Params Pill & Paste Button stay dead-center */
 #historyDrawer .history-dock-mid {
-  position: relative;
-  flex: 1 1 auto;
-  min-width: 0;
-  height: var(--hist-btn-size);
+  position: absolute;
+  inset: 0;
+  z-index: 1;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -10886,8 +10942,9 @@ html.cs-override #historyDrawer .chat-item.is-folder.has-color.selected:not(.is-
   inset: 0;
   display: flex;
   align-items: center;
-  justify-content: space-evenly;
-  gap: 8px;
+  justify-content: center;
+  gap: var(--hist-idle-gap);
+  padding-right: calc(var(--hist-btn-size) + var(--hist-idle-gap));
   opacity: 1;
   transform: scale(1);
   pointer-events: none;
@@ -10912,6 +10969,7 @@ html.cs-override #historyDrawer .chat-item.is-folder.has-color.selected:not(.is-
 
 #historyDrawer .history-dock-bar.is-searching .history-idle-circles .history-dock-circle,
 #historyDrawer .history-dock-bar.is-select-mode .history-idle-circles .history-dock-circle,
+#historyDrawer .history-dock-bar.is-paste-mode .history-idle-circles .history-dock-circle,
 #historyDrawer .history-dock-bar.is-preview-mode .history-idle-circles .history-dock-circle {
   pointer-events: none;
 }
@@ -11118,13 +11176,6 @@ html.cs-override #historyDrawer .chat-item.is-folder.has-color.selected:not(.is-
     transform 0.26s cubic-bezier(0.32, 0.08, 0.24, 1);
 }
 
-#historyDrawer .history-dock-island.is-left .history-dock-layer.is-idle {
-  gap: 0;
-  justify-content: space-between;
-  padding: 0 5px;
-  transform: translate3d(0, 0, 0) scale(0.94);
-}
-
 #historyDrawer .history-dock-island.is-left .history-dock-layer.is-search {
   padding: 0;
   justify-content: stretch;
@@ -11137,7 +11188,6 @@ html.cs-override #historyDrawer .chat-item.is-folder.has-color.selected:not(.is-
   transform: translate3d(0, 0, 0) scale(0.86);
 }
 
-#historyDrawer .history-dock-bar:not(.is-searching):not(.is-select-mode):not(.is-paste-mode) .history-dock-layer.is-idle,
 #historyDrawer .history-dock-bar.is-searching:not(.is-select-mode):not(.is-paste-mode) .history-dock-layer.is-search,
 #historyDrawer .history-dock-bar.is-select-mode:not(.is-paste-mode) .history-dock-layer.is-select-mode {
   opacity: 1;
@@ -11262,19 +11312,13 @@ html.cs-override #historyDrawer .chat-item.is-folder.has-color.selected:not(.is-
   transform: scale(0.9);
 }
 
-/* Active Color Filter Highlight */
-#historyDrawer .history-color-filter-btn.is-filtered {
-  background-color: color-mix(in srgb, var(--history-filter-color, #ffffff) 22%, rgba(255, 255, 255, 0.12));
-  color: var(--history-filter-color, #ffffff);
-  box-shadow: inset 0 0 0 0.75px color-mix(in srgb, var(--history-filter-color, #ffffff) 48%, rgba(255, 255, 255, 0.22));
+/* Active Color Filter Highlight inside Top-Right ••• Menu */
+#historyDrawer .history-more-menu .history-color-filter-btn.is-filtered {
+  background-color: rgba(255, 255, 255, 0.10);
+  color: #ffffff;
 }
 
-#historyDrawer .history-color-filter-btn.is-filtered.is-dark-filter {
-  background-color: rgba(255, 255, 255, 0.16);
-  color: var(--sys-btn-color);
-}
-
-#historyDrawer .history-color-filter-btn.is-filtered .history-color-filter-fill {
+#historyDrawer .history-more-menu .history-color-filter-btn.is-filtered .history-color-filter-fill {
   opacity: 1;
   fill: var(--history-filter-color, transparent);
 }
@@ -11342,13 +11386,24 @@ html.cs-override #historyDrawer .chat-item.is-folder.has-color.selected:not(.is-
   color: rgba(226, 229, 238, 0.78);
 }
 
-/* Far-Right Anchor (Exit / Cancel Search / Close Select Mode + Selection Counter Badge) */
+/* Close / Exit Anchor: sits 3rd in centered Idle trio, slides to far right in Select / Search / Paste / Preview */
 #historyDrawer .history-dock-right-wrap {
-  position: relative;
+  position: absolute;
+  top: 0;
+  right: calc(50% - var(--hist-btn-size) * 1.5 - var(--hist-idle-gap));
+  z-index: 2;
   width: var(--hist-btn-size);
   height: var(--hist-btn-size);
-  flex: 0 0 var(--hist-btn-size);
   pointer-events: none;
+  transition: right 0.48s var(--hist-ease-close);
+}
+
+#historyDrawer .history-dock-bar.is-select-mode .history-dock-right-wrap,
+#historyDrawer .history-dock-bar.is-searching .history-dock-right-wrap,
+#historyDrawer .history-dock-bar.is-paste-mode .history-dock-right-wrap,
+#historyDrawer .history-dock-bar.is-preview-mode .history-dock-right-wrap {
+  right: 0;
+  transition: right 0.52s var(--hist-ease-open);
 }
 
 #historyDrawer .history-dock-circle.history-exit-btn svg {
@@ -11387,12 +11442,14 @@ html.cs-override #historyDrawer .chat-item.is-folder.has-color.selected:not(.is-
   100% { opacity: 1; transform: scale(1); }
 }
 
-/* Inline Horizontal Color Dot Ribbon directly above Left island */
+/* Top-Right Horizontal Color Dot Ribbon directly below ••• menu */
 #historyDrawer .history-color-ribbon {
   position: absolute;
-  left: 16px;
-  bottom: calc(100% - 2px);
-  z-index: 5;
+  top: calc(max(10px, var(--safe-top)) + 54px);
+  right: 16px;
+  left: auto;
+  bottom: auto;
+  z-index: 11;
   max-width: calc(100% - 32px);
   height: 50px;
   min-height: 50px;
@@ -11403,8 +11460,8 @@ html.cs-override #historyDrawer .chat-item.is-folder.has-color.selected:not(.is-
   opacity: 0;
   visibility: hidden;
   pointer-events: none;
-  transform-origin: left bottom;
-  transform: translate3d(0, 8px, 0) scale(0.94);
+  transform-origin: top right;
+  transform: translate3d(0, -6px, 0) scale(0.94);
   transition:
     opacity 0.16s ease-out,
     transform 0.34s var(--hist-ease-close),
@@ -11535,10 +11592,8 @@ html.cs-override #historyDrawer .history-dock-circle:not(.history-paste-btn):act
 @media (max-width: 380px) {
   #historyDrawer {
     --hist-btn-size: 54px;
+    --hist-idle-gap: 14px;
     --hist-slot-w: 44px;
-  }
-  #historyDrawer .history-dock-island.is-left {
-    width: 134px;
   }
   #historyDrawer .history-dock-island .history-ico-btn {
     width: 40px;

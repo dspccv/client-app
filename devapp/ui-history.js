@@ -507,6 +507,9 @@
     if (isChatPreviewOpen()) closeChatPreviewIfOpen();
 
     syncHistoryPropsBtn();
+    const lockSearchAndColor = Boolean(selectMode || isPasteMode());
+    if (historySearchBtn) historySearchBtn.disabled = lockSearchAndColor;
+    if (historyColorFilterBtn) historyColorFilterBtn.disabled = lockSearchAndColor;
 
     moreMenuOpen = true;
     historyMoreBtn.classList.add('open');
@@ -670,6 +673,9 @@
 
   function syncSearchUI() {
     const active = isSearchActive();
+    if (historySearchBtn) {
+      historySearchBtn.classList.toggle('is-active', active);
+    }
     if (historySearchPill) {
       historySearchPill.classList.toggle('has-query', active);
     }
@@ -867,8 +873,16 @@
       } else {
         historyColorFilterBtn.style.removeProperty('--history-filter-color');
       }
-      historyColorFilterBtn.setAttribute('title', active ? 'Filtered by color' : 'Filter by color');
-      historyColorFilterBtn.setAttribute('aria-label', active ? 'Filtered by color' : 'Filter by color');
+      historyColorFilterBtn.setAttribute('title', active ? 'Color Filter (active)' : 'Color Filter');
+      historyColorFilterBtn.setAttribute('aria-label', active ? 'Color Filter (active)' : 'Color Filter');
+    }
+    if (historyMoreBtn) {
+      historyMoreBtn.classList.toggle('is-color-filtered', active);
+      if (active && colorFilterDisplay) {
+        historyMoreBtn.style.setProperty('--history-filter-color', colorFilterDisplay);
+      } else {
+        historyMoreBtn.style.removeProperty('--history-filter-color');
+      }
     }
     if (historyColorFilterNoneBtn) {
       historyColorFilterNoneBtn.hidden = !active;
@@ -881,6 +895,7 @@
     colorFilterDisplay = '';
     syncColorFilterUI();
     syncHistoryHeader();
+    syncHistoryDockState();
     if (!opts.skipRender && hadFilter) {
       renderChatList();
       if (historyPanelScroll) historyPanelScroll.scrollTop = 0;
@@ -903,6 +918,7 @@
     colorFilterDisplay = norm.toUpperCase();
     syncColorFilterUI();
     syncHistoryHeader();
+    syncHistoryDockState();
     renderChatList();
     if (historyPanelScroll) historyPanelScroll.scrollTop = 0;
   }
@@ -914,8 +930,8 @@
       historyColorFilterBtn.classList.remove('open');
       historyColorFilterBtn.setAttribute('aria-expanded', 'false');
     }
-    if (historyBottomDock) {
-      historyBottomDock.classList.remove('is-color-open');
+    if (historyMoreBtn && !moreMenuOpen) {
+      historyMoreBtn.classList.remove('open');
     }
     if (historyColorBackdrop) {
       historyColorBackdrop.classList.remove('visible');
@@ -963,7 +979,7 @@
   }
 
   function openColorMenu() {
-    if (state.micState !== 'idle' || dnd.active || dnd.settling || isSearchActive() || selectMode || isPasteMode() || getTotalSelectedCount() > 0) return;
+    if (state.micState !== 'idle' || dnd.active || dnd.settling || selectMode || isPasteMode() || getTotalSelectedCount() > 0) return;
     if (!historyDrawer || !historyDrawer.classList.contains('open')) return;
     if (!historyColorRibbon || !historyColorFilterBtn) return;
 
@@ -979,8 +995,8 @@
     colorMenuOpen = true;
     historyColorFilterBtn.classList.add('open');
     historyColorFilterBtn.setAttribute('aria-expanded', 'true');
-    if (historyBottomDock) {
-      historyBottomDock.classList.add('is-color-open');
+    if (historyMoreBtn) {
+      historyMoreBtn.classList.add('open');
     }
     if (historyColorBackdrop) {
       historyColorBackdrop.classList.add('visible');
@@ -1499,7 +1515,6 @@
     }
 
     if (historyBottomDockBar) {
-      historyBottomDockBar.querySelectorAll('.history-dock-layer.is-idle').forEach((el) => setLayerInteractive(el, isIdle));
       historyBottomDockBar.querySelectorAll('.history-dock-layer.is-search').forEach((el) => setLayerInteractive(el, isSearching));
       historyBottomDockBar.querySelectorAll('.history-dock-layer.is-select-mode').forEach((el) => setLayerInteractive(el, inSelect));
     }
@@ -1587,7 +1602,11 @@
         ? 'Close chat history'
         : (inPaste
           ? (pasteMode === 'move' ? 'Cancel move' : 'Cancel copy')
-          : (inSelect ? 'Exit select mode' : (isSearching ? 'Cancel search' : 'Close chat history')));
+          : (inSelect
+            ? 'Exit select mode'
+            : (isSearching
+              ? 'Cancel search'
+              : (isColorFilterActive() ? 'Clear color filter' : 'Close chat history'))));
       closeHistoryBtn.setAttribute('aria-label', label);
       closeHistoryBtn.setAttribute('title', label);
     }
@@ -1898,6 +1917,10 @@
         clearSearchState();
         return;
       }
+      if (isColorFilterActive()) {
+        clearColorFilter();
+        return;
+      }
       closeHistory();
     });
   }
@@ -1999,7 +2022,7 @@
   }
 
   async function openHistorySearchModal() {
-    if (state.micState !== 'idle' || dnd.active || dnd.settling) return;
+    if (state.micState !== 'idle' || dnd.active || dnd.settling || selectMode || isPasteMode()) return;
     closeAllHistoryMenus();
     clearPendingChatTap();
     if (!APP.modal || typeof APP.modal.openTextEditor !== 'function') return;
