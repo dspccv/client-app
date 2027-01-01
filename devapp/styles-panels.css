@@ -10460,17 +10460,38 @@ html.cs-override #historyDrawer .chat-item.is-folder.has-color.selected:not(.is-
   color: rgba(184, 188, 202, 0.66);
 }
 
-/* Right-Locked Apple Dim-Dot -> Bright-Circle Selector Column */
+/* Right-Locked Selector Column: strictly hidden outside Select Mode and during Paste Mode */
 #historyDrawer .chat-check-col {
-  width: 38px;
-  min-width: 38px;
-  flex: 0 0 38px;
+  width: 0;
+  min-width: 0;
+  flex: 0 0 0;
   margin-left: auto;
   align-self: stretch;
   display: flex;
   align-items: center;
   justify-content: center;
   padding: 0;
+  overflow: hidden;
+  opacity: 0;
+  pointer-events: none;
+  transition:
+    width 0.26s var(--hist-ease-close),
+    min-width 0.26s var(--hist-ease-close),
+    flex-basis 0.26s var(--hist-ease-close),
+    opacity 0.14s ease;
+}
+
+#historyDrawer.is-select-mode-active:not(.is-paste-mode-active) .chat-check-col {
+  width: 38px;
+  min-width: 38px;
+  flex: 0 0 38px;
+  opacity: 1;
+  pointer-events: auto;
+  transition:
+    width 0.34s var(--hist-ease-open),
+    min-width 0.34s var(--hist-ease-open),
+    flex-basis 0.34s var(--hist-ease-open),
+    opacity 0.18s ease 0.04s;
 }
 
 #historyDrawer .ios-checkbox,
@@ -10953,6 +10974,84 @@ html.cs-override #historyDrawer .chat-item.is-folder.has-color.selected:not(.is-
     padding 0.24s ease;
 }
 
+/* Paste Mode (staged Copy / Move): collapse all controls into single centered light Paste button; keep X + count */
+#historyDrawer .history-dock-bar.is-paste-mode .history-dock-island.is-left {
+  width: var(--hist-btn-size);
+  opacity: 0;
+  pointer-events: none;
+  transform: scale(0.72);
+}
+
+#historyDrawer .history-dock-bar.is-paste-mode .history-idle-circles,
+#historyDrawer .history-dock-bar.is-paste-mode .history-dock-island.is-params {
+  width: 0px;
+  padding: 0;
+  opacity: 0;
+  pointer-events: none;
+  transform: scale(0.72);
+}
+
+#historyDrawer .history-dock-circle.history-paste-btn {
+  position: absolute;
+  width: var(--hist-btn-size);
+  min-width: var(--hist-btn-size);
+  height: var(--hist-btn-size);
+  min-height: var(--hist-btn-size);
+  background-color: #f2f4f8;
+  background-image: linear-gradient(180deg, #ffffff 0%, #eceff5 100%);
+  color: #0b0b0e;
+  box-shadow:
+    0 10px 26px rgba(0, 0, 0, 0.36),
+    inset 0 1px 0 rgba(255, 255, 255, 0.92);
+  opacity: 0;
+  pointer-events: none;
+  transform: scale(0.56);
+  transition:
+    opacity 0.16s ease-out,
+    transform 0.34s var(--hist-ease-close),
+    background-color 0.14s ease;
+}
+
+#historyDrawer .history-dock-circle.history-paste-btn::before {
+  background: linear-gradient(
+    135deg,
+    rgba(255, 255, 255, 0.92) 0%,
+    rgba(255, 255, 255, 0.35) 50%,
+    rgba(0, 0, 0, 0.10) 100%
+  );
+}
+
+#historyDrawer .history-dock-circle.history-paste-btn svg {
+  width: 24px;
+  height: 24px;
+  stroke: currentColor;
+  fill: none;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+#historyDrawer .history-dock-bar.is-paste-mode .history-dock-circle.history-paste-btn {
+  opacity: 1;
+  pointer-events: auto;
+  transform: scale(1);
+  transition:
+    opacity 0.22s ease-out 0.06s,
+    transform 0.54s var(--hist-ease-open) 0.03s,
+    background-color 0.14s ease;
+}
+
+#historyDrawer .history-dock-bar.is-paste-mode .history-dock-circle.history-paste-btn:active {
+  background-color: #dde1e9;
+  background-image: none;
+  color: #0b0b0e;
+  transform: scale(0.91);
+}
+
+#historyDrawer .history-dock-bar.is-paste-mode .history-dock-circle.history-paste-btn.is-conflict {
+  opacity: 0.46;
+}
+
 /* Note Mode open: hide left island & middle zone */
 #historyDrawer .history-dock-bar.is-preview-mode .history-dock-island.is-left,
 #historyDrawer .history-dock-bar.is-preview-mode .history-dock-mid {
@@ -11385,12 +11484,12 @@ html.cs-override #historyDrawer .chat-item.is-folder.has-color.selected:not(.is-
 
 /* Preserve System Button Style uniformly when Color Scheme override is active */
 html.cs-override #historyDrawer .history-dock-island .history-ico-btn:not(.history-dock-delete-btn):not(.is-filtered):not(.is-conflict):not(:disabled),
-html.cs-override #historyDrawer .history-dock-circle {
+html.cs-override #historyDrawer .history-dock-circle:not(.history-paste-btn) {
   color: var(--sys-btn-color);
 }
 
 html.cs-override #historyDrawer .history-dock-island .history-ico-btn:active:not(:disabled),
-html.cs-override #historyDrawer .history-dock-circle:active {
+html.cs-override #historyDrawer .history-dock-circle:not(.history-paste-btn):active {
   color: #ffffff;
 }
 

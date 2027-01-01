@@ -3243,9 +3243,9 @@
           </button>
         </div>
 
-        <!-- Tier 2 (Upper Floor): Share · Duplicate · Move · Delete (delayed spring reveal on 1+ selected) -->
+        <!-- Tier 2 (Upper Floor): Share · Copy · Move · Delete (delayed spring reveal on 1+ selected) -->
         <div class="history-dock-upper-row" id="historyDockUpperRow" aria-hidden="true">
-          <div class="history-dock-island is-actions" id="historyDockActionsPill" role="toolbar" aria-label="Move and share actions">
+          <div class="history-dock-island is-actions" id="historyDockActionsPill" role="toolbar" aria-label="Share, copy, move and delete actions">
             <div class="history-dyn-slot" data-dyn-slot="share">
               <button class="history-ico-btn history-share-btn" id="historyShareBtn" type="button" title="Share selected chats" aria-label="Share selected chats" aria-haspopup="menu" aria-expanded="false" aria-controls="historyShareMenu" tabindex="-1">
                 <svg viewBox="0 0 24 24" aria-hidden="true">
@@ -3256,8 +3256,8 @@
               </button>
             </div>
 
-            <div class="history-dyn-slot" data-dyn-slot="duplicate">
-              <button class="history-ico-btn" id="historyFabDuplicateBtn" type="button" title="Duplicate selected" aria-label="Duplicate selected items" tabindex="-1">
+            <div class="history-dyn-slot" data-dyn-slot="copy">
+              <button class="history-ico-btn" id="historyFabCopyBtn" type="button" title="Copy selected" aria-label="Copy selected items" tabindex="-1">
                 <svg viewBox="0 0 24 24" aria-hidden="true">
                   <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
                   <rect x="8" y="8" width="13" height="13" rx="2.5"></rect>
@@ -3268,11 +3268,10 @@
             </div>
 
             <div class="history-dyn-slot" data-dyn-slot="move">
-              <button class="history-ico-btn history-move-btn" id="historyFabMoveBtn" type="button" title="Move selected here" aria-label="Move selected items here" tabindex="-1">
+              <button class="history-ico-btn history-move-btn" id="historyFabMoveBtn" type="button" title="Move selected" aria-label="Move selected items" tabindex="-1">
                 <svg viewBox="0 0 24 24" aria-hidden="true">
-                  <path d="M3.5 7.2a2 2 0 0 1 2-2h4.1l1.8 2h7.1a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2v-10z"></path>
-                  <line x1="8.8" y1="13.4" x2="15.2" y2="13.4"></line>
-                  <polyline points="12.6 10.8 15.2 13.4 12.6 16"></polyline>
+                  <path d="M3.2 7.2a2.1 2.1 0 0 1 2.1-2.1h3.9l1.9 2.1h7.6a2.1 2.1 0 0 1 2.1 2.1v8.1a2.1 2.1 0 0 1-2.1 2.1H5.3a2.1 2.1 0 0 1-2.1-2.1V7.2z"></path>
+                  <line x1="3.4" y1="9.6" x2="20.6" y2="9.6"></line>
                 </svg>
               </button>
             </div>
@@ -3401,6 +3400,15 @@
                 </button>
               </div>
             </div>
+
+            <button class="history-dock-circle history-paste-btn" id="historyPasteBtn" type="button" title="Paste here" aria-label="Paste here" aria-hidden="true" tabindex="-1">
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"></path>
+                <rect x="8.5" y="2.2" width="7" height="3.8" rx="1.2"></rect>
+                <line x1="12" y1="10.2" x2="12" y2="16.6"></line>
+                <polyline points="9.2 13.8 12 16.6 14.8 13.8"></polyline>
+              </svg>
+            </button>
           </div>
 
           <!-- Far-Right Anchor: Exit / Cancel Search / Exit Select Mode + Selection Count Micro-Badge -->

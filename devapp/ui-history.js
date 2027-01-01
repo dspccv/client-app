@@ -54,8 +54,9 @@
   const historySelCountBadge = document.getElementById('historySelCountBadge');
 
   const closeHistoryBtn = document.getElementById('closeHistoryBtn');
-  const historyFabDuplicateBtn = document.getElementById('historyFabDuplicateBtn');
+  const historyFabCopyBtn = document.getElementById('historyFabCopyBtn');
   const historyFabMoveBtn = document.getElementById('historyFabMoveBtn');
+  const historyPasteBtn = document.getElementById('historyPasteBtn');
   const historyFabPinBtn = document.getElementById('historyFabPinBtn');
   const historyFabColorBtn = document.getElementById('historyFabColorBtn');
   const historyFabRenameBtn = document.getElementById('historyFabRenameBtn');
@@ -118,7 +119,12 @@
   let chatPropsChatId = null;
   let currentFolderId = null;
   let selectMode = false;
+  let pasteMode = null; // null | 'copy' | 'move'
   let moreMenuOpen = false;
+
+  function isPasteMode() {
+    return pasteMode === 'copy' || pasteMode === 'move';
+  }
   let pathMenuOpen = false;
   let shareMenuOpen = false;
   let navAnimTimer = null;
@@ -481,10 +487,10 @@
       playNavStageAnim(direction);
     }
 
-    if (selectMode && getTotalSelectedCount() > 0) {
+    if (pasteMode === 'move' && getTotalSelectedCount() > 0) {
       const conflict = getMoveConflict(currentFolderId);
       if (conflict && !opts.silentConflictToast) {
-        showToast('Selected folder cannot be moved into its own branch');
+        showToast('Cannot move a folder into its own branch');
       }
     }
   }
@@ -958,7 +964,7 @@
   }
 
   function openColorMenu() {
-    if (state.micState !== 'idle' || dnd.active || dnd.settling || isSearchActive() || selectMode || getTotalSelectedCount() > 0) return;
+    if (state.micState !== 'idle' || dnd.active || dnd.settling || isSearchActive() || selectMode || isPasteMode() || getTotalSelectedCount() > 0) return;
     if (!historyDrawer || !historyDrawer.classList.contains('open')) return;
     if (!historyColorRibbon || !historyColorFilterBtn) return;
 
@@ -1216,22 +1222,7 @@
     return null;
   }
 
-  function getMoveAvailability() {
-    if (isSearchActive() || isColorFilterActive()) {
-      return { show: false, conflict: null };
-    }
-    const topEntries = filterTopLevelEntries(getSelectedEntriesInOrder());
-    if (topEntries.length === 0) {
-      return { show: false, conflict: null };
-    }
-    const conflict = getMoveConflict(currentFolderId);
-    if (conflict) {
-      return { show: true, conflict };
-    }
-    const targetPid = currentFolderId || null;
-    const hasMovable = topEntries.some((e) => ((e.type === 'folder' ? e.item.parentId : e.item.folderId) || null) !== targetPid);
-    return { show: hasMovable, conflict: null };
-  }
+
 
   function getVisibleCatalogItems() {
     const out = [];
@@ -1442,6 +1433,7 @@
   function setLayerInteractive(layerEl, active) {
     if (!layerEl) return;
     layerEl.setAttribute('aria-hidden', String(!active));
+    layerEl.style.pointerEvents = active ? '' : 'none';
     layerEl.querySelectorAll('button').forEach((btn) => {
       const visible = Boolean(active && !btn.hidden);
       btn.setAttribute('aria-hidden', String(!visible));
@@ -1467,20 +1459,24 @@
     const isHistoryOpen = Boolean(historyDrawer && historyDrawer.classList.contains('open'));
     const isPreview = Boolean(isHistoryOpen && isChatPreviewOpen());
     const totalSelected = getTotalSelectedCount();
-    if (totalSelected > 0 && !selectMode) {
-      selectMode = true;
-    }
-    const inSelect = Boolean(isHistoryOpen && !isPreview && selectMode);
-    const hasSelection = Boolean(inSelect && totalSelected > 0);
-    const isSearching = Boolean(isSearchActive() && !inSelect && !isPreview);
-    const isIdle = Boolean(!inSelect && !isSearching && !isPreview);
 
-    if ((inSelect || isSearching || isPreview) && colorMenuOpen) {
+    if (pasteMode && totalSelected === 0) {
+      pasteMode = null;
+    }
+
+    const inPaste = Boolean(isHistoryOpen && !isPreview && isPasteMode() && totalSelected > 0);
+    const inSelect = Boolean(isHistoryOpen && !isPreview && selectMode && !inPaste);
+    const hasSelection = Boolean(inSelect && totalSelected > 0);
+    const isSearching = Boolean(isSearchActive() && !inSelect && !inPaste && !isPreview);
+    const isIdle = Boolean(!inSelect && !inPaste && !isSearching && !isPreview);
+
+    if ((inSelect || inPaste || isSearching || isPreview) && colorMenuOpen) {
       closeColorMenu();
     }
 
     if (historyDrawer) {
       historyDrawer.classList.toggle('is-select-mode-active', inSelect);
+      historyDrawer.classList.toggle('is-paste-mode-active', inPaste);
     }
     if (historyBottomDock) {
       historyBottomDock.classList.toggle('is-preview-mode', isPreview);
@@ -1488,8 +1484,9 @@
     }
     if (historyBottomDockBar) {
       historyBottomDockBar.classList.toggle('is-preview-mode', isPreview);
-      historyBottomDockBar.classList.toggle('is-select-mode', inSelect);
+      historyBottomDockBar.classList.toggle('is-select-mode', inSelect || inPaste);
       historyBottomDockBar.classList.toggle('has-selection', hasSelection);
+      historyBottomDockBar.classList.toggle('is-paste-mode', inPaste);
       historyBottomDockBar.classList.toggle('is-searching', isSearching);
     }
 
@@ -1501,8 +1498,11 @@
     if (historyIdleCircles) {
       setLayerInteractive(historyIdleCircles, isIdle);
     }
+    if (historySelectAllBtn) {
+      historySelectAllBtn.disabled = !inSelect;
+    }
 
-    // Tier 1 Params Pill (Pin · Color · Rename)
+    // Tier 1 Params Pill (Pin · Color · Rename) — visible only in Select Mode (1+), hidden in Paste Mode
     const selected = hasSelection ? getSelectedEntriesInOrder() : [];
     const allPinned = selected.length > 0 && selected.every((e) => Boolean(e.item && e.item.pinned));
     if (historyFabPinBtn) {
@@ -1523,11 +1523,10 @@
       }
     }
 
-    // Tier 2 Upper Actions Pill (Share · Duplicate · Move · Delete)
+    // Tier 2 Upper Actions Pill (Share · Copy · Move · Delete) — visible only in Select Mode (1+), hidden in Paste Mode
     const showShare = hasSelection && canShareSelectedChats();
-    const showDuplicate = hasSelection;
-    const moveState = hasSelection ? getMoveAvailability() : { show: false, conflict: null };
-    const showMove = hasSelection && moveState.show;
+    const showCopy = hasSelection;
+    const showMove = hasSelection;
     const showDelete = hasSelection;
 
     if (!showShare && shareMenuOpen) {
@@ -1537,19 +1536,10 @@
       historyShareBtn.disabled = !showShare;
       historyShareBtn.setAttribute('aria-disabled', String(!showShare));
     }
-    if (historyFabMoveBtn) {
-      const isConflict = Boolean(moveState.conflict);
-      historyFabMoveBtn.classList.toggle('is-conflict', isConflict);
-      const moveLabel = isConflict
-        ? moveState.conflict.reason
-        : (currentFolderId ? 'Move selected into this folder' : 'Move selected to Chat History');
-      historyFabMoveBtn.setAttribute('title', moveLabel);
-      historyFabMoveBtn.setAttribute('aria-label', moveLabel);
-    }
 
     let actionsCount = 0;
     actionsCount += setSlotVisible(historyDockActionsPill, 'share', showShare);
-    actionsCount += setSlotVisible(historyDockActionsPill, 'duplicate', showDuplicate);
+    actionsCount += setSlotVisible(historyDockActionsPill, 'copy', showCopy);
     actionsCount += setSlotVisible(historyDockActionsPill, 'move', showMove);
     actionsCount += setSlotVisible(historyDockActionsPill, 'delete', showDelete);
     if (historyDockUpperRow) {
@@ -1559,9 +1549,24 @@
       historyDockActionsPill.style.setProperty('--actions-pill-w', `calc(${actionsCount} * var(--hist-slot-w) + 12px)`);
     }
 
+    // Paste Mode light button (strictly visible ONLY when Copy or Move was tapped; all other dock buttons hidden)
+    if (historyPasteBtn) {
+      const moveConflict = inPaste && pasteMode === 'move' ? getMoveConflict(currentFolderId) : null;
+      historyPasteBtn.disabled = !inPaste;
+      historyPasteBtn.setAttribute('aria-hidden', String(!inPaste));
+      historyPasteBtn.tabIndex = inPaste ? 0 : -1;
+      historyPasteBtn.classList.toggle('is-conflict', Boolean(moveConflict));
+      const pasteLabel = moveConflict
+        ? moveConflict.reason
+        : (pasteMode === 'move' ? 'Move here' : 'Paste here');
+      historyPasteBtn.setAttribute('title', pasteLabel);
+      historyPasteBtn.setAttribute('aria-label', pasteLabel);
+    }
+
     if (historySelCountBadge) {
-      historySelCountBadge.hidden = !inSelect;
-      if (inSelect) {
+      const showBadge = inSelect || inPaste;
+      historySelCountBadge.hidden = !showBadge;
+      if (showBadge) {
         const nextTxt = String(totalSelected);
         if (historySelCountBadge.textContent !== nextTxt) {
           historySelCountBadge.textContent = nextTxt;
@@ -1572,7 +1577,9 @@
     if (closeHistoryBtn) {
       const label = isPreview
         ? 'Close chat history'
-        : (inSelect ? 'Exit select mode' : (isSearching ? 'Cancel search' : 'Close chat history'));
+        : (inPaste
+          ? (pasteMode === 'move' ? 'Cancel move' : 'Cancel copy')
+          : (inSelect ? 'Exit select mode' : (isSearching ? 'Cancel search' : 'Close chat history')));
       closeHistoryBtn.setAttribute('aria-label', label);
       closeHistoryBtn.setAttribute('title', label);
     }
@@ -1604,7 +1611,7 @@
   if (historySelectAllBtn) {
     historySelectAllBtn.addEventListener('click', (e) => {
       e.stopPropagation();
-      if (state.micState !== 'idle' || dnd.active || dnd.settling) return;
+      if (state.micState !== 'idle' || dnd.active || dnd.settling || !selectMode || isPasteMode()) return;
       clearPendingChatTap();
       const visibleItems = getVisibleCatalogItems();
       const totalSelected = getTotalSelectedCount();
@@ -1622,20 +1629,10 @@
           clearAllSelections();
         }
       } else {
-        let warnedConflict = false;
         visibleItems.forEach((it) => {
-          if (it.type === 'folder') {
-            state.selectedFolderIds.add(it.id);
-            if (!warnedConflict && currentFolderId && (currentFolderId === it.id || isDescendantFolder(currentFolderId, it.id))) {
-              warnedConflict = true;
-            }
-          } else {
-            state.selectedChatIds.add(it.id);
-          }
+          if (it.type === 'folder') state.selectedFolderIds.add(it.id);
+          else state.selectedChatIds.add(it.id);
         });
-        if (warnedConflict) {
-          showToast('Cannot move a folder into its own branch');
-        }
       }
 
       syncSelectionDomClasses();
@@ -1789,6 +1786,7 @@
     if (!keepPreviewState) {
       clearAllSelections();
       selectMode = false;
+      pasteMode = null;
       clearColorFilter({ skipRender: true });
     } else {
       syncColorFilterUI();
@@ -1829,6 +1827,7 @@
     if (!keepPreviewState) {
       clearAllSelections();
       selectMode = false;
+      pasteMode = null;
       clearColorFilter({ skipRender: true });
     }
     state.renamingChatId = null;
@@ -1863,6 +1862,7 @@
     lastSelectorTap = null;
     clearAllSelections();
     selectMode = false;
+    pasteMode = null;
     syncSelectionDomClasses();
     syncHistoryDockState();
   }
@@ -1874,6 +1874,12 @@
       clearPendingChatTap();
       if (isChatPreviewOpen()) {
         closeHistory();
+        return;
+      }
+      if (isPasteMode()) {
+        const cancelledMode = pasteMode;
+        exitSelectModeAndClear();
+        showToast(cancelledMode === 'move' ? 'Move cancelled' : 'Copy cancelled');
         return;
       }
       if (selectMode || getTotalSelectedCount() > 0) {
@@ -1888,20 +1894,13 @@
     });
   }
 
-  function applyItemSelection(type, id, shouldSelect, opts = {}) {
-    if (!id) return;
-    if (shouldSelect) {
-      selectMode = true;
-    }
+  function applyItemSelection(type, id, shouldSelect) {
+    if (!id || !selectMode || isPasteMode()) return;
     const set = type === 'folder' ? state.selectedFolderIds : state.selectedChatIds;
     const already = set.has(id);
     if (already !== shouldSelect) {
       if (shouldSelect) {
         set.add(id);
-        // Immediate conflict feedback if user selects a folder that contains the currently open branch
-        if (!opts.silentConflict && type === 'folder' && currentFolderId && (currentFolderId === id || isDescendantFolder(currentFolderId, id))) {
-          showToast('Cannot move a folder into its own branch');
-        }
       } else {
         set.delete(id);
       }
@@ -1917,6 +1916,7 @@
   }
 
   function applySelectionSetsToDom(chatIds, folderIds, keepSelectMode) {
+    if (!selectMode && keepSelectMode !== true) return;
     const nextChats = new Set(chatIds || []);
     const nextFolders = new Set(folderIds || []);
     state.selectedChatIds.clear();
@@ -1925,8 +1925,6 @@
     nextFolders.forEach((fid) => state.selectedFolderIds.add(fid));
     if (typeof keepSelectMode === 'boolean') {
       selectMode = keepSelectMode;
-    } else if (getTotalSelectedCount() > 0) {
-      selectMode = true;
     }
     syncSelectionDomClasses();
     syncHistoryDockState();
@@ -2484,7 +2482,7 @@
 
   function sortSelectedItems(mode) {
     closeMoreMenu();
-    if (state.micState !== 'idle' || dnd.active || dnd.settling) return;
+    if (state.micState !== 'idle' || dnd.active || dnd.settling || isPasteMode()) return;
     clearPendingChatTap();
 
     const totalSelected = getTotalSelectedCount();
@@ -2965,6 +2963,7 @@
   }
 
   function canOpenSelectedChatProps() {
+    if (isPasteMode()) return false;
     const folderCount = state.selectedFolderIds ? state.selectedFolderIds.size : 0;
     const chatCount = state.selectedChatIds ? state.selectedChatIds.size : 0;
     return chatCount === 1 && folderCount === 0;
@@ -3070,10 +3069,39 @@
     showToast(moving.length === 1 ? `Moved to ${destLabel}` : `Moved ${moving.length} items to ${destLabel}`);
   }
 
+  function enterPasteMode(mode) {
+    if (state.micState !== 'idle' || dnd.active || dnd.settling) return;
+    if (!selectMode || getTotalSelectedCount() === 0) return;
+    if (isChatPreviewOpen()) {
+      closeChatPreviewIfOpen();
+      return;
+    }
+    closeAllHistoryMenus();
+    clearPendingChatTap();
+    exitEyedropperMode();
+    cancelNoteSwipe();
+    endDragSelect();
+
+    if (isSearchActive()) clearSearchState({ skipRender: true });
+    if (isColorFilterActive()) clearColorFilter({ skipRender: true });
+
+    pasteMode = mode === 'move' ? 'move' : 'copy';
+    syncHistoryHeader();
+    renderChatList();
+
+    const count = getTotalSelectedCount();
+    const itemWord = count === 1 ? 'item' : 'items';
+    if (pasteMode === 'move') {
+      showToast(`Move ${count} ${itemWord} — open folder & tap Paste`);
+    } else {
+      showToast(`Copied ${count} ${itemWord} — tap Paste`);
+    }
+  }
+
   if (historyFabMoveBtn) {
     historyFabMoveBtn.addEventListener('click', (e) => {
       e.stopPropagation();
-      moveSelectedToCurrentFolder();
+      enterPasteMode('move');
     });
   }
 
@@ -3518,7 +3546,16 @@
     return candidate;
   }
 
-  async function cloneChatForDuplicate(chat, usedTitles, seqIdx, overrides = null) {
+  function resolvePasteTitle(baseTitle, usedDestTitles, fallbackName = 'New Chat') {
+    const raw = String(baseTitle || fallbackName).trim() || fallbackName;
+    if (!usedDestTitles.has(raw.toLowerCase())) {
+      usedDestTitles.add(raw.toLowerCase());
+      return raw;
+    }
+    return buildUniqueCopyTitle(raw, usedDestTitles, fallbackName);
+  }
+
+  async function cloneChatForCopy(chat, usedDestTitles, seqIdx, overrides = null) {
     const ov = overrides && typeof overrides === 'object' ? overrides : {};
     const sourceMsgs = await resolveChatMessagesForFullExport(chat);
     const idMap = new Map();
@@ -3531,7 +3568,7 @@
       return copy;
     });
     const copy = createNewChatObject({
-      title: ov.title !== undefined ? ov.title : buildUniqueCopyTitle(chat.title, usedTitles, 'New Chat'),
+      title: ov.title !== undefined ? ov.title : resolvePasteTitle(chat.title, usedDestTitles, 'New Chat'),
       date: chat.date,
       pinned: ov.pinned !== undefined ? Boolean(ov.pinned) : Boolean(chat.pinned),
       folderId: ov.folderId !== undefined ? ov.folderId : (chat.folderId || null),
@@ -3551,13 +3588,13 @@
     return copy;
   }
 
-  async function cloneFolderSubtree(sourceFolder, usedFolderNames, seqCounter) {
+  async function cloneFolderSubtree(sourceFolder, targetParentId, usedDestFolderNames, seqCounter) {
     const clonedFolders = [];
     const clonedChats = [];
 
     async function cloneNode(folder, newParentId, isRoot) {
       const name = isRoot
-        ? buildUniqueCopyTitle(folder.name, usedFolderNames, 'New Folder').slice(0, 64)
+        ? resolvePasteTitle(folder.name, usedDestFolderNames, 'New Folder').slice(0, 64)
         : folder.name;
       const folderCopy = createNewFolderObject({
         name,
@@ -3578,7 +3615,7 @@
           await cloneNode(child.item, folderCopy.id, false);
         } else {
           seqCounter.n += 1;
-          const chatCopy = await cloneChatForDuplicate(child.item, usedFolderNames, seqCounter.n, {
+          const chatCopy = await cloneChatForCopy(child.item, usedDestFolderNames, seqCounter.n, {
             title: child.item.title,
             folderId: folderCopy.id,
             pinned: Boolean(child.item.pinned),
@@ -3591,133 +3628,130 @@
       return folderCopy;
     }
 
-    const rootCopy = await cloneNode(sourceFolder, sourceFolder.parentId || null, true);
+    const rootCopy = await cloneNode(sourceFolder, targetParentId || null, true);
     return { rootCopy, clonedFolders, clonedChats };
   }
 
-  let duplicatingSelection = false;
-  if (historyFabDuplicateBtn) {
-    historyFabDuplicateBtn.addEventListener('click', async () => {
-      if (state.micState !== 'idle' || duplicatingSelection) return;
-      clearPendingChatTap();
-      if (isChatPreviewOpen()) {
-        closeChatPreviewIfOpen();
-        return;
-      }
-      const isSingleSelection = getTotalSelectedCount() === 1;
-      const selected = filterTopLevelEntries(getSelectedEntriesInOrder());
-      if (selected.length === 0) return;
-      const placeBelowOriginal = isSingleSelection && selected.length === 1;
+  let pastingSelection = false;
 
-      duplicatingSelection = true;
-      try {
-        const selectedKeySet = new Set(selected.map((e) => getItemKey(e.type, e.id)));
-        const affectedParents = Array.from(new Set(selected.map((e) => e.parentId || null)));
-        const usedChatTitles = new Set((state.chats || []).map((c) => String(c.title || '').trim().toLowerCase()));
-        const usedFolderNames = new Set((state.folders || []).map((f) => String(f.name || '').trim().toLowerCase()));
+  async function pasteCopiedToCurrentFolder() {
+    if (state.micState !== 'idle' || pastingSelection || dnd.active || dnd.settling) return;
+    if (isSearchActive() || isColorFilterActive()) return;
+    clearPendingChatTap();
+    closeAllHistoryMenus();
 
-        const newTopFolders = [];
-        const newTopChats = [];
-        const seqCounter = { n: 0 };
-        let anyFoldersCreated = false;
+    const selected = filterTopLevelEntries(getSelectedEntriesInOrder());
+    if (selected.length === 0) {
+      exitSelectModeAndClear();
+      return;
+    }
 
-        for (let pi = 0; pi < affectedParents.length; pi++) {
-          const pid = affectedParents[pi];
-          const siblings = getContainerChildren(pid);
-          const pinnedSelected = [];
-          const unpinnedSelected = [];
+    const targetFolderId = currentFolderId || null;
+    pastingSelection = true;
+    try {
+      const destChildren = getContainerChildren(targetFolderId);
+      const usedDestChatTitles = new Set(
+        destChildren.filter((e) => e.type === 'chat').map((e) => String(e.item && e.item.title || '').trim().toLowerCase())
+      );
+      const usedDestFolderNames = new Set(
+        destChildren.filter((e) => e.type === 'folder').map((e) => String(e.item && e.item.name || '').trim().toLowerCase())
+      );
 
-          siblings.forEach((entry) => {
-            if (!selectedKeySet.has(getItemKey(entry.type, entry.id))) return;
-            if (entry.item && entry.item.pinned) pinnedSelected.push(entry);
-            else unpinnedSelected.push(entry);
-          });
+      const clonedPinned = [];
+      const clonedUnpinned = [];
+      const allNewFolders = [];
+      const allNewChats = [];
+      let newTopFolderCount = 0;
+      let newTopChatCount = 0;
+      let singleCreatedLabel = '';
+      const seqCounter = { n: 0 };
 
-          const cloneSelectedEntry = async (entry) => {
-            if (entry.type === 'folder') {
-              const { rootCopy, clonedFolders, clonedChats } = await cloneFolderSubtree(entry.item, usedFolderNames, seqCounter);
-              clonedFolders.forEach((f) => state.folders.push(f));
-              clonedChats.forEach((c) => {
-                state.chats.push(c);
-                persistChat(c);
-              });
-              anyFoldersCreated = true;
-              newTopFolders.push(rootCopy);
-              return { type: 'folder', id: rootCopy.id, item: rootCopy };
-            }
-            seqCounter.n += 1;
-            const copy = await cloneChatForDuplicate(entry.item, usedChatTitles, seqCounter.n);
-            state.chats.push(copy);
-            persistChat(copy);
-            newTopChats.push(copy);
-            return { type: 'chat', id: copy.id, item: copy };
-          };
-
-          const pinnedClones = [];
-          for (let i = 0; i < pinnedSelected.length; i++) {
-            pinnedClones.push(await cloneSelectedEntry(pinnedSelected[i]));
-          }
-          const unpinnedClones = [];
-          for (let i = 0; i < unpinnedSelected.length; i++) {
-            unpinnedClones.push(await cloneSelectedEntry(unpinnedSelected[i]));
-          }
-          const firstPinnedKey = pinnedSelected.length > 0 ? getItemKey(pinnedSelected[0].type, pinnedSelected[0].id) : null;
-          const firstUnpinnedKey = unpinnedSelected.length > 0 ? getItemKey(unpinnedSelected[0].type, unpinnedSelected[0].id) : null;
-
-          const nextList = [];
-          siblings.forEach((entry) => {
-            const key = getItemKey(entry.type, entry.id);
-            if (placeBelowOriginal) {
-              nextList.push(entry);
-              if (firstPinnedKey && key === firstPinnedKey) {
-                pinnedClones.forEach((cloneEntry) => nextList.push(cloneEntry));
-              }
-              if (firstUnpinnedKey && key === firstUnpinnedKey) {
-                unpinnedClones.forEach((cloneEntry) => nextList.push(cloneEntry));
-              }
-            } else {
-              if (firstPinnedKey && key === firstPinnedKey) {
-                pinnedClones.forEach((cloneEntry) => nextList.push(cloneEntry));
-              }
-              if (firstUnpinnedKey && key === firstUnpinnedKey) {
-                unpinnedClones.forEach((cloneEntry) => nextList.push(cloneEntry));
-              }
-              nextList.push(entry);
-            }
-          });
-
-          reindexContainer(pid, nextList);
-          if (pid) {
-            const parentFolder = findFolderById(pid);
-            if (parentFolder) {
-              parentFolder.updatedAt = Date.now();
-              anyFoldersCreated = true;
-            }
-          }
-        }
-
-        if (anyFoldersCreated) persistFolders();
-
-        clearAllSelections();
-        lastSelectorTap = null;
-        newTopFolders.forEach((f) => state.selectedFolderIds.add(f.id));
-        newTopChats.forEach((c) => state.selectedChatIds.add(c.id));
-        selectMode = getTotalSelectedCount() > 0;
-
-        persistSettings(true);
-        renderChatList();
-        if (bus && typeof bus.emit === 'function') {
-          bus.emit('media:changed', { duplicated: true });
-        }
-        const totalCreated = newTopFolders.length + newTopChats.length;
-        if (totalCreated === 1) {
-          const label = newTopFolders[0] ? newTopFolders[0].name : newTopChats[0].title;
-          showToast(`Duplicated: ${label}`);
+      for (let i = 0; i < selected.length; i++) {
+        const entry = selected[i];
+        if (entry.type === 'folder') {
+          const { rootCopy, clonedFolders, clonedChats } = await cloneFolderSubtree(
+            entry.item,
+            targetFolderId,
+            usedDestFolderNames,
+            seqCounter
+          );
+          clonedFolders.forEach((f) => allNewFolders.push(f));
+          clonedChats.forEach((c) => allNewChats.push(c));
+          newTopFolderCount += 1;
+          singleCreatedLabel = rootCopy.name;
+          const wrapped = { type: 'folder', id: rootCopy.id, item: rootCopy };
+          if (rootCopy.pinned) clonedPinned.push(wrapped);
+          else clonedUnpinned.push(wrapped);
         } else {
-          showToast(`Duplicated: ${formatDeleteSummary(newTopFolders.length, newTopChats.length)}`);
+          seqCounter.n += 1;
+          const copy = await cloneChatForCopy(entry.item, usedDestChatTitles, seqCounter.n, {
+            folderId: targetFolderId
+          });
+          allNewChats.push(copy);
+          newTopChatCount += 1;
+          singleCreatedLabel = copy.title;
+          const wrapped = { type: 'chat', id: copy.id, item: copy };
+          if (copy.pinned) clonedPinned.push(wrapped);
+          else clonedUnpinned.push(wrapped);
         }
-      } finally {
-        duplicatingSelection = false;
+      }
+
+      allNewFolders.forEach((f) => state.folders.push(f));
+      allNewChats.forEach((c) => {
+        state.chats.push(c);
+        persistChat(c);
+      });
+
+      const pinnedRem = destChildren.filter((e) => Boolean(e.item && e.item.pinned));
+      const unpinnedRem = destChildren.filter((e) => !e.item || !e.item.pinned);
+      const merged = clonedPinned.concat(pinnedRem, clonedUnpinned, unpinnedRem);
+      let foldersTouched = allNewFolders.length > 0;
+      if (reindexContainer(targetFolderId, merged)) foldersTouched = true;
+
+      if (targetFolderId) {
+        const tf = findFolderById(targetFolderId);
+        if (tf) {
+          tf.updatedAt = Date.now();
+          foldersTouched = true;
+        }
+      }
+
+      if (foldersTouched) persistFolders();
+      exitSelectModeAndClear();
+      saveNavState();
+      persistSettings(true);
+      renderChatList();
+      if (bus && typeof bus.emit === 'function') {
+        bus.emit('media:changed', { duplicated: true });
+      }
+
+      const totalCreated = newTopFolderCount + newTopChatCount;
+      const destLabel = targetFolderId ? ((findFolderById(targetFolderId) || {}).name || 'folder') : 'Chat History';
+      if (totalCreated === 1) {
+        showToast(`Pasted "${singleCreatedLabel}" to ${destLabel}`);
+      } else {
+        showToast(`Pasted ${formatDeleteSummary(newTopFolderCount, newTopChatCount)} to ${destLabel}`);
+      }
+    } finally {
+      pastingSelection = false;
+    }
+  }
+
+  if (historyFabCopyBtn) {
+    historyFabCopyBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      enterPasteMode('copy');
+    });
+  }
+
+  if (historyPasteBtn) {
+    historyPasteBtn.addEventListener('click', async (e) => {
+      e.stopPropagation();
+      if (!isPasteMode() || state.micState !== 'idle' || dnd.active || dnd.settling) return;
+      if (pasteMode === 'move') {
+        moveSelectedToCurrentFolder();
+      } else if (pasteMode === 'copy') {
+        await pasteCopiedToCurrentFolder();
       }
     });
   }
@@ -3758,6 +3792,7 @@
   }
 
   function startDragSelect(type, id, sourceListEl = null) {
+    if (!selectMode || isPasteMode()) return;
     clearPendingChatTap();
     clearWindowSelection();
     const anchorKey = getItemKey(type, id);
@@ -4645,7 +4680,7 @@
   }
 
   function beginDndHold(rowEl, type, id, clientX, clientY, isTouch, pointerId, touchId = null, touchTarget = null) {
-    if (state.micState !== 'idle' || dnd.active || dragSelect.active || selectMode || isSearchActive() || isColorFilterActive()) return;
+    if (state.micState !== 'idle' || dnd.active || dragSelect.active || selectMode || isPasteMode() || isSearchActive() || isColorFilterActive()) return;
     if (dnd.settling) flushDndSettleIfNeeded();
     clearDndPending();
     clearTimeout(dnd.touchResetTimer);
@@ -4875,6 +4910,7 @@
     if (
       state.micState !== 'idle' ||
       eyedropperActive ||
+      isPasteMode() ||
       isChatPreviewOpen() ||
       dnd.active ||
       dnd.settling ||
@@ -5237,7 +5273,7 @@
     }
 
     checkCol.addEventListener('touchstart', (e) => {
-      if (eyedropperActive) return;
+      if (eyedropperActive || !selectMode || isPasteMode()) return;
       e.preventDefault();
       e.stopPropagation();
       clearDndPending();
@@ -5246,7 +5282,7 @@
     }, { passive: false });
 
     checkCol.addEventListener('pointerdown', (e) => {
-      if (eyedropperActive) return;
+      if (eyedropperActive || !selectMode || isPasteMode()) return;
       if (e.pointerType === 'touch' || dragSelect.usedTouch) return;
       e.preventDefault();
       e.stopPropagation();
@@ -5359,31 +5395,22 @@
         return;
       }
 
-      // Inside Select Mode: tapping a chat toggles its selection immediately (cross-folder friendly)
+      // Paste Mode: chats are inert so user can freely navigate folders without losing staged Copy/Move
+      if (isPasteMode()) {
+        clearPendingChatTap();
+        return;
+      }
+
+      // Select Mode: tapping a chat toggles its selection immediately (cross-folder friendly)
       if (selectMode) {
         clearPendingChatTap();
         applyItemSelection('chat', item.id, !isItemSelected('chat', item.id));
         return;
       }
 
-      const now = Date.now();
-      if (pendingChatTap && pendingChatTap.id === item.id && (now - pendingChatTap.ts) <= CHAT_DOUBLE_TAP_MS) {
-        clearPendingChatTap();
-        lastSelectorTap = null;
-        applySelectionSetsToDom([item.id], [], true);
-        return;
-      }
-
+      // Outside Select Mode: selection is strictly forbidden; single tap opens chat immediately
       clearPendingChatTap();
-      const chatId = item.id;
-      pendingChatTap = {
-        id: chatId,
-        ts: now,
-        timer: setTimeout(() => {
-          pendingChatTap = null;
-          openChatFromHistoryTap(chatId);
-        }, CHAT_DOUBLE_TAP_MS)
-      };
+      openChatFromHistoryTap(item.id);
     }, { isPinnedLink, hostListEl });
 
     row.appendChild(checkCol);
